@@ -29,3 +29,4 @@ yinyue_candidates/
 *.jpg
 *.usdz
 !ios/DeskIsleAR/DeskIsleAR/Content/*.usdz
+ios/DeskIsleAR/Models/

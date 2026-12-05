@@ -244,7 +244,7 @@ def add_mesh(
     UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
 
 
-def generate(front: Path, side: Path, back: Path, out: Path, step: int) -> None:
+def generate(front: Path, side: Path, back: Path, out: Path, step: int, depth_scale: float = 1.0) -> None:
     front_mask = refine_mask(alpha_mask(front))
     side_mask = refine_mask(luma_mask(side))
     back_mask = refine_mask(luma_mask(back))
@@ -279,7 +279,7 @@ def generate(front: Path, side: Path, back: Path, out: Path, step: int) -> None:
             half_m = 0.0
         depth[y] = half_m
 
-    depth = smooth_nan(depth, window=25)
+    depth = smooth_nan(depth, window=25) * depth_scale
     # 侧面轮廓里裙摆拖尾会把厚度撑得过大，压到与半宽成比例的上限内
     limit = np.minimum(front_hw / ((bottom - top + 1) / MODEL_HEIGHT) * 0.50, 0.20)
     depth = np.minimum(depth, limit)
@@ -346,6 +346,7 @@ def main() -> int:
     ap.add_argument("--side", default="yinyue_view_side_left.png")
     ap.add_argument("--back", default="yinyue_view_back.png")
     ap.add_argument("--step", type=int, default=4, help="网格采样步长，越小越细")
+    ap.add_argument("--depth-scale", type=float, default=1.0, help="厚度缩放，0.5 表示只取测得厚度的一半")
     args = ap.parse_args()
 
     generate(
@@ -354,6 +355,7 @@ def main() -> int:
         args.content / args.back,
         args.out,
         args.step,
+        args.depth_scale,
     )
     return 0
 

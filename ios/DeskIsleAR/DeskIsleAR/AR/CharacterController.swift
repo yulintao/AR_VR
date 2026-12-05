@@ -17,6 +17,7 @@ final class CharacterController {
     /// - `billboard`：一张精绘立绘做成始终朝向相机的立牌，观感最像原画，但它是平面；
     /// - `mesh`：程序化 USDZ 体块，有真实体积和面部朝向，但只是代理模型。
     enum RenderMode {
+        case depthMesh
         case volume
         case billboard
         case mesh
@@ -29,9 +30,9 @@ final class CharacterController {
         case failed(String)
     }
 
-    /// 默认仍是立牌。体积模式（.volume）已经能跑，正面与原画逐像素对齐，
-    /// 但从 3/4 往侧面走贴图会被拉花，观感反而不如立牌，先作为可选项留着。
-    var renderMode: RenderMode = .billboard
+    /// 默认走深度建模：单目深度估计出真实起伏，再自己拼 USDZ。
+    /// 建模失败或设备不支持时，自动退回立牌，不会出现空桌。
+    var renderMode: RenderMode = .depthMesh
 
     private(set) var root: Entity?
     private(set) var state: LoadState = .idle
@@ -48,6 +49,8 @@ final class CharacterController {
     /// 体积模型：真实网格，朝向固定，绕过去看的是它的侧面而不是换一张图。
     private var isVolume = false
     private var volumeBaseScale: Float = 1
+    /// 深度建模任务，换放置位置时取消上一次，避免旧结果盖到新锚点上。
+    private var depthBuildTask: Task<Void, Never>?
     private var billboardStartedAt: CFTimeInterval = 0
     private var speakUntil: CFTimeInterval = 0
 
@@ -112,6 +115,18 @@ final class CharacterController {
                     self.attach(fallback, to: anchorEntity, targetHeight: targetHeight, isPlaceholder: true)
                 }
             }
+            return
+        }
+
+        // 深度建模：Core ML 估深度 → Metal 生成网格 → 自写 USDA → 自封 USDZ。
+        // 第一次跑要几百毫秒到两秒，先拿立牌占位，建完再换，桌上不空着。
+        if renderMode == .depthMesh {
+            isVolume = false
+            if let billboard = makeBillboard() {
+                isBillboard = true
+                attach(billboard, to: anchorEntity, targetHeight: targetHeight, isPlaceholder: false)
+            }
+            startDepthBuild(anchor: anchorEntity, targetHeight: targetHeight)
             return
         }
 
@@ -461,6 +476,46 @@ final class CharacterController {
             transitionDuration: 0.2,
             startsPaused: false
         )
+    }
+
+    // MARK: - 深度建模
+
+    /// 后台跑一次"图片 → USDZ"，完成后把桌上的立牌换成带体积的模型。
+    /// 重活放在 detached 里，主线程只负责换实体，不会卡住 AR 会话。
+    private func startDepthBuild(anchor: AnchorEntity, targetHeight: Float) {
+        depthBuildTask?.cancel()
+        depthBuildTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let url: URL
+                if DepthAssetPipeline.hasCache() {
+                    url = DepthAssetPipeline.cachedURL()
+                    print("[DepthMesh] 命中缓存")
+                } else {
+                    guard let image = UIImage(named: YinYueProfile.billboardFront) else { return }
+                    let built = try await Task.detached(priority: .userInitiated) {
+                        try DepthAssetPipeline.build(image: image, characterHeight: 1.71)
+                    }.value
+                    url = built
+                }
+                if Task.isCancelled { return }
+                let entity = try await Entity.load(contentsOf: url)
+                self.swapInDepthMesh(entity, anchor: anchor, targetHeight: targetHeight)
+            } catch {
+                // 设备不支持 Core ML / Metal 的极端情况：保留立牌，不弹错误
+                print("[DepthMesh] 建模失败，保留立牌：\(error)")
+            }
+        }
+    }
+
+    private func swapInDepthMesh(_ entity: Entity, anchor: AnchorEntity, targetHeight: Float) {
+        root?.removeFromParent()
+        isBillboard = false
+        // 复用体积模式的朝向逻辑：朝向固定，绕桌一圈看到的是真侧面
+        isVolume = true
+        frontYaw = nil
+        billboardStartedAt = CACurrentMediaTime()
+        attach(entity, to: anchor, targetHeight: targetHeight, isPlaceholder: false)
     }
 
     // MARK: - 内部

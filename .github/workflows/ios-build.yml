@@ -39,6 +39,18 @@ jobs:
           # runner 自带的 python3 太新，usd-core 没有对应的 macOS 轮子，固定到 3.12
           python-version: '3.12'
 
+      - name: Fetch depth model (Core ML)
+        run: |
+          set -euo pipefail
+          BASE="https://huggingface.co/apple/coreml-depth-anything-v2-small/resolve/main/DepthAnythingV2SmallF16.mlpackage"
+          DEST="ios/DeskIsleAR/Models/DepthAnythingV2SmallF16.mlpackage"
+          mkdir -p "$DEST/Data/com.apple.CoreML/weights"
+          curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Manifest.json" -o "$DEST/Manifest.json"
+          curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Data/com.apple.CoreML/model.mlmodel" -o "$DEST/Data/com.apple.CoreML/model.mlmodel"
+          curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Data/com.apple.CoreML/weights/weight.bin" -o "$DEST/Data/com.apple.CoreML/weights/weight.bin"
+          du -sh "$DEST"
+          ls -l "$DEST/Data/com.apple.CoreML/weights"
+
       - name: Generate character asset (YinYue.usdz)
         run: |
           python -m pip install --quiet usd-core pillow numpy
@@ -82,6 +94,9 @@ jobs:
                       yinyue_view_side_left yinyue_view_side_right yinyue_view_back; do
             test -f "$APP/$view.png" || { echo "缺少 $view.png"; exit 1; }
           done
+
+          # Core ML 模型必须被编译进包，否则运行时深度估计直接不可用
+          test -d "$APP/DepthAnythingV2SmallF16.mlmodelc" || { echo "深度模型没有编译进 bundle"; ls "$APP" | head -40; exit 1; }
 
           # 体积模型：从立绘反推厚度生成的封闭网格，有就用，没有只影响可选项
           test -f "$APP/yinyue_volume.usdz" || { echo "yinyue_volume.usdz 没有进 bundle"; exit 1; }
