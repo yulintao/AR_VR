@@ -236,32 +236,42 @@ final class CharacterController {
     /// 按方位角挑一张立绘。
     /// |δ| ≤ 35° 用正面，35°–125° 用 3/4 侧，125° 以上用背面。
     /// 每次切换都要求多走 6°（迟滞），否则站在阈值上轻轻晃就会疯狂闪图。
+    /// 按方位角挑一张立绘，五档：正面 / 3/4 侧 / 正侧 / 背面。
+    /// |δ| ≤ 35° 正面；35°–65° 3/4 侧；65°–115° 正侧；115° 以上背面。
+    /// 跨档时要求多走 6°（迟滞），否则站在阈值上轻轻晃就会疯狂闪图。
     private func applyBillboardView(for delta: Float) {
         guard let root, let entity = root as? ModelEntity else { return }
 
         billboardDeltaDegrees = delta * 180 / .pi
 
         let radians: Float = .pi / 180
-        let frontLimit = YinYueProfile.frontAngleDegrees * radians
-        let backLimit = YinYueProfile.backAngleDegrees * radians
         let margin = YinYueProfile.hysteresisDegrees * radians
-
-        let isOnFront = currentViewName == YinYueProfile.billboardFront
-        let isOnBack = currentViewName == YinYueProfile.billboardBack
-        let frontThreshold = isOnFront ? frontLimit + margin : frontLimit - margin
-        let backThreshold = isOnBack ? backLimit - margin : backLimit + margin
-
         let magnitude = abs(delta)
+
+        let currentZone = zone(of: currentViewName)
+        var targetZone = magnitudeZone(magnitude)
+
+        if targetZone != currentZone {
+            // 往外走要多转 6°，往回走要多退 6°，单纯算分区会在边界抖
+            let adjusted = magnitude - (targetZone > currentZone ? margin : -margin)
+            if magnitudeZone(adjusted) != targetZone {
+                targetZone = currentZone
+            }
+        }
+
+        // δ > 0 表示相机移到她左侧，看到的是她身体转向画面左侧的那张。
+        // 真机上左右反了就打开 swappedSideViews，别去改这里的条件。
+        let useLeftView = (delta > 0) != YinYueProfile.swappedSideViews
         let target: String
-        if magnitude <= frontThreshold {
+        switch targetZone {
+        case 0:
             target = YinYueProfile.billboardFront
-        } else if magnitude >= backThreshold {
-            target = YinYueProfile.billboardBack
-        } else {
-            // δ > 0 表示相机移到她左侧，看到的是她身体转向画面左侧的那张。
-            // 真机上左右反了就打开 swappedSideViews，别去改这里的条件。
-            let useLeftView = (delta > 0) != YinYueProfile.swappedSideViews
+        case 1:
             target = useLeftView ? YinYueProfile.billboardLeft : YinYueProfile.billboardRight
+        case 2:
+            target = useLeftView ? YinYueProfile.billboardSideLeft : YinYueProfile.billboardSideRight
+        default:
+            target = YinYueProfile.billboardBack
         }
 
         if target != currentViewName {
@@ -278,6 +288,24 @@ final class CharacterController {
         }
 
         billboardViewLabel = label(for: currentViewName)
+    }
+
+    /// 角度分区：0 正面、1 的 3/4 侧、2 正侧、3 背面。
+    private func magnitudeZone(_ magnitude: Float) -> Int {
+        let radians: Float = .pi / 180
+        if magnitude <= YinYueProfile.frontAngleDegrees * radians { return 0 }
+        if magnitude < YinYueProfile.sideAngleDegrees * radians { return 1 }
+        if magnitude < YinYueProfile.backAngleDegrees * radians { return 2 }
+        return 3
+    }
+
+    private func zone(of viewName: String) -> Int {
+        switch viewName {
+        case YinYueProfile.billboardFront: return 0
+        case YinYueProfile.billboardLeft, YinYueProfile.billboardRight: return 1
+        case YinYueProfile.billboardSideLeft, YinYueProfile.billboardSideRight: return 2
+        default: return 3
+        }
     }
 
     /// 载入某个视角：优先用呼吸循环帧，缺帧就退回单张静态立绘。
@@ -336,6 +364,8 @@ final class CharacterController {
         case YinYueProfile.billboardBack: return "背面"
         case YinYueProfile.billboardLeft: return "3/4 左"
         case YinYueProfile.billboardRight: return "3/4 右"
+        case YinYueProfile.billboardSideLeft: return "正侧 左"
+        case YinYueProfile.billboardSideRight: return "正侧 右"
         default: return "未知"
         }
     }

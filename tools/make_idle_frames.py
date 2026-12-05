@@ -24,6 +24,8 @@ VIEWS = [
     ("yinyue_billboard.png", "front"),
     ("yinyue_view_left.png", "left"),
     ("yinyue_view_right.png", "right"),
+    ("yinyue_view_side_left.png", "side_left"),
+    ("yinyue_view_side_right.png", "side_right"),
     ("yinyue_view_back.png", "back"),
 ]
 

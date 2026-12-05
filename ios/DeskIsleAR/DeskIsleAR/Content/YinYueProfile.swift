@@ -21,12 +21,16 @@ enum YinYueProfile {
     static let billboardFront = "yinyue_billboard"
     static let billboardLeft = "yinyue_view_left"
     static let billboardRight = "yinyue_view_right"
+    static let billboardSideLeft = "yinyue_view_side_left"
+    static let billboardSideRight = "yinyue_view_side_right"
     static let billboardBack = "yinyue_view_back"
 
     /// 正面区间半角（度）。|δ| 小于它就用正面图。
     static let frontAngleDegrees: Float = 35
+    /// 3/4 侧与正侧的边界（度）。
+    static let sideAngleDegrees: Float = 65
     /// 背面区间起点（度）。|δ| 大于它就用背面图。
-    static let backAngleDegrees: Float = 125
+    static let backAngleDegrees: Float = 115
     /// 迟滞带（度）：站在阈值上左右微动不会来回闪图。
     static let hysteresisDegrees: Float = 6
     /// 真机上如果发现左右两张图反了，把这个改成 true，不用动切换逻辑。
@@ -40,6 +44,8 @@ enum YinYueProfile {
         billboardFront: "front",
         billboardLeft: "left",
         billboardRight: "right",
+        billboardSideLeft: "side_left",
+        billboardSideRight: "side_right",
         billboardBack: "back",
     ]
     static let originNote = "形象参考《凡人修仙传》银月，自建模型"
