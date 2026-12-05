@@ -85,6 +85,14 @@ jobs:
           python -m pip install --quiet usd-core
           python tools/verify_skinned_usdz.py ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz
 
+      - name: Upload skinned asset
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yinyue-skinned
+          path: ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz
+          if-no-files-found: error
+
       - name: Generate Xcode project
         working-directory: ios/DeskIsleAR
         run: |

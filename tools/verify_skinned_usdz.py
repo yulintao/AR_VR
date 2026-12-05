@@ -56,6 +56,26 @@ def main(path_str: str) -> int:
         if not samples:
             print("  没有任何关键帧，动画是空的")
             ok = False
+        elif max(samples) < 2:
+            print("  只有一个关键帧，播起来是静的")
+            ok = False
+
+    # 贴图必须打进包里，否则 RealityKit 只能渲染成纯白
+    textures = []
+    for prim in stage.Traverse():
+        if prim.GetTypeName() != "Shader":
+            continue
+        attr = prim.GetAttribute("inputs:file")
+        if attr and attr.Get():
+            path = attr.Get().resolvedPath
+            textures.append(path)
+            inside = ".usdz[" in path
+            print(f"  贴图 {path.split('/')[-1]} {'在包内' if inside else '在包外（会丢）'}")
+            if not inside:
+                ok = False
+    if not textures:
+        print("没有贴图，角色会是一团纯色")
+        ok = False
 
     if not skeletons:
         print("没有 Skeleton，这不是蒙皮资产")
