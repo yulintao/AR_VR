@@ -104,15 +104,23 @@ final class MeshOcclusionManager {
         }
 
         let faces = geometry.faces
+        let indexCount = faces.count * faces.indexCountPerPrimitive
         var indices = [UInt32]()
-        indices.reserveCapacity(faces.count * 3)
-        for index in 0..<faces.count {
-            let pointer = faces.buffer.contents()
-                .advanced(by: faces.offset + faces.stride * index)
-            let face = pointer.assumingMemoryBound(to: (UInt32, UInt32, UInt32).self).pointee
-            indices.append(face.0)
-            indices.append(face.1)
-            indices.append(face.2)
+        indices.reserveCapacity(indexCount)
+
+        // ARGeometryElement 只给 buffer + bytesPerIndex，没有 offset/stride 概念，
+        // 索引是紧排的，直接按元素宽度读。
+        let raw = faces.buffer.contents()
+        if faces.bytesPerIndex == 4 {
+            let pointer = raw.assumingMemoryBound(to: UInt32.self)
+            for index in 0..<indexCount {
+                indices.append(pointer[index])
+            }
+        } else {
+            let pointer = raw.assumingMemoryBound(to: UInt16.self)
+            for index in 0..<indexCount {
+                indices.append(UInt32(pointer[index]))
+            }
         }
 
         var descriptor = MeshDescriptor(name: "lidar.mesh")

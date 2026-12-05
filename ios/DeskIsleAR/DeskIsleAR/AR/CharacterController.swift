@@ -34,10 +34,9 @@ final class CharacterController {
     func place(into arView: ARView, worldTransform: simd_float4x4) {
         remove()
 
-        let anchor = ARAnchor(transform: worldTransform)
-        arView.session.add(anchor: anchor)
-
-        let anchorEntity = AnchorEntity(anchor: anchor)
+        // 用世界锚点而不是 ARAnchor：RealityKit 的 AnchorEntity(anchor:) 要求
+        // ARAnchor & HasAnchoring，裸 ARAnchor 不满足，编译期就会报没有匹配的初始化器。
+        let anchorEntity = AnchorEntity(world: worldTransform)
         anchorEntity.name = "character.anchor"
         arView.scene.addAnchor(anchorEntity)
         currentAnchor = anchorEntity
@@ -76,6 +75,16 @@ final class CharacterController {
         animator.setPatrolling(enabled)
     }
 
+    /// 低版本系统没有 InputTargetComponent 时的点击判定：把角色脚底投影到屏幕，
+/// 用手指位置的距离判断。桌面微缩场景下 44 pt 的容差够用。
+    func isTapOnCharacter(at point: CGPoint, in arView: ARView, tolerance: CGFloat = 44) -> Bool {
+        guard let root else { return false }
+        let world = root.position(relativeTo: nil)
+        let projected = arView.project(world)
+        guard projected.x.isFinite, projected.y.isFinite else { return false }
+        return hypot(projected.x - point.x, projected.y - point.y) <= tolerance
+    }
+
     /// 说话：有 speak 剪辑就播剪辑，没有就靠程序化点头，时长跟台词条一致。
     func speak(duration: Float) {
         playClip(matching: ["speak", "talk"], loop: false)
@@ -105,7 +114,7 @@ final class CharacterController {
     }
 
     func playReaction() {
-        guard let root else { return }
+        guard root != nil else { return }
         animator.play(.reacting, duration: 0.9)
         playClip(matching: ["wave", "react"], loop: false)
     }
@@ -142,8 +151,11 @@ final class CharacterController {
         let bottomOffset = minY * entity.scale.y
         entity.position = [0, -bottomOffset, 0]
 
-        entity.generateCollisionShapes(recursive: true)
-        entity.components.set(InputTargetComponent())
+        // 碰撞体与输入组件只用于点击检测；iOS 18 以下走屏幕投影判定，见 isTapOnCharacter。
+        if #available(iOS 18.0, *) {
+            entity.generateCollisionShapes(recursive: true)
+            entity.components.set(InputTargetComponent())
+        }
         addGroundingShadow(to: entity, height: targetHeight)
 
         anchor.addChild(entity)

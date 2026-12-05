@@ -152,7 +152,10 @@ final class ARStageController: NSObject, ObservableObject {
         let point = recognizer.location(in: arView)
 
         // 先判断是不是点在角色身上：命中就只做反应，不重放。
-        if let entity = arView.entity(at: point), isCharacterHit(entity) {
+        // iOS 18 走碰撞体命中，低版本走屏幕投影距离判定。
+        let hitEntity = arView.entity(at: point)
+        if (hitEntity.map(isCharacterHit) ?? false)
+            || character.isTapOnCharacter(at: point, in: arView) {
             character.playReaction()
             speak(YinYueProfile.randomLine())
             return
