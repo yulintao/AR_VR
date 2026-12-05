@@ -45,6 +45,22 @@ final class CharacterController {
     private var billboardStartedAt: CFTimeInterval = 0
     private var speakUntil: CFTimeInterval = 0
 
+    // MARK: - 多角度立牌状态
+
+    private struct BillboardView {
+        let name: String
+        let material: PhysicallyBasedMaterial
+        let aspect: Float
+    }
+
+    /// 预先加载的四个角度。切贴图只换材质，不重建实体，切起来不掉帧。
+    private var billboardViews: [String: BillboardView] = [:]
+    /// 角色"正面"朝向的方位角（放置那一刻对准相机），之后不再变。
+    private var frontYaw: Float?
+    private var currentViewName: String = ""
+    /// 立牌基础缩放：attach 按高度算出来的值，切视图时只改 x 分量。
+    private var billboardBaseScale: Float = 1
+
     // MARK: - 放置
 
     func place(into arView: ARView, worldTransform: simd_float4x4) {
@@ -61,6 +77,22 @@ final class CharacterController {
         onStateChange?(state)
 
         let targetHeight = YinYueProfile.realWorldHeight
+
+        // 真资产优先：只要 Bundle 里放了带骨骼的 yinyue_rigged.usdz，就直接用它，
+        // 立牌自动退成兜底方案。这样美术交付了正式模型，代码一行都不用改。
+        if let rigged = Bundle.main.url(forResource: YinYueProfile.riggedModelName, withExtension: "usdz") {
+            isBillboard = false
+            Task {
+                do {
+                    let entity = try await Entity.load(contentsOf: rigged)
+                    self.attach(entity, to: anchorEntity, targetHeight: targetHeight, isPlaceholder: false)
+                } catch {
+                    let fallback = PlaceholderFigure.build()
+                    self.attach(fallback, to: anchorEntity, targetHeight: targetHeight, isPlaceholder: true)
+                }
+            }
+            return
+        }
 
         // 立牌优先：立绘是精绘资产，观感远超体块代理模型。
         if renderMode == .billboard, let billboard = makeBillboard() {
@@ -87,23 +119,39 @@ final class CharacterController {
     }
 
     /// 用立绘贴图建一张带透明通道的竖直平面。
-    /// 面朝向 +Z，之后每帧绕 Y 轴转成面向相机。
+    /// 面朝向 +Z，之后每帧绕 Y 轴转成面向相机；平面本身是 1×1 的正方形，
+    /// 宽度靠 `scale.x` 按贴图宽高比拉伸，切视图时只改这个比例。
     private func makeBillboard() -> ModelEntity? {
-        guard let texture = try? TextureResource.load(named: YinYueProfile.billboardName) else { return nil }
+        let names = [
+            YinYueProfile.billboardFront,
+            YinYueProfile.billboardLeft,
+            YinYueProfile.billboardRight,
+            YinYueProfile.billboardBack,
+        ]
 
-        var material = PhysicallyBasedMaterial()
-        material.baseColor = .init(tint: .white, texture: .init(texture))
-        material.roughness = .init(floatLiteral: 0.85)
-        material.metallic = .init(floatLiteral: 0.0)
-        // 立牌两面都要能看，避免贴图正面朝错时整块消失
-        material.faceCulling = .none
-        // 透明混合交给贴图的 alpha 通道处理，抠图边缘才不会出现黑底
-        material.blending = .transparent(opacity: .init(floatLiteral: 1.0))
+        billboardViews.removeAll()
+        for name in names {
+            guard let texture = try? TextureResource.load(named: name) else { continue }
+            var material = PhysicallyBasedMaterial()
+            material.baseColor = .init(tint: .white, texture: .init(texture))
+            material.roughness = .init(floatLiteral: 0.85)
+            material.metallic = .init(floatLiteral: 0.0)
+            // 立牌两面都要能看，避免贴图正面朝错时整块消失
+            material.faceCulling = .none
+            // 透明混合交给贴图的 alpha 通道处理，抠图边缘才不会出现黑底
+            material.blending = .transparent(opacity: .init(floatLiteral: 1.0))
+            let aspect = Float(texture.width) / Float(texture.height)
+            billboardViews[name] = BillboardView(name: name, material: material, aspect: aspect)
+        }
 
-        let aspect = Float(texture.width) / Float(texture.height)
-        let mesh = MeshResource.generatePlane(width: aspect, height: 1.0, cornerRadius: 0)
-        let entity = ModelEntity(mesh: mesh, materials: [material])
+        guard let front = billboardViews[YinYueProfile.billboardFront] else { return nil }
+
+        let mesh = MeshResource.generatePlane(width: 1.0, height: 1.0, cornerRadius: 0)
+        let entity = ModelEntity(mesh: mesh, materials: [front.material])
         entity.name = "yinyue.billboard"
+        entity.scale = SIMD3<Float>(front.aspect, 1.0, 1.0)
+        currentViewName = front.name
+        frontYaw = nil
         return entity
     }
 
@@ -153,7 +201,10 @@ final class CharacterController {
             guard let anchor = currentAnchor else { return }
             let origin = anchor.transform.translation
             let camera = cameraTransform.translation
-            let yaw = atan2(camera.x - origin.x, camera.z - origin.z)
+            let cameraYaw = atan2(camera.x - origin.x, camera.z - origin.z)
+
+            // 第一次调用时把"此刻的相机方向"记成角色正面，之后角色不跟着转。
+            if frontYaw == nil { frontYaw = cameraYaw }
 
             // 极轻的呼吸摆与说话点头：立绘本身是静态图，动得太大会立刻露馅。
             let now = CACurrentMediaTime()
@@ -161,8 +212,12 @@ final class CharacterController {
             let sway = sin(t * 0.8) * 0.018
             let nod = now < speakUntil ? sin(Float(now) * 6.0) * 0.012 : 0
 
-            root.transform.rotation = simd_quatf(angle: yaw + sway, axis: [0, 1, 0])
+            // 平面始终正对相机，但贴图按"相机相对角色正面的方位角"切换，
+            // 于是绕桌走一圈时看到的是她不同侧面的画，而不是一张恒定正脸。
+            root.transform.rotation = simd_quatf(angle: cameraYaw + sway, axis: [0, 1, 0])
                 * simd_quatf(angle: nod, axis: [1, 0, 0])
+
+            applyBillboardView(for: wrappedAngle(cameraYaw - (frontYaw ?? cameraYaw)))
             return
         }
 
@@ -172,6 +227,49 @@ final class CharacterController {
         let camera = cameraTransform.translation
         let yaw = atan2(camera.x - origin.x, camera.z - origin.z)
         root.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])
+    }
+
+    // MARK: - 多角度切换
+
+    /// 把角度收敛到 (-π, π]，避免绕圈累计后比较阈值出错。
+    private func wrappedAngle(_ angle: Float) -> Float {
+        var value = angle
+        while value > .pi { value -= 2 * .pi }
+        while value <= -.pi { value += 2 * .pi }
+        return value
+    }
+
+    /// 按方位角挑一张立绘。
+    /// |δ| ≤ 35° 用正面，35°–125° 用 3/4 侧，125° 以上用背面。
+    /// 每次切换都要求多走 6°（迟滞），否则站在阈值上轻轻晃就会疯狂闪图。
+    private func applyBillboardView(for delta: Float) {
+        guard let root, let entity = root as? ModelEntity else { return }
+
+        let radians: Float = .pi / 180
+        let frontLimit: Float = 35 * radians
+        let backLimit: Float = 125 * radians
+        let margin: Float = 6 * radians
+
+        let isOnFront = currentViewName == YinYueProfile.billboardFront
+        let isOnBack = currentViewName == YinYueProfile.billboardBack
+        let frontThreshold = isOnFront ? frontLimit + margin : frontLimit - margin
+        let backThreshold = isOnBack ? backLimit - margin : backLimit + margin
+
+        let magnitude = abs(delta)
+        let target: String
+        if magnitude <= frontThreshold {
+            target = YinYueProfile.billboardFront
+        } else if magnitude >= backThreshold {
+            target = YinYueProfile.billboardBack
+        } else {
+            // δ > 0 表示相机移到她左侧，看到的是她身体转向画面左侧的那张
+            target = delta > 0 ? YinYueProfile.billboardLeft : YinYueProfile.billboardRight
+        }
+
+        guard target != currentViewName, let view = billboardViews[target] else { return }
+        entity.model?.materials = [view.material]
+        entity.scale = SIMD3<Float>(billboardBaseScale * view.aspect, billboardBaseScale, billboardBaseScale)
+        currentViewName = target
     }
 
     // MARK: - 动画
@@ -216,7 +314,13 @@ final class CharacterController {
             ? bounds.extents.y
             : 1.0
         let scale = targetHeight / rawHeight
-        entity.scale = SIMD3<Float>(repeating: scale)
+        if isBillboard, let view = billboardViews[currentViewName] {
+            // 立牌：高度按包围盒缩到目标身高，宽度单独按贴图宽高比给
+            billboardBaseScale = scale
+            entity.scale = SIMD3<Float>(scale * view.aspect, scale, scale)
+        } else {
+            entity.scale = SIMD3<Float>(repeating: scale)
+        }
 
         // 让脚底落在锚点平面上，而不是模型原点。
         let minY = bounds.min.y.isFinite ? bounds.min.y : 0

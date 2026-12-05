@@ -9,10 +9,19 @@ enum YinYueProfile {
 
     static let displayName = "银月"
     static let modelName = "yinyue"
+    /// 正式带骨骼资产的投放位：把 `yinyue_rigged.usdz` 放进 Content 就会自动优先加载，
+    /// 需要 idle / wave / speak 三条动画轨道（见资产规格文档）。
+    static let riggedModelName = "yinyue_rigged"
     /// 精绘立绘（透明底），立牌模式用；找不到时退回 USDZ 体块模型。
     static let billboardName = "yinyue_billboard"
     /// 备选立绘：保留狼耳设定的版本，改 `billboardName` 指向它即可切换。
     static let billboardNameWithEars = "yinyue_billboard_ears"
+
+    // 多角度立绘：按相机方位角切换，正面 ±35°、3/4 侧 35°–125°、背面 125°+
+    static let billboardFront = "yinyue_billboard"
+    static let billboardLeft = "yinyue_view_left"
+    static let billboardRight = "yinyue_view_right"
+    static let billboardBack = "yinyue_view_back"
     static let originNote = "形象参考《凡人修仙传》银月，自建模型"
 
     /// 现实世界里的高度（米）。桌面微缩场景用 0.22–0.25，真人等高改 1.62。
