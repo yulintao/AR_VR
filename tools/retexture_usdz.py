@@ -33,14 +33,18 @@ def load_mesh(stage):
     return pts, counts, idx, st, interp
 
 
-def fan(counts, idx):
-    tris, start = [], 0
+def fan(counts, idx, st=None, per_vertex=False):
+    tris, uvs, start = [], [], 0
     for c in counts:
         corner = idx[start:start + c]
+        if st is not None:
+            uv = st[corner] if per_vertex else st[start:start + c]
         start += c
         for k in range(1, c - 1):
             tris.append([corner[0], corner[k], corner[k + 1]])
-    return np.array(tris)
+            if st is not None:
+                uvs.append([uv[0], uv[k], uv[k + 1]])
+    return np.array(tris), (np.array(uvs) if st is not None else None)
 
 
 def smooth_colors(pts, tris, colors, iterations: int = 80, keep: float = 0.35):
@@ -112,9 +116,8 @@ def main() -> int:
     if st is None:
         print("网格没有 st，无法上色")
         return 1
-    tris = fan(counts, idx)
     per_vertex = interp == "vertex" and len(st) == len(pts)
-    uvs = st[tris] if per_vertex else st.reshape(-1, 2)[: len(tris) * 3].reshape(-1, 3, 2)
+    tris, uvs = fan(counts, idx, st, per_vertex)
 
     # 顶点是 Z-up、朝向 -Y；换到建模时的 Y-up 再按朝向取色
     views = hull.load_views()
