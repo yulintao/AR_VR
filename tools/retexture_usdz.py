@@ -22,7 +22,10 @@ SIZE = 1024
 
 
 def load_mesh(stage):
-    prim = next(p for p in stage.Traverse() if p.GetTypeName() == "Mesh")
+    prims = [p for p in stage.Traverse() if p.GetTypeName() == "Mesh"]
+    # 取顶点最多的那个网格，避免误选到空网格/辅助网格
+    prims.sort(key=lambda p: len(UsdGeom.Mesh(p).GetPointsAttr().Get() or []), reverse=True)
+    prim = prims[0]
     mesh = UsdGeom.Mesh(prim)
     pts = np.array(mesh.GetPointsAttr().Get(), dtype=np.float64)
     counts = np.array(mesh.GetFaceVertexCountsAttr().Get())
@@ -30,21 +33,39 @@ def load_mesh(stage):
     pv = UsdGeom.PrimvarsAPI(mesh).GetPrimvar("st")
     st = np.array(pv.Get(), dtype=np.float64) if pv and pv.HasValue() else None
     interp = pv.GetInterpolation() if st is not None else None
+    print(f"  选中 {prim.GetPath()}：顶点 {len(pts)} 角 {len(idx)} st={None if st is None else st.shape} {interp}")
     return pts, counts, idx, st, interp
 
 
-def fan(counts, idx, st=None, per_vertex=False):
+def cylindrical_uvs(pts):
+    """兜底：没有可用 st 时按方位角+身高现算（旧的柱面口径）。"""
+    h = max(pts[:, 2].max() - pts[:, 2].min(), 1e-6)
+    az = np.arctan2(pts[:, 0], -pts[:, 1])
+    return np.stack([(az + np.pi) / (2 * np.pi), np.clip((pts[:, 2] - pts[:, 2].min()) / h, 0, 1)], axis=1)
+
+
+def fan(counts, idx, st=None, per_vertex=False, pts=None):
     tris, uvs, start = [], [], 0
+    corners_total = int(counts.sum())
+    if st is not None and len(st) not in (corners_total, len(pts) if pts is not None else -1):
+        print(f"  st 数量 {len(st)} 与角 {corners_total} / 顶点 {0 if pts is None else len(pts)} 都不符，改用兜底 UV")
+        st = None
+    if st is not None and st.ndim != 2:
+        st = st.reshape(-1, 2)
+
     for c in counts:
         corner = idx[start:start + c]
+        uv = None
         if st is not None:
             uv = st[corner] if per_vertex else st[start:start + c]
+            if len(uv) != c:
+                uv = None
         start += c
         for k in range(1, c - 1):
             tris.append([corner[0], corner[k], corner[k + 1]])
-            if st is not None:
+            if uv is not None:
                 uvs.append([uv[0], uv[k], uv[k + 1]])
-    return np.array(tris), (np.array(uvs) if st is not None else None)
+    return np.array(tris), (np.array(uvs) if uvs else None)
 
 
 def smooth_colors(pts, tris, colors, iterations: int = 80, keep: float = 0.35):
@@ -113,11 +134,12 @@ def main() -> int:
 
     stage = Usd.Stage.Open(str(src))
     pts, counts, idx, st, interp = load_mesh(stage)
-    if st is None:
-        print("网格没有 st，无法上色")
-        return 1
-    per_vertex = interp == "vertex" and len(st) == len(pts)
-    tris, uvs = fan(counts, idx, st, per_vertex)
+    per_vertex = st is not None and interp == "vertex" and len(st) == len(pts)
+    tris, uvs = fan(counts, idx, st, per_vertex, pts)
+    if uvs is None:
+        vuv = cylindrical_uvs(pts)
+        uvs = vuv[tris]
+        print("  使用兜底柱面 UV")
 
     # 顶点是 Z-up、朝向 -Y；换到建模时的 Y-up 再按朝向取色
     views = hull.load_views()
