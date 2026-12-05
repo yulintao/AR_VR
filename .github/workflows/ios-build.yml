@@ -59,12 +59,13 @@ jobs:
           python tools/gen_yinyue_volume.py --step 4
           ls -lh ios/DeskIsleAR/DeskIsleAR/Content/*.usdz
 
-      # 银月立体化：六视角剪影做 visual hull → Blender 绑定骨骼 + 烘焙贴图 + 待机动画
-      - name: Build Yinyue visual hull
+      # 银月：按立绘正向建模（人形 + 长裙 + 长发）→ Blender 展开 UV / 绑定 / 投影烘焙
+      - name: Build Yinyue character mesh
         run: |
           set -euo pipefail
           python -m pip install --quiet numpy pillow
-          python tools/build_yinyue_hull.py --out build/yinyue_hull.ply --preview build
+          python tools/build_yinyue_character.py --out build/yinyue_hull.ply
+          python tools/build_yinyue_hull.py --out build/yinyue_hull_voxel.ply --no-preview || true
 
       - name: Install Blender
         run: |
@@ -79,7 +80,7 @@ jobs:
           RAW="build/yinyue_skinned_raw.usdz"
           UVS="build/yinyue_uv_corners.txt"
           "$BLENDER" -b --factory-startup --python tools/blender_rig_yinyue.py -- \
-            build/yinyue_hull.ply build/yinyue_skin_albedo.png "$RAW" "$UVS"
+            build/yinyue_hull.ply build/yinyue_skin_albedo.png "$RAW" "$UVS" noremesh
           python -m pip install --quiet usd-core
           # Blender 导出的 st 被去重且没带 indices（非法），按 sidecar 重写成逐面角 UV
           python tools/finalize_usdz.py "$RAW" build/yinyue_stage1.usdz "" "$UVS"

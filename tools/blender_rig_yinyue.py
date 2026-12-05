@@ -333,13 +333,21 @@ def main() -> int:
     src = Path(argv[0]).resolve()
     tex_path = Path(argv[1]).resolve()
     dst = Path(argv[2]).resolve()
-    uv_dump = Path(argv[3]).resolve() if len(argv) > 3 else dst.with_suffix(".uv.txt")
+    uv_dump = Path(argv[3]).resolve() if len(argv) > 3 and argv[3] else dst.with_suffix(".uv.txt")
+    no_remesh = len(argv) > 4 and argv[4] == "noremesh"
 
     clear_scene()
     obj = import_ply(src)
     orient_and_scale(obj)
-    remesh(obj)
-    smooth_mesh(obj)
+    if no_remesh:
+        # 参数化生成的网格本来就没有体素台阶，重网格反而会把薄壳（裙摆、头发）揉成面团
+        log("跳过重网格：输入是参数化曲面")
+        bpy.ops.object.mode_set(mode="OBJECT")
+        for poly in obj.data.polygons:
+            poly.use_smooth = True
+    else:
+        remesh(obj)
+        smooth_mesh(obj)
     apply_uv_and_texture(obj, tex_path, uv_dump=uv_dump)
     arm = build_armature()
     skin_by_distance(obj, arm)

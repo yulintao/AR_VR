@@ -148,9 +148,18 @@ def main() -> int:
         uvs = vuv[tris]
         print("  使用兜底柱面 UV")
 
-    # 顶点是 Z-up、朝向 -Y；换到建模时的 Y-up 再按朝向取色
+    # 顶点是 Z-up、朝向 -Y。立绘画布的口径是"身高 = 1、脚底 v = 0"，
+    # 所以必须先按身高归一化，否则 1.7 米的坐标会被裁到画布底部，取色全糊。
+    h = max(pts[:, 2].max() - pts[:, 2].min(), 1e-6)
+    z0 = pts[:, 2].min()
+    cx = 0.5 * (pts[:, 0].min() + pts[:, 0].max())
+    cy = 0.5 * (pts[:, 1].min() + pts[:, 1].max())
     views = hull.load_views()
-    p_hull = np.stack([pts[:, 0], pts[:, 2], -pts[:, 1]], axis=1)
+    # 方位角必须绕身体中轴算，模型的 y 通常不落在 0 上，不居中会把"正侧"取成"斜侧"。
+    # 朝向：几何在 Blender 里是 -Y 朝前，而 z_hull = -y_blender，所以 hull 的 -z（正面）
+    # 对应 blender 的 +y —— 这里直接用 +y，符号写反就会拿后脑勺的颜色糊到脸上。
+    p_hull = np.stack([(pts[:, 0] - cx) / h, (pts[:, 2] - z0) / h,
+                       (pts[:, 1] - cy) / h], axis=1)
     raw = hull.sample_views_array(views, p_hull).astype(np.float64) / 255.0
     print(f"  顶点采样完成 {len(pts)} 个")
     cols = smooth_colors(pts, tris, raw, iterations=iterations)
