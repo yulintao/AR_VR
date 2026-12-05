@@ -51,6 +51,40 @@ jobs:
           set -o pipefail
           xcodebuild -project DeskIsleAR.xcodeproj -scheme DeskIsleAR -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build-device CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | tee build-device.log | tail -80
 
+      - name: Package Simulator .app
+        if: success()
+        working-directory: ios/DeskIsleAR
+        run: |
+          set -euo pipefail
+          APP=$(find build/Build/Products/Debug-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
+          echo "simulator app: $APP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" DeskIsleAR-simulator.app.zip
+
+      - name: Package unsigned device .app and .ipa
+        if: success()
+        working-directory: ios/DeskIsleAR
+        run: |
+          set -euo pipefail
+          APP=$(find build-device/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          echo "device app: $APP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" DeskIsleAR-device-unsigned.app.zip
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry DeskIsleAR-device-unsigned.ipa Payload
+          ls -lh DeskIsleAR-device-unsigned.*
+
+      - name: Upload app artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskIsleAR-apps
+          path: |
+            ios/DeskIsleAR/DeskIsleAR-simulator.app.zip
+            ios/DeskIsleAR/DeskIsleAR-device-unsigned.app.zip
+            ios/DeskIsleAR/DeskIsleAR-device-unsigned.ipa
+          if-no-files-found: error
+
       - name: Upload build logs
         if: always()
         uses: actions/upload-artifact@v4
