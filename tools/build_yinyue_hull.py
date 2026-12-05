@@ -295,9 +295,12 @@ def build_albedo(views, inside, xs, ys, zs, width: int = 1024, height: int = 102
 
     for col in range(width):
         a = (col + 0.5) / width * 2 * np.pi - np.pi
-        # 该方位角上每一高度的最大半径
-        rows = np.clip((vv * ny).astype(int), 0, ny - 1)
-        r = rmap[col % na, rows].astype(np.float64)
+        # 该方位角上每一高度的最大半径（沿 v 做线性插值，避免逐行台阶变成横向条带）
+        rf = vv * ny - 0.5
+        r0 = np.clip(np.floor(rf).astype(int), 0, ny - 1)
+        r1 = np.clip(r0 + 1, 0, ny - 1)
+        w = np.clip(rf - np.floor(rf), 0, 1)
+        r = (rmap[col % na, r0] * (1 - w) + rmap[col % na, r1] * w).astype(np.float64)
         r[r < 1e-3] = 0.05
 
         az_deg = math.degrees(a)
@@ -308,18 +311,22 @@ def build_albedo(views, inside, xs, ys, zs, width: int = 1024, height: int = 102
 
         # 柱面点 (r sin a, v, r cos a) 投到该视角的水平坐标
         u = r * np.sin(a + av)
-        j = np.clip(((u + 0.5) * CANVAS).astype(int), 0, CANVAS - 1)
-        i = np.clip(((1.0 - vv) * CANVAS).astype(int), 0, CANVAS - 1)
+        j = np.clip(((u + 0.5) * CANVAS - 0.5).astype(int), 0, CANVAS - 1)
 
-        cols = rgb[i, j]
-        ok = mask[i, j]
+        # 竖向也做双线性：只取整行会让贴图出现一条条硬边
+        vy = (1.0 - vv) * CANVAS - 0.5
+        i0 = np.clip(np.floor(vy).astype(int), 0, CANVAS - 1)
+        i1 = np.clip(i0 + 1, 0, CANVAS - 1)
+        wy = np.clip(vy - np.floor(vy), 0, 1)[:, None]
+        cols = (rgb[i0, j] * (1 - wy) + rgb[i1, j] * wy)
+        ok = mask[i0, j] & mask[i1, j]
         if not ok.all():
             # 落在剪影外就收一点半径重采一次，实在不行给个浅灰
             u2 = r * 0.9 * np.sin(a + av)
             j2 = np.clip(((u2 + 0.5) * CANVAS).astype(int), 0, CANVAS - 1)
-            cols2 = rgb[i, j2]
-            cols = np.where(ok[:, None], cols, np.where(mask[i, j2][:, None], cols2, 214))
-        albedo[:, col] = cols
+            cols2 = rgb[i0, j2] * (1 - wy) + rgb[i1, j2] * wy
+            cols = np.where(ok[:, None], cols, np.where((mask[i0, j2] & mask[i1, j2])[:, None], cols2, 214))
+        albedo[:, col] = cols.astype(np.uint8)
 
     print(f"  贴图 {width}×{height}，非空比例 {(albedo.sum(axis=2) > 0).mean():.2f}")
     return albedo
