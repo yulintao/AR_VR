@@ -39,21 +39,25 @@ def main():
 
     os.makedirs(os.path.dirname(dst), exist_ok=True)
 
-    # export_format 用 USDZ；Blender 4.x 直接支持，纹理与骨架一起打包
-    kwargs = dict(
-        filepath=dst,
-        export_format="USDZ",
-        export_animations=True,
-        export_skins=True,
-        export_yup=True,
-        use_selection=False,
-    )
-    try:
-        bpy.ops.wm.usd_export(**kwargs)
-    except TypeError as error:
-        # 老版本参数名不同，去掉不认识的键重试一次
-        print(f"[convert] usd_export 参数不兼容（{error}），改用最小参数集")
-        bpy.ops.wm.usd_export(filepath=dst, export_format="USDZ")
+    # Blender 各版本之间 USD 导出器的参数名一直在改（5.x 已经把 export_format 删了，
+    # 格式改由扩展名决定）。所以这里按操作符真实支持的属性做过滤，认不出的键直接丢掉。
+    wanted = {
+        "filepath": dst,
+        "export_format": "USDZ",
+        "export_animations": True,
+        "export_skins": True,
+        "export_yup": True,
+        "use_selection": False,
+        "export_textures": True,
+        "export_materials": True,
+    }
+    available = set(bpy.ops.wm.usd_export.get_rna_type().properties.keys())
+    print(f"[convert] 导出器支持的参数：{sorted(available)}")
+    kwargs = {k: v for k, v in wanted.items() if k in available}
+    print(f"[convert] 实际使用：{sorted(kwargs.keys())}")
+    kwargs["filepath"] = dst
+
+    bpy.ops.wm.usd_export(**kwargs)
 
     size = os.path.getsize(dst)
     print(f"[convert] 输出 {dst} ({size/1024:.0f} KB)")
