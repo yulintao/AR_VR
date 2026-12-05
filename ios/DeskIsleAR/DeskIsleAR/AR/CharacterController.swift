@@ -60,6 +60,15 @@ final class CharacterController {
     private var currentViewName: String = ""
     /// 立牌基础缩放：attach 按高度算出来的值，切视图时只改 x 分量。
     private var billboardBaseScale: Float = 1
+    /// 当前方位角（度）与正在用的视图，供 HUD 显示，方便真机上核对阈值。
+    private(set) var billboardDeltaDegrees: Float = 0
+    private(set) var billboardViewLabel: String = "正面"
+
+    /// 给 UI 用的一行诊断文字。
+    var viewDiagnostics: String {
+        guard isBillboard else { return "" }
+        return String(format: "%@ · δ %.0f°", billboardViewLabel, billboardDeltaDegrees)
+    }
 
     // MARK: - 放置
 
@@ -245,10 +254,12 @@ final class CharacterController {
     private func applyBillboardView(for delta: Float) {
         guard let root, let entity = root as? ModelEntity else { return }
 
+        billboardDeltaDegrees = delta * 180 / .pi
+
         let radians: Float = .pi / 180
-        let frontLimit: Float = 35 * radians
-        let backLimit: Float = 125 * radians
-        let margin: Float = 6 * radians
+        let frontLimit = YinYueProfile.frontAngleDegrees * radians
+        let backLimit = YinYueProfile.backAngleDegrees * radians
+        let margin = YinYueProfile.hysteresisDegrees * radians
 
         let isOnFront = currentViewName == YinYueProfile.billboardFront
         let isOnBack = currentViewName == YinYueProfile.billboardBack
@@ -262,14 +273,29 @@ final class CharacterController {
         } else if magnitude >= backThreshold {
             target = YinYueProfile.billboardBack
         } else {
-            // δ > 0 表示相机移到她左侧，看到的是她身体转向画面左侧的那张
-            target = delta > 0 ? YinYueProfile.billboardLeft : YinYueProfile.billboardRight
+            // δ > 0 表示相机移到她左侧，看到的是她身体转向画面左侧的那张。
+            // 真机上左右反了就打开 swappedSideViews，别去改这里的条件。
+            let useLeftView = (delta > 0) != YinYueProfile.swappedSideViews
+            target = useLeftView ? YinYueProfile.billboardLeft : YinYueProfile.billboardRight
         }
 
-        guard target != currentViewName, let view = billboardViews[target] else { return }
-        entity.model?.materials = [view.material]
-        entity.scale = SIMD3<Float>(billboardBaseScale * view.aspect, billboardBaseScale, billboardBaseScale)
-        currentViewName = target
+        if target != currentViewName, let view = billboardViews[target] {
+            entity.model?.materials = [view.material]
+            entity.scale = SIMD3<Float>(billboardBaseScale * view.aspect, billboardBaseScale, billboardBaseScale)
+            currentViewName = target
+        }
+
+        billboardViewLabel = label(for: currentViewName)
+    }
+
+    private func label(for viewName: String) -> String {
+        switch viewName {
+        case YinYueProfile.billboardFront: return "正面"
+        case YinYueProfile.billboardBack: return "背面"
+        case YinYueProfile.billboardLeft: return "3/4 左"
+        case YinYueProfile.billboardRight: return "3/4 右"
+        default: return "未知"
+        }
     }
 
     // MARK: - 动画

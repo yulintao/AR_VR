@@ -3,6 +3,7 @@ import UIKit
 import SwiftUI
 import ARKit
 import RealityKit
+import QuartzCore
 
 /// AR 会话的大脑：建场景、跑配置、收网格、管放置与交互。
 @MainActor
@@ -24,6 +25,8 @@ final class ARStageController: NSObject, ObservableObject {
     @Published private(set) var surfaceText: String = ""
     @Published private(set) var spokenLine: String?
     @Published private(set) var isUsingPlaceholder: Bool = false
+    /// 立牌多角度切换的实时诊断：当前视图 + 方位角。真机上用来核对阈值和左右映射。
+    @Published private(set) var viewDebug: String = ""
     @Published var showsMesh: Bool = false {
         didSet { occlusion.showsWireframe = showsMesh }
     }
@@ -39,6 +42,7 @@ final class ARStageController: NSObject, ObservableObject {
     private var arView: ARView?
     private var coaching: ARCoachingOverlayView?
     private var lineTask: Task<Void, Never>?
+    private var lastDebugUpdate: CFTimeInterval = 0
     private var worldRoot: Entity?
 
     // MARK: - 建视图
@@ -261,6 +265,14 @@ extension ARStageController: ARSessionDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.character.updateFacing(cameraTransform: cameraTransform)
+
+            // 诊断文字按 4 Hz 刷新就够看，跟着 60 fps 刷会让 SwiftUI 一直重排。
+            let now = CACurrentMediaTime()
+            if now - self.lastDebugUpdate > 0.25 {
+                self.lastDebugUpdate = now
+                let debug = self.character.viewDiagnostics
+                if debug != self.viewDebug { self.viewDebug = debug }
+            }
 
             guard self.phase == .initializing || self.phase == .scanning || self.phase == .readyToPlace else {
                 return

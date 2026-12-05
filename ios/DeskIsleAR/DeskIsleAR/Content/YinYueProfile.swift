@@ -22,6 +22,15 @@ enum YinYueProfile {
     static let billboardLeft = "yinyue_view_left"
     static let billboardRight = "yinyue_view_right"
     static let billboardBack = "yinyue_view_back"
+
+    /// 正面区间半角（度）。|δ| 小于它就用正面图。
+    static let frontAngleDegrees: Float = 35
+    /// 背面区间起点（度）。|δ| 大于它就用背面图。
+    static let backAngleDegrees: Float = 125
+    /// 迟滞带（度）：站在阈值上左右微动不会来回闪图。
+    static let hysteresisDegrees: Float = 6
+    /// 真机上如果发现左右两张图反了，把这个改成 true，不用动切换逻辑。
+    static let swappedSideViews: Bool = false
     static let originNote = "形象参考《凡人修仙传》银月，自建模型"
 
     /// 现实世界里的高度（米）。桌面微缩场景用 0.22–0.25，真人等高改 1.62。

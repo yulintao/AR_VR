@@ -46,6 +46,9 @@ struct StageHUD: View {
                 if stage.isUsingPlaceholder {
                     tag("灰模", highlighted: false)
                 }
+                if !stage.viewDebug.isEmpty {
+                    tag(stage.viewDebug, highlighted: false)
+                }
             }
         }
         .padding(.top, 52)
