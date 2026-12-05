@@ -1,0 +1,73 @@
+"""校验 USDZ 里真的带蒙皮骨骼和动画，而不是一个静态模型。
+
+CI 用：骨骼少了、动画丢了、SkinnedMesh 没绑上，都直接失败，
+免得又出现"装上去发现不会动"。
+"""
+
+import sys
+from pathlib import Path
+
+from pxr import Usd, UsdSkel
+
+
+def main(path_str: str) -> int:
+    path = Path(path_str)
+    if not path.exists():
+        print(f"文件不存在：{path}")
+        return 1
+
+    stage = Usd.Stage.Open(str(path))
+    roots, skeletons, animations, skinned = [], [], [], []
+
+    for prim in stage.Traverse():
+        if prim.IsA(UsdSkel.Root):
+            roots.append(prim)
+        if prim.IsA(UsdSkel.Skeleton):
+            skeletons.append(prim)
+        if prim.IsA(UsdSkel.Animation):
+            animations.append(prim)
+        binding = UsdSkel.BindingAPI(prim)
+        if binding and binding.GetSkeletonRel().GetTargets():
+            skinned.append(prim)
+
+    ok = True
+    print(f"SkelRoot: {len(roots)}")
+    print(f"Skeleton: {len(skeletons)}")
+    print(f"Animation: {len(animations)}")
+    print(f"绑定了骨架的 prim: {len(skinned)}")
+
+    for skeleton in skeletons:
+        joints = UsdSkel.Skeleton(skeleton).GetJointsAttr().Get() or []
+        print(f"  {skeleton.GetPath()} 关节数 {len(joints)}")
+        if len(joints) < 4:
+            print("  关节太少，不像一套可用骨骼")
+            ok = False
+
+    for animation in animations:
+        joint_paths = UsdSkel.Animation(animation).GetJointsAttr().Get() or []
+        samples = []
+        for attr in animation.GetAttributes():
+            times = attr.GetTimeSamples()
+            if times:
+                samples.append(len(times))
+        print(f"  {animation.GetPath()} 关节 {len(joint_paths)}，最大关键帧数 {max(samples) if samples else 0}")
+        if not samples:
+            print("  没有任何关键帧，动画是空的")
+            ok = False
+
+    if not skeletons:
+        print("没有 Skeleton，这不是蒙皮资产")
+        ok = False
+    if not animations:
+        print("没有 Animation，模型不会动")
+        ok = False
+    if not skinned:
+        print("没有 prim 绑定骨架，网格不会跟着骨骼变形")
+        ok = False
+
+    print("结论：", "通过" if ok else "不通过")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "rigged_base.usdz"))

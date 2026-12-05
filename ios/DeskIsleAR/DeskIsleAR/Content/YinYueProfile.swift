@@ -16,6 +16,12 @@ enum YinYueProfile {
     /// 体积模型：从正/侧/背三张立绘反推厚度生成的封闭网格。
     /// 它是有真实厚度的实体，绕过去看到的是侧面而不是换贴图。
     static let volumeModelName = "yinyue_volume"
+
+    /// 开源骨骼资产（Khronos CesiumMan，CC-BY 4.0），CI 里由 Blender 转成 USDZ。
+    /// 它不是银月，只用来验证"骨架 + 蒙皮 + 动画"这条链路真的在设备上跑得通。
+    static let riggedBaseModelName = "rigged_base"
+    /// 打开时优先展示骨骼演示模型；关掉就回到银月的深度网格。
+    static let preferRiggedBase = true
     /// 精绘立绘（透明底），立牌模式用；找不到时退回 USDZ 体块模型。
     static let billboardName = "yinyue_billboard"
     /// 备选立绘：保留狼耳设定的版本，改 `billboardName` 指向它即可切换。

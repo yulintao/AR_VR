@@ -59,6 +59,36 @@ jobs:
           python tools/gen_yinyue_volume.py --step 4
           ls -lh ios/DeskIsleAR/DeskIsleAR/Content/*.usdz
 
+      # 开源蒙皮资产：CesiumMan（Khronos glTF-Sample-Assets，CC-BY 4.0）
+      # 用它验证"带 UsdSkel 的模型能在 RealityKit 里加载并播放动画"这条链路
+      - name: Fetch rigged glTF asset
+        run: |
+          set -euo pipefail
+          mkdir -p ios/DeskIsleAR/Rigged
+          curl -fL --retry 4 -sS \
+            "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CesiumMan/glTF-Binary/CesiumMan.glb" \
+            -o ios/DeskIsleAR/Rigged/CesiumMan.glb
+          ls -lh ios/DeskIsleAR/Rigged/
+
+      - name: Install Blender
+        run: |
+          brew install --cask blender
+          ls -d "/Applications/Blender.app" || true
+
+      - name: Convert glTF to skinned USDZ
+        run: |
+          set -euo pipefail
+          BLENDER="/Applications/Blender.app/Contents/MacOS/Blender"
+          OUT="ios/DeskIsleAR/DeskIsleAR/Content/rigged_base.usdz"
+          "$BLENDER" -b --factory-startup --python tools/convert_gltf_to_usdz.py -- \
+            ios/DeskIsleAR/Rigged/CesiumMan.glb "$OUT"
+          ls -lh "$OUT"
+
+      - name: Verify skinned USDZ
+        run: |
+          python -m pip install --quiet usd-core
+          python tools/verify_skinned_usdz.py ios/DeskIsleAR/DeskIsleAR/Content/rigged_base.usdz
+
       - name: Generate Xcode project
         working-directory: ios/DeskIsleAR
         run: |
@@ -97,6 +127,9 @@ jobs:
 
           # Core ML 模型必须被编译进包，否则运行时深度估计直接不可用
           test -d "$APP/DepthAnythingV2SmallF16.mlmodelc" || { echo "深度模型没有编译进 bundle"; ls "$APP" | head -40; exit 1; }
+
+          # 骨骼演示模型必须在包里，否则"会动的角色"根本不成立
+          test -f "$APP/rigged_base.usdz" || { echo "rigged_base.usdz 没有进 bundle"; exit 1; }
 
           # 体积模型：从立绘反推厚度生成的封闭网格，有就用，没有只影响可选项
           test -f "$APP/yinyue_volume.usdz" || { echo "yinyue_volume.usdz 没有进 bundle"; exit 1; }

@@ -30,3 +30,4 @@ yinyue_candidates/
 *.usdz
 !ios/DeskIsleAR/DeskIsleAR/Content/*.usdz
 ios/DeskIsleAR/Models/
+ios/DeskIsleAR/Rigged/

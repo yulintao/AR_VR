@@ -118,6 +118,27 @@ final class CharacterController {
             return
         }
 
+        // 骨骼演示：开源蒙皮资产（Khronos CesiumMan），先把"骨架真的会动"跑通。
+        // 它不是银月，只验证 蒙皮 + UsdSkel 动画 这条链路在设备上成立。
+        if YinYueProfile.preferRiggedBase,
+           let base = Bundle.main.url(forResource: YinYueProfile.riggedBaseModelName, withExtension: "usdz") {
+            isBillboard = false
+            isVolume = false
+            Task {
+                do {
+                    let entity = try await Entity.load(contentsOf: base)
+                    self.attach(entity, to: anchorEntity, targetHeight: targetHeight, isPlaceholder: false)
+                } catch {
+                    print("[RiggedBase] 加载失败：\(error)")
+                    if let billboard = self.makeBillboard() {
+                        self.isBillboard = true
+                        self.attach(billboard, to: anchorEntity, targetHeight: targetHeight, isPlaceholder: false)
+                    }
+                }
+            }
+            return
+        }
+
         // 深度建模：Core ML 估深度 → Metal 生成网格 → 自写 USDA → 自封 USDZ。
         // 第一次跑要几百毫秒到两秒，先拿立牌占位，建完再换，桌上不空着。
         if renderMode == .depthMesh {
