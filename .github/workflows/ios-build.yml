@@ -77,7 +77,7 @@ jobs:
           BLENDER="/Applications/Blender.app/Contents/MacOS/Blender"
           OUT="ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz"
           "$BLENDER" -b --factory-startup --python tools/blender_rig_yinyue.py -- \
-            build/yinyue_hull.ply "$OUT"
+            build/yinyue_hull.ply build/yinyue_hull_uv.bin build/yinyue_skin_albedo.png "$OUT"
           ls -lh "$OUT"
 
       - name: Verify skinned USDZ

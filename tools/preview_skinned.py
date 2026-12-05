@@ -39,7 +39,11 @@ def load(path: Path):
         raise SystemExit("没有 Mesh")
 
     mesh = UsdGeom.Mesh(mesh_prim)
-    pts = np.array(mesh.GetPointsAttr().Get(), dtype=np.float64)
+    # USDZ 常见做法：几何保持 Z-up，靠根节点 rotateX(-90) 转成 Y-up。
+    # 所以必须先取世界变换，否则预览里的角色会是躺着的。
+    xf = UsdGeom.Xformable(mesh_prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+    raw = np.array(mesh.GetPointsAttr().Get(), dtype=np.float64)
+    pts = np.array([list(xf.Transform((x, y, z))) for x, y, z in raw], dtype=np.float64)
     counts = np.array(mesh.GetFaceVertexCountsAttr().Get())
     idx = np.array(mesh.GetFaceVertexIndicesAttr().Get())
 
@@ -55,18 +59,24 @@ def load(path: Path):
                 tex = resolve_texture(f.Get().resolvedPath)
 
     tris = []
+    uv_tris = []
     start = 0
     for c in counts:
         corner = idx[start:start + c]
+        # st 是 faceVarying 插值，按面角顺序存，和 faceVertexIndices 一一对应
+        uv = st[start:start + c] if st is not None and len(st) >= start + c else None
         start += c
         for k in range(1, c - 1):
             tris.append((corner[0], corner[k], corner[k + 1]))
+            if uv is not None:
+                uv_tris.append((uv[0], uv[k], uv[k + 1]))
+    uv_arr = np.array(uv_tris, dtype=np.float64) if uv_tris else None
 
     # 统一成"Y 朝上"的坐标系，方便后面按身高摆放
     if up_axis == "Z":
         pts = np.stack([pts[:, 0], pts[:, 2], pts[:, 1]], axis=1)
     print(f"  阶段 upAxis={up_axis}")
-    return pts, np.array(tris), st, tex
+    return pts, np.array(tris), uv_arr, tex
 
 
 def render(pts, tris, st, tex, angle_deg: float, out: Path, W=420, H=700):
@@ -116,7 +126,7 @@ def render(pts, tris, st, tex, angle_deg: float, out: Path, W=420, H=700):
         sub[better] = zz[better]
 
         if tex is not None and st is not None:
-            uv0, uv1, uv2 = st[i0], st[i1], st[i2]
+            uv0, uv1, uv2 = st[t][0], st[t][1], st[t][2]
             uu = w0 * uv0[0] + w1 * uv1[0] + w2 * uv2[0]
             vv = w0 * uv0[1] + w1 * uv1[1] + w2 * uv2[1]
             th, tw = tex.shape[:2]

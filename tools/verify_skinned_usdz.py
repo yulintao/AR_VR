@@ -93,9 +93,23 @@ def main(path_str: str) -> int:
             continue
         mesh = UsdGeom.Mesh(prim)
         pts = mesh.GetPointsAttr().Get() or []
-        print(f"  网格 {prim.GetPath()} 顶点 {len(pts)}")
+        counts = mesh.GetFaceVertexCountsAttr().Get() or []
+        corners = sum(counts)
+        print(f"  网格 {prim.GetPath()} 顶点 {len(pts)}，面角 {corners}")
         if len(pts) < 3000:
             print("  顶点太少，立体感不够")
+            ok = False
+
+        # UV 数量必须等于面角数，否则贴图会错位（Blender 自动展开踩过这个坑）
+        pv = UsdGeom.PrimvarsAPI(mesh).GetPrimvar("st")
+        if pv and pv.HasValue():
+            n_st = len(pv.Get())
+            print(f"  UV {n_st} 个，插值 {pv.GetInterpolation()}")
+            if pv.GetInterpolation() == "faceVarying" and n_st != corners:
+                print("  UV 数量和面角数不一致，贴图会错位")
+                ok = False
+        else:
+            print("  没有 UV，贴图用不上")
             ok = False
 
     print("结论：", "通过" if ok else "不通过")

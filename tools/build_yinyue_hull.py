@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 from collections import deque
 from pathlib import Path
 
@@ -228,6 +229,102 @@ def build_arrays(xs, ys, zs, inside):
     return verts, faces
 
 
+def sample_view(views, x, y, z):
+    """按朝向挑最接近的视角取色。"""
+    az = math.degrees(math.atan2(x, z))
+    angles = [v[0] for v in views]
+    diff = [abs((a - az + 180) % 360 - 180) for a in angles]
+    pick = int(np.argmin(diff))
+    a = math.radians(angles[pick])
+    _, mask, rgb = views[pick]
+    u = x * math.cos(a) + z * math.sin(a)
+    j = int(np.clip((u + 0.5) * CANVAS, 0, CANVAS - 1))
+    i = int(np.clip((1.0 - y) * CANVAS, 0, CANVAS - 1))
+    if mask[i, j]:
+        return rgb[i, j]
+    for dj in (1, -1, 2, -2, 4, -4, 8, -8):
+        jj = int(np.clip(j + dj, 0, CANVAS - 1))
+        if mask[i, jj]:
+            return rgb[i, jj]
+    return np.array([210, 214, 220], dtype=np.uint8)
+
+
+def cylindrical_uv(verts):
+    """绕 Y 轴展开：u = 方位角，v = 身高。接缝落在正后方。"""
+    a = np.arctan2(verts[:, 0], verts[:, 2])
+    u = (a + np.pi) / (2 * np.pi)
+    v = verts[:, 1]
+    return np.stack([u, np.clip(v, 0, 1)], axis=1)
+
+
+def build_albedo(views, inside, xs, ys, zs, width: int = 1024, height: int = 1024):
+    """柱面展开贴图：每个 (方位角, 高度) 取外壳表面那一点，投影回最接近的视角取色。
+
+    这样贴图和几何是同一套 UV，不依赖 Blender 的 smart_project + 烘焙。
+    """
+    ni, nj, nk = inside.shape
+    na = 256
+    ny = 168
+
+    # 每个方位/高度上的最大半径
+    xs_mesh, ys_mesh, zs_mesh = np.meshgrid(xs, ys, zs, indexing="ij")
+    sel = inside
+    px = xs_mesh[sel]
+    py = ys_mesh[sel]
+    pz = zs_mesh[sel]
+    ang = np.arctan2(px, pz)
+    rad = np.hypot(px, pz)
+
+    ai = np.clip(((ang + np.pi) / (2 * np.pi) * na).astype(int), 0, na - 1)
+    yi = np.clip((py * ny).astype(int), 0, ny - 1)
+    rmap = np.zeros((na, ny), dtype=np.float32)
+    np.maximum.at(rmap, (ai, yi), rad.astype(np.float32))
+
+    # 空的角度列补一下，避免边缘出现黑洞
+    for y in range(ny):
+        row = rmap[:, y]
+        if (row > 0).sum() == 0:
+            continue
+        idx = np.arange(na)
+        good = row > 0
+        row[~good] = np.interp(idx[~good], idx[good], row[good])
+
+    albedo = np.zeros((height, width, 3), dtype=np.uint8)
+    ys_pix = 1.0 - (np.arange(height) + 0.5) / height      # 上到下 → 身高 1..0
+    vv = np.clip(ys_pix, 0.0, 0.999)
+
+    for col in range(width):
+        a = (col + 0.5) / width * 2 * np.pi - np.pi
+        # 该方位角上每一高度的最大半径
+        rows = np.clip((vv * ny).astype(int), 0, ny - 1)
+        r = rmap[col % na, rows].astype(np.float64)
+        r[r < 1e-3] = 0.05
+
+        az_deg = math.degrees(a)
+        angles = np.array([v[0] for v in views])
+        pick = int(np.argmin(np.abs((angles - az_deg + 180) % 360 - 180)))
+        _, mask, rgb = views[pick]
+        av = math.radians(angles[pick])
+
+        # 柱面点 (r sin a, v, r cos a) 投到该视角的水平坐标
+        u = r * np.sin(a + av)
+        j = np.clip(((u + 0.5) * CANVAS).astype(int), 0, CANVAS - 1)
+        i = np.clip(((1.0 - vv) * CANVAS).astype(int), 0, CANVAS - 1)
+
+        cols = rgb[i, j]
+        ok = mask[i, j]
+        if not ok.all():
+            # 落在剪影外就收一点半径重采一次，实在不行给个浅灰
+            u2 = r * 0.9 * np.sin(a + av)
+            j2 = np.clip(((u2 + 0.5) * CANVAS).astype(int), 0, CANVAS - 1)
+            cols2 = rgb[i, j2]
+            cols = np.where(ok[:, None], cols, np.where(mask[i, j2][:, None], cols2, 214))
+        albedo[:, col] = cols
+
+    print(f"  贴图 {width}×{height}，非空比例 {(albedo.sum(axis=2) > 0).mean():.2f}")
+    return albedo
+
+
 def vertex_colors(verts, views) -> np.ndarray:
     """按朝向选最接近的视角，取该视角颜色。"""
     center = np.array([0.0, verts[:, 1].mean(), 0.0])
@@ -340,6 +437,7 @@ def preview(verts, faces, colors, out_dir: Path, angles=(0, 45, 90, 180)):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="build/yinyue_hull.ply")
+    ap.add_argument("--texture", default="")
     ap.add_argument("--preview", default="")
     ap.add_argument("--no-preview", action="store_true")
     args = ap.parse_args()
@@ -354,11 +452,23 @@ def main() -> int:
     print("[3/5] 抽取表面")
     verts, faces = build_arrays(xs, ys, zs, inside)
     print(f"  顶点 {len(verts)}，面 {len(faces)}")
-    print("[4/5] 采样顶点颜色")
+    print("[4/5] 采样顶点颜色 + 柱面贴图")
     colors = vertex_colors(verts, views)
     out = Path(args.out)
     write_ply(out, verts, faces, colors)
     print(f"  写出 {out}  {out.stat().st_size/1024:.0f} KB")
+
+    # 自己算 UV 与贴图：Blender 的 smart_project + 烘焙导出的 st 长度对不上，
+    # 与其依赖它，不如几何和贴图用同一套柱面参数，确定性好排查。
+    uv = cylindrical_uv(verts)
+    uv_path = out.with_name(out.stem + "_uv.bin")
+    uv.astype("<f4").tofile(uv_path)
+    print(f"  UV 写出 {uv_path}  {uv_path.stat().st_size/1024:.0f} KB")
+
+    albedo = build_albedo(views, inside, xs, ys, zs)
+    tex_path = Path(args.texture or out.with_name("yinyue_skin_albedo.png"))
+    Image.fromarray(albedo).save(tex_path)
+    print(f"  贴图写出 {tex_path}  {tex_path.stat().st_size/1024:.0f} KB")
     if not args.no_preview:
         print("[5/5] 软件光栅预览")
         preview(verts, faces, colors, Path(args.preview or out.parent))

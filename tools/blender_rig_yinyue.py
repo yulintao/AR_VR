@@ -21,6 +21,7 @@ from pathlib import Path
 
 import bpy
 import bmesh
+import numpy as np
 from mathutils import Vector
 
 HEIGHT = 1.71  # 米，和 YinYueProfile.realWorldHeight 保持同一比例基准
@@ -81,50 +82,39 @@ def smooth_mesh(obj, factor: float = 0.5, iterations: int = 8) -> None:
         poly.use_smooth = True
 
 
-def unwrap_and_bake(obj) -> bool:
-    """顶点色 → 贴图。失败返回 False，调用方退回顶点色材质。"""
-    if not obj.data.color_attributes:
-        log("没有顶点色，跳过烘焙")
-        return False
-    try:
-        bpy.context.view_layer.objects.active = obj
-        bpy.ops.object.mode_set(mode="EDIT")
-        bpy.ops.mesh.select_all(action="SELECT")
-        bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.005)
-        bpy.ops.object.mode_set(mode="OBJECT")
+def apply_uv_and_texture(obj, uv_path: Path, tex_path: Path) -> None:
+    """UV 由 Python 侧按柱面参数算好，这里只负责灌进网格并挂上贴图。
 
-        img = bpy.data.images.new("yinyue_bake", width=1024, height=1024, alpha=True)
-        mat = bpy.data.materials.new("YinYueBake")
-        mat.use_nodes = True
-        nt = mat.node_tree
-        bsdf = nt.nodes.get("Principled BSDF")
-        attr = nt.nodes.new("ShaderNodeVertexColor")
-        attr.layer_name = obj.data.color_attributes[0].name
-        tex = nt.nodes.new("ShaderNodeTexImage")
-        tex.image = img
-        nt.links.new(attr.outputs["Color"], bsdf.inputs["Base Color"])
-        obj.data.materials.clear()
-        obj.data.materials.append(mat)
+    不走 smart_project + Cycles 烘焙：Blender 5.3 导出的 st 数量与面角数
+    对不上（118031 vs 246128），贴图到设备上必然错位。
+    """
+    raw = np.fromfile(str(uv_path), dtype="<f4")
+    if raw.size != len(obj.data.vertices) * 2:
+        raise RuntimeError(f"UV 数量不对：{raw.size} vs {len(obj.data.vertices)*2}")
+    uvs = raw.reshape(-1, 2)
 
-        nt.nodes.active = tex
-        bpy.context.scene.render.engine = "CYCLES"
-        bpy.context.scene.cycles.samples = 1
-        bpy.context.scene.cycles.use_denoising = False
-        bpy.ops.object.bake(
-            type="DIFFUSE",
-            pass_filter={"COLOR"},
-            margin=8,
-            use_clear=True,
-        )
+    layer = obj.data.uv_layers.new(name="UVMap")
+    for loop in obj.data.loops:
+        layer.data[loop.index].uv = tuple(uvs[loop.vertex_index])
+    log(f"UV 灌入 {len(obj.data.vertices)} 个顶点")
 
-        nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
-        img.pack()
-        log(f"烘焙贴图完成：{img.size[0]}×{img.size[1]}")
-        return True
-    except Exception as exc:  # noqa: BLE001
-        log(f"烘焙失败，退回顶点色材质：{exc}")
-        return False
+    img = bpy.data.images.load(str(tex_path), check_existing=False)
+    img.pack()
 
+    mat = bpy.data.materials.new("YinYueSkin")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    tex.interpolation = "Linear"
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = 0.62
+    if "Metallic" in bsdf.inputs:
+        bsdf.inputs["Metallic"].default_value = 0.0
+    obj.data.materials.clear()
+    obj.data.materials.append(mat)
+    log(f"贴图挂上：{tex_path.name}")
 
 BONES = [
     # name, head, tail, parent
@@ -284,16 +274,20 @@ def export_usdz(arm, out: Path) -> None:
 def main() -> int:
     argv = sys.argv
     argv = argv[argv.index("--") + 1:] if "--" in argv else []
-    if len(argv) < 2:
-        print("用法: blender -b --python blender_rig_yinyue.py -- <in.ply> <out.usdz>")
+    if len(argv) < 4:
+        print("用法: blender -b --python blender_rig_yinyue.py -- "
+              "<in.ply> <uv.bin> <albedo.png> <out.usdz>")
         return 2
-    src, dst = Path(argv[0]).resolve(), Path(argv[1]).resolve()
+    src = Path(argv[0]).resolve()
+    uv_path = Path(argv[1]).resolve()
+    tex_path = Path(argv[2]).resolve()
+    dst = Path(argv[3]).resolve()
 
     clear_scene()
     obj = import_ply(src)
     orient_and_scale(obj)
     smooth_mesh(obj)
-    unwrap_and_bake(obj)
+    apply_uv_and_texture(obj, uv_path, tex_path)
     arm = build_armature()
     skin_by_distance(obj, arm)
     add_idle_animation(arm)
