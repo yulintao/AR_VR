@@ -76,8 +76,12 @@ jobs:
           set -euo pipefail
           BLENDER="/Applications/Blender.app/Contents/MacOS/Blender"
           OUT="ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz"
+          RAW="build/yinyue_skinned_raw.usdz"
           "$BLENDER" -b --factory-startup --python tools/blender_rig_yinyue.py -- \
-            build/yinyue_hull.ply build/yinyue_hull_uv.bin build/yinyue_skin_albedo.png "$OUT"
+            build/yinyue_hull.ply build/yinyue_hull_uv.bin build/yinyue_skin_albedo.png "$RAW"
+          python -m pip install --quiet usd-core
+          # Blender 把逐顶点 UV 写成 faceVarying，数量对不上，这里改插值并重新封装
+          python tools/finalize_usdz.py "$RAW" "$OUT"
           ls -lh "$OUT"
 
       - name: Verify skinned USDZ
