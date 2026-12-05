@@ -14,7 +14,33 @@ import zipfile
 import zlib
 from pathlib import Path
 
-from pxr import Usd, UsdGeom
+from pxr import Sdf, Usd, UsdGeom, Vt
+
+
+def apply_uv_sidecar(stage, sidecar: Path) -> int:
+    """把 Blender 侧存下来的"面角 → UV"写回成合法的 faceVarying st。
+
+    数量严格等于面角数，RealityKit 直接可读；不再依赖 Blender 那份被去重的坏数据。
+    """
+    flat = [tuple(map(float, line.split())) for line in sidecar.read_text().splitlines() if line.strip()]
+    applied = 0
+    for prim in stage.Traverse():
+        if prim.GetTypeName() != "Mesh":
+            continue
+        mesh = UsdGeom.Mesh(prim)
+        counts = mesh.GetFaceVertexCountsAttr().Get() or []
+        corners = sum(counts)
+        if corners != len(flat):
+            print(f"  {prim.GetPath()} 面角 {corners} 与 sidecar {len(flat)} 不一致，跳过")
+            continue
+        api = UsdGeom.PrimvarsAPI(mesh)
+        pv = api.GetPrimvar("st") or api.CreatePrimvar(
+            "st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.faceVarying)
+        pv.Set(Vt.Vec2fArray([(u, v) for u, v in flat]))
+        pv.SetInterpolation("faceVarying")
+        applied += 1
+        print(f"  {prim.GetPath()} st 按 sidecar 重写：{len(flat)} 个面角")
+    return applied
 
 
 def fix_interpolation(stage) -> int:
@@ -99,13 +125,20 @@ def collect_assets(source: Path, work: Path, stage) -> list[Path]:
     return out
 
 
+def opt_path(value: str | None):
+    return Path(value) if value else None
+
+
 def main() -> int:
     src = Path(sys.argv[1] if len(sys.argv) > 1 else "yinyue_skinned.usdz")
     dst = Path(sys.argv[2] if len(sys.argv) > 2 else "yinyue_skinned_fixed.usdz")
-    replace_tex = Path(sys.argv[3]) if len(sys.argv) > 3 else None
+    replace_tex = opt_path(sys.argv[3] if len(sys.argv) > 3 else None)
+    uv_sidecar = opt_path(sys.argv[4] if len(sys.argv) > 4 else None)
     workdir = dst.parent / "_usdz_stage"
 
     stage = Usd.Stage.Open(str(src))
+    if uv_sidecar is not None and uv_sidecar.exists():
+        apply_uv_sidecar(stage, uv_sidecar)
     fixed = fix_interpolation(stage)
     print(f"修正 {fixed} 个 primvar")
 

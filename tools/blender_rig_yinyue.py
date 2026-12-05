@@ -109,22 +109,36 @@ def remesh(obj, voxel_size: float = 0.008) -> None:
     log(f"重网格后 顶点 {len(obj.data.vertices)} 面 {len(obj.data.polygons)}")
 
 
-def apply_uv_and_texture(obj, tex_path: Path, height: float = HEIGHT) -> None:
-    """UV 按顶点位置现算：u = 方位角，v = 身高。
+def apply_uv_and_texture(obj, tex_path: Path, height: float = HEIGHT,
+                         uv_dump: Path | None = None) -> None:
+    """真正的展开 UV（Smart UV Project），并把每个面角的 UV 存成 sidecar。
 
-    几何保持 Z-up、朝向 -Y，所以"深度轴"是 -y；和 Python 侧柱面展开的口径一致。
-    试过 Smart UV 展开，但 Blender 5.3 导出的 st 会写成"faceVarying + 去重后的
-    UV 数量"（127893 个值对 413496 个面角），没有 indices，属于非法写法，
-    RealityKit 读不了；逐顶点 UV 数量天然等于顶点数，合法且跨平台稳定。
+    为什么不用柱面 UV：u = 方位角、v = 身高 会把不同表面映到同一 (u,v)，
+    手垂在裙边、袖子贴着身体时就自交叠，贴图只能二选一，必然出重影和拖影。
+
+    为什么还要存 sidecar：Blender 5.3 的 USD 导出会把 UV 去重成"唯一 UV 值"
+    （413496 个面角只剩 127893 个值），却仍然标 faceVarying、且不带 indices，
+    属于非法写法。这里把"面角 → UV"的真实对应关系另外落盘，
+    由 finalize_usdz.py 按规范写回，数量严格等于面角数。
     """
-    layer = obj.data.uv_layers.new(name="UVMap")
-    inv_height = 1.0 / max(height, 1e-6)
-    for loop in obj.data.loops:
-        co = obj.data.vertices[loop.vertex_index].co
-        azimuth = math.atan2(co.x, -co.y)
-        layer.data[loop.index].uv = ((azimuth + math.pi) / (2 * math.pi),
-                                     min(max(co.z * inv_height, 0.0), 1.0))
-    log(f"UV 按位置重算：{len(obj.data.loops)} 个面角")
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    # 先三角化：导出后的面角顺序就是三角形顺序，sidecar 才能一一对上
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.quads_convert_to_tris(quad_method="BEAUTY", ngon_method="BEAUTY")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66.0),
+                             island_margin=0.004,
+                             correct_aspect=True,
+                             scale_to_bounds=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    layer = obj.data.uv_layers.active
+    corners = [(layer.data[i].uv[0], layer.data[i].uv[1]) for i in range(len(obj.data.loops))]
+    log(f"Smart UV：{len(obj.data.polygons)} 个三角面，{len(corners)} 个面角")
+    if uv_dump is not None:
+        uv_dump.write_text("\n".join(f"{u:.6f} {v:.6f}" for u, v in corners))
+        log(f"UV sidecar 写出 {uv_dump.name}")
 
     img = bpy.data.images.load(str(tex_path), check_existing=False)
     img.pack()
@@ -309,13 +323,14 @@ def main() -> int:
     src = Path(argv[0]).resolve()
     tex_path = Path(argv[1]).resolve()
     dst = Path(argv[2]).resolve()
+    uv_dump = Path(argv[3]).resolve() if len(argv) > 3 else dst.with_suffix(".uv.txt")
 
     clear_scene()
     obj = import_ply(src)
     orient_and_scale(obj)
     remesh(obj)
     smooth_mesh(obj)
-    apply_uv_and_texture(obj, tex_path)
+    apply_uv_and_texture(obj, tex_path, uv_dump=uv_dump)
     arm = build_armature()
     skin_by_distance(obj, arm)
     add_idle_animation(arm)
