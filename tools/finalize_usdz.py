@@ -30,6 +30,11 @@ def fix_interpolation(stage) -> int:
         for pv in api.GetPrimvars():
             if pv.GetInterpolation() != "faceVarying":
                 continue
+            # 带 indices 的 faceVarying 是合法写法（Blender 展开 UV 后就是这样），
+            # 只要索引数量等于面角数就不用动
+            pv_indices = pv.GetIndices()
+            if pv_indices and len(pv_indices) == corners:
+                continue
             n = len(pv.Get() or [])
             if n == corners:
                 continue
@@ -136,8 +141,12 @@ def main() -> int:
         api = UsdGeom.PrimvarsAPI(prim)
         for pv in api.GetPrimvars():
             if pv.GetName() == "st":
-                print(f"  回读 {prim.GetPath()} st={pv.GetInterpolation()} 数量 {len(pv.Get())}，顶点 {len(UsdGeom.Mesh(prim).GetPointsAttr().Get())}")
-                if pv.GetInterpolation() == "faceVarying":
+                idx_n = len(pv.GetIndices() or [])
+                print(f"  回读 {prim.GetPath()} st={pv.GetInterpolation()} 值 {len(pv.Get())} 索引 {idx_n}，面角 {corners}")
+                legal = (pv.GetInterpolation() != "faceVarying"
+                         or len(pv.Get()) == corners
+                         or idx_n == corners)
+                if not legal:
                     ok = False
     return 0 if ok else 1
 

@@ -32,9 +32,12 @@ def load_mesh(stage):
     idx = np.array(mesh.GetFaceVertexIndicesAttr().Get())
     pv = UsdGeom.PrimvarsAPI(mesh).GetPrimvar("st")
     st = np.array(pv.Get(), dtype=np.float64) if pv and pv.HasValue() else None
+    indices = np.array(pv.GetIndices(), dtype=np.int64) if pv and pv.HasValue() and pv.GetIndices() else None
     interp = pv.GetInterpolation() if st is not None else None
-    print(f"  选中 {prim.GetPath()}：顶点 {len(pts)} 角 {len(idx)} st={None if st is None else st.shape} {interp}")
-    return pts, counts, idx, st, interp
+    print(f"  选中 {prim.GetPath()}：顶点 {len(pts)} 角 {len(idx)} "
+          f"st={None if st is None else st.shape} {interp}"
+          f"{'' if indices is None else f' 索引 {len(indices)}'}")
+    return pts, counts, idx, st, interp, indices
 
 
 def cylindrical_uvs(pts):
@@ -44,10 +47,11 @@ def cylindrical_uvs(pts):
     return np.stack([(az + np.pi) / (2 * np.pi), np.clip((pts[:, 2] - pts[:, 2].min()) / h, 0, 1)], axis=1)
 
 
-def fan(counts, idx, st=None, per_vertex=False, pts=None):
+def fan(counts, idx, st=None, per_vertex=False, pts=None, indices=None):
     tris, uvs, start = [], [], 0
     corners_total = int(counts.sum())
-    if st is not None and len(st) not in (corners_total, len(pts) if pts is not None else -1):
+    if st is not None and indices is None and len(st) not in (
+            corners_total, len(pts) if pts is not None else -1):
         print(f"  st 数量 {len(st)} 与角 {corners_total} / 顶点 {0 if pts is None else len(pts)} 都不符，改用兜底 UV")
         st = None
     if st is not None and st.ndim != 2:
@@ -57,9 +61,12 @@ def fan(counts, idx, st=None, per_vertex=False, pts=None):
         corner = idx[start:start + c]
         uv = None
         if st is not None:
-            uv = st[corner] if per_vertex else st[start:start + c]
-            if len(uv) != c:
-                uv = None
+            if indices is not None:
+                uv = st[indices[start:start + c]] if len(indices[start:start + c]) == c else None
+            else:
+                uv = st[corner] if per_vertex else st[start:start + c]
+                if len(uv) != c:
+                    uv = None
         start += c
         for k in range(1, c - 1):
             tris.append([corner[0], corner[k], corner[k + 1]])
@@ -133,9 +140,9 @@ def main() -> int:
     iterations = int(sys.argv[3]) if len(sys.argv) > 3 else 80
 
     stage = Usd.Stage.Open(str(src))
-    pts, counts, idx, st, interp = load_mesh(stage)
+    pts, counts, idx, st, interp, indices = load_mesh(stage)
     per_vertex = st is not None and interp == "vertex" and len(st) == len(pts)
-    tris, uvs = fan(counts, idx, st, per_vertex, pts)
+    tris, uvs = fan(counts, idx, st, per_vertex, pts, indices)
     if uvs is None:
         vuv = cylindrical_uvs(pts)
         uvs = vuv[tris]

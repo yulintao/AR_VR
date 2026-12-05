@@ -104,8 +104,9 @@ def main(path_str: str) -> int:
         pv = UsdGeom.PrimvarsAPI(mesh).GetPrimvar("st")
         if pv and pv.HasValue():
             n_st = len(pv.Get())
-            print(f"  UV {n_st} 个，插值 {pv.GetInterpolation()}")
-            if pv.GetInterpolation() == "faceVarying" and n_st != corners:
+            n_idx = len(pv.GetIndices() or [])
+            print(f"  UV {n_st} 个，索引 {n_idx}，插值 {pv.GetInterpolation()}")
+            if pv.GetInterpolation() == "faceVarying" and n_st != corners and n_idx != corners:
                 print("  UV 数量和面角数不一致，贴图会错位")
                 ok = False
         else:
