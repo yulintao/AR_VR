@@ -91,10 +91,36 @@ final class MeshOcclusionManager {
     }
 
     private static func makeMesh(from geometry: ARMeshGeometry) -> MeshResource? {
-        // RealityKit 直接把 ARKit 的网格几何体转成 MeshResource。
-        // 顶点数据会随重建变化，所以每次更新都要整份替换。
+        // RealityKit 没有 ARMeshGeometry → MeshResource 的直接通道，
+        // 必须自己把 ARKit 的顶点/面索引读出来喂给 MeshDescriptor。
+        // 遮挡只需要深度，不做法线，省一次遍历。
+        let vertices = geometry.vertices
+        var positions = [SIMD3<Float>]()
+        positions.reserveCapacity(vertices.count)
+        for index in 0..<vertices.count {
+            let pointer = vertices.buffer.contents()
+                .advanced(by: vertices.offset + vertices.stride * index)
+            positions.append(pointer.assumingMemoryBound(to: SIMD3<Float>.self).pointee)
+        }
+
+        let faces = geometry.faces
+        var indices = [UInt32]()
+        indices.reserveCapacity(faces.count * 3)
+        for index in 0..<faces.count {
+            let pointer = faces.buffer.contents()
+                .advanced(by: faces.offset + faces.stride * index)
+            let face = pointer.assumingMemoryBound(to: (UInt32, UInt32, UInt32).self).pointee
+            indices.append(face.0)
+            indices.append(face.1)
+            indices.append(face.2)
+        }
+
+        var descriptor = MeshDescriptor(name: "lidar.mesh")
+        descriptor.positions = MeshBuffers.Positions(positions)
+        descriptor.primitives = .triangles(indices)
+
         do {
-            return try MeshResource.generate(from: [geometry])
+            return try MeshResource.generate(from: [descriptor])
         } catch {
             print("[MeshOcclusion] 网格转换失败: \(error)")
             return nil
