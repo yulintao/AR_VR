@@ -250,7 +250,8 @@ def add_idle_animation(arm) -> None:
     action = arm.animation_data.action if arm.animation_data else None
     if action:
         action.name = "Idle"
-        log(f"待机动画：{len(action.fcurves)} 条曲线，{keys[0]}–{keys[-1]} 帧")
+        # Blender 5.x 的 Action 改成分层结构，没有 fcurves 属性，这里只报名字与区间
+        log(f"待机动画：action={action.name}，{keys[0]}–{keys[-1]} 帧")
 
 
 def export_usdz(arm, out: Path) -> None:
