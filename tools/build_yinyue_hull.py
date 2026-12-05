@@ -257,6 +257,33 @@ def cylindrical_uv(verts):
     return np.stack([u, np.clip(v, 0, 1)], axis=1)
 
 
+def sample_views_array(views, pts: np.ndarray) -> np.ndarray:
+    """向量化的多视角取色：一批三维点，按朝向挑最近视角，双线性采样。"""
+    angles = np.array([v[0] for v in views], dtype=np.float64)
+    az = np.degrees(np.arctan2(pts[:, 0], pts[:, 2]))
+    diff = np.abs((angles[None, :] - az[:, None] + 180.0) % 360.0 - 180.0)
+    pick = np.argmin(diff, axis=1)
+
+    out = np.empty((len(pts), 3), dtype=np.float32)
+    for k, (ang, mask, rgb) in enumerate(views):
+        sel = pick == k
+        if not sel.any():
+            continue
+        a = math.radians(ang)
+        q = pts[sel]
+        u = q[:, 0] * math.cos(a) + q[:, 2] * math.sin(a)
+        fx = np.clip((u + 0.5) * CANVAS - 0.5, 0, CANVAS - 1.001)
+        fy = np.clip((1.0 - q[:, 1]) * CANVAS - 0.5, 0, CANVAS - 1.001)
+        x0 = np.floor(fx).astype(int)
+        y0 = np.floor(fy).astype(int)
+        tx, ty = (fx - x0)[:, None], (fy - y0)[:, None]
+        c = ((rgb[y0, x0] * (1 - tx) + rgb[y0, x0 + 1] * tx) * (1 - ty)
+             + (rgb[y0 + 1, x0] * (1 - tx) + rgb[y0 + 1, x0 + 1] * tx) * ty).astype(np.float32)
+        c[~mask[y0, x0]] = np.array([210, 214, 220], dtype=np.float32)
+        out[sel] = c
+    return out
+
+
 def build_albedo(views, inside, xs, ys, zs, width: int = 1024, height: int = 1024):
     """柱面展开贴图：每个 (方位角, 高度) 取外壳表面那一点，投影回最接近的视角取色。
 

@@ -97,18 +97,22 @@ def remesh(obj, voxel_size: float = 0.008) -> None:
 
 
 def apply_uv_and_texture(obj, tex_path: Path, height: float = HEIGHT) -> None:
-    """UV 按顶点位置现算：u = 方位角，v = 身高。
+    """真正的展开 UV（Smart UV Project），不再用"方位角 + 身高"。
 
-    几何保持 Z-up、朝向 -Y，所以"深度轴"是 -y；和 Python 侧柱面展开的口径一致。
+    柱面 UV 的问题是会自交叠：手垂在裙边、袖子贴着身体时，两个表面落在同一
+    (u,v) 上，贴图只能二选一，于是出现重影和放射状拖影。Smart UV 按面夹角
+    切岛，保证不重叠；颜色改由逐顶点采样 + 网格扩散给出，跨岛也连续。
     """
-    layer = obj.data.uv_layers.new(name="UVMap")
-    inv_height = 1.0 / max(height, 1e-6)
-    for loop in obj.data.loops:
-        co = obj.data.vertices[loop.vertex_index].co
-        azimuth = math.atan2(co.x, -co.y)
-        layer.data[loop.index].uv = ((azimuth + math.pi) / (2 * math.pi),
-                                     min(max(co.z * inv_height, 0.0), 1.0))
-    log(f"UV 按位置重算：{len(obj.data.loops)} 个面角")
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66.0),
+                             island_margin=0.004,
+                             correct_aspect=True,
+                             scale_to_bounds=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    log(f"Smart UV 展开：{len(obj.data.uv_layers)} 层，{len(obj.data.loops)} 个面角")
 
     img = bpy.data.images.load(str(tex_path), check_existing=False)
     img.pack()

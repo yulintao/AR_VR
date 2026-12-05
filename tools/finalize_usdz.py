@@ -97,6 +97,7 @@ def collect_assets(source: Path, work: Path, stage) -> list[Path]:
 def main() -> int:
     src = Path(sys.argv[1] if len(sys.argv) > 1 else "yinyue_skinned.usdz")
     dst = Path(sys.argv[2] if len(sys.argv) > 2 else "yinyue_skinned_fixed.usdz")
+    replace_tex = Path(sys.argv[3]) if len(sys.argv) > 3 else None
     workdir = dst.parent / "_usdz_stage"
 
     stage = Usd.Stage.Open(str(src))
@@ -104,6 +105,11 @@ def main() -> int:
     print(f"修正 {fixed} 个 primvar")
 
     assets = collect_assets(src, workdir, stage)
+
+    if replace_tex is not None and assets:
+        target = assets[0]
+        target.write_bytes(replace_tex.read_bytes())
+        print(f"  贴图替换为 {replace_tex.name}")
 
     # 贴图路径压成裸文件名，打包后按包根目录解析
     from pxr import Sdf, UsdShade
