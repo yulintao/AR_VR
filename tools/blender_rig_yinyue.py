@@ -63,8 +63,10 @@ def orient_and_scale(obj, height: float = HEIGHT) -> None:
     obj.scale = (scale, scale, scale)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
 
+    zmin = min(v.co.z for v in obj.data.vertices)
     for v in obj.data.vertices:
-        v.co.z -= min(vx.z for vx in obj.data.vertices)
+        v.co.z -= zmin
+    obj.data.update()
     log(f"归一化：高度 {obj.dimensions.z:.3f} m，宽 {obj.dimensions.x:.3f}，厚 {obj.dimensions.y:.3f}")
 
 
@@ -154,6 +156,7 @@ def build_armature(height: float = HEIGHT):
     arm = bpy.data.objects.new("YinYueRig", arm_data)
     bpy.context.collection.objects.link(arm)
     bpy.context.view_layer.objects.active = arm
+    arm.select_set(True)
     bpy.ops.object.mode_set(mode="EDIT")
 
     created = {}
@@ -214,6 +217,7 @@ def add_idle_animation(arm) -> None:
     scene.frame_end = 96
 
     bpy.context.view_layer.objects.active = arm
+    arm.select_set(True)
     bpy.ops.object.mode_set(mode="POSE")
     for pb in arm.pose.bones:
         pb.rotation_mode = "XYZ"
