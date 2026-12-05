@@ -7,7 +7,9 @@ CI 用：骨骼少了、动画丢了、SkinnedMesh 没绑上，都直接失败�
 import sys
 from pathlib import Path
 
-from pxr import Usd, UsdSkel
+from pxr import Usd, UsdGeom, UsdSkel
+
+MIN_JOINTS = 12  # 银月用 19 根骨骼，低于 12 说明骨架没导出来
 
 
 def main(path_str: str) -> int:
@@ -39,8 +41,8 @@ def main(path_str: str) -> int:
     for skeleton in skeletons:
         joints = UsdSkel.Skeleton(skeleton).GetJointsAttr().Get() or []
         print(f"  {skeleton.GetPath()} 关节数 {len(joints)}")
-        if len(joints) < 4:
-            print("  关节太少，不像一套可用骨骼")
+        if len(joints) < MIN_JOINTS:
+            print(f"  关节太少（< {MIN_JOINTS}），不像一套可用骨骼")
             ok = False
 
     for animation in animations:
@@ -64,6 +66,17 @@ def main(path_str: str) -> int:
     if not skinned:
         print("没有 prim 绑定骨架，网格不会跟着骨骼变形")
         ok = False
+
+    # 网格要有真体积：点数太少说明又退化成了一张片
+    for prim in stage.Traverse():
+        if prim.GetTypeName() != "Mesh":
+            continue
+        mesh = UsdGeom.Mesh(prim)
+        pts = mesh.GetPointsAttr().Get() or []
+        print(f"  网格 {prim.GetPath()} 顶点 {len(pts)}")
+        if len(pts) < 3000:
+            print("  顶点太少，立体感不够")
+            ok = False
 
     print("结论：", "通过" if ok else "不通过")
     return 0 if ok else 1

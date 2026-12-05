@@ -59,35 +59,31 @@ jobs:
           python tools/gen_yinyue_volume.py --step 4
           ls -lh ios/DeskIsleAR/DeskIsleAR/Content/*.usdz
 
-      # 开源蒙皮资产：CesiumMan（Khronos glTF-Sample-Assets，CC-BY 4.0）
-      # 用它验证"带 UsdSkel 的模型能在 RealityKit 里加载并播放动画"这条链路
-      - name: Fetch rigged glTF asset
+      # 银月立体化：六视角剪影做 visual hull → Blender 绑定骨骼 + 烘焙贴图 + 待机动画
+      - name: Build Yinyue visual hull
         run: |
           set -euo pipefail
-          mkdir -p ios/DeskIsleAR/Rigged
-          curl -fL --retry 4 -sS \
-            "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CesiumMan/glTF-Binary/CesiumMan.glb" \
-            -o ios/DeskIsleAR/Rigged/CesiumMan.glb
-          ls -lh ios/DeskIsleAR/Rigged/
+          python -m pip install --quiet numpy pillow
+          python tools/build_yinyue_hull.py --out build/yinyue_hull.ply --preview build
 
       - name: Install Blender
         run: |
           brew install --cask blender
           ls -d "/Applications/Blender.app" || true
 
-      - name: Convert glTF to skinned USDZ
+      - name: Rig Yinyue into skinned USDZ
         run: |
           set -euo pipefail
           BLENDER="/Applications/Blender.app/Contents/MacOS/Blender"
-          OUT="ios/DeskIsleAR/DeskIsleAR/Content/rigged_base.usdz"
-          "$BLENDER" -b --factory-startup --python tools/convert_gltf_to_usdz.py -- \
-            ios/DeskIsleAR/Rigged/CesiumMan.glb "$OUT"
+          OUT="ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz"
+          "$BLENDER" -b --factory-startup --python tools/blender_rig_yinyue.py -- \
+            build/yinyue_hull.ply "$OUT"
           ls -lh "$OUT"
 
       - name: Verify skinned USDZ
         run: |
           python -m pip install --quiet usd-core
-          python tools/verify_skinned_usdz.py ios/DeskIsleAR/DeskIsleAR/Content/rigged_base.usdz
+          python tools/verify_skinned_usdz.py ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz
 
       - name: Generate Xcode project
         working-directory: ios/DeskIsleAR
@@ -128,8 +124,8 @@ jobs:
           # Core ML 模型必须被编译进包，否则运行时深度估计直接不可用
           test -d "$APP/DepthAnythingV2SmallF16.mlmodelc" || { echo "深度模型没有编译进 bundle"; ls "$APP" | head -40; exit 1; }
 
-          # 骨骼演示模型必须在包里，否则"会动的角色"根本不成立
-          test -f "$APP/rigged_base.usdz" || { echo "rigged_base.usdz 没有进 bundle"; exit 1; }
+          # 骨骼模型必须在包里，否则"会动的角色"根本不成立
+          test -f "$APP/yinyue_skinned.usdz" || { echo "yinyue_skinned.usdz 没有进 bundle"; exit 1; }
 
           # 体积模型：从立绘反推厚度生成的封闭网格，有就用，没有只影响可选项
           test -f "$APP/yinyue_volume.usdz" || { echo "yinyue_volume.usdz 没有进 bundle"; exit 1; }

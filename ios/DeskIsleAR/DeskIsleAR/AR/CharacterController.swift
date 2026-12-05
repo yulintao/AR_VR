@@ -106,6 +106,8 @@ final class CharacterController {
         // 立牌自动退成兜底方案。这样美术交付了正式模型，代码一行都不用改。
         if let rigged = Bundle.main.url(forResource: YinYueProfile.riggedModelName, withExtension: "usdz") {
             isBillboard = false
+            // 骨骼资产是实体：朝向锁死，绕桌一圈看到的是真侧面和真背面
+            isVolume = true
             Task {
                 do {
                     let entity = try await Entity.load(contentsOf: rigged)
@@ -118,8 +120,7 @@ final class CharacterController {
             return
         }
 
-        // 骨骼演示：开源蒙皮资产（Khronos CesiumMan），先把"骨架真的会动"跑通。
-        // 它不是银月，只验证 蒙皮 + UsdSkel 动画 这条链路在设备上成立。
+        // 骨骼资产（银月本体）：带 UsdSkel 骨架与待机动画，同样锁朝向、可绕看
         if YinYueProfile.preferRiggedBase,
            let base = Bundle.main.url(forResource: YinYueProfile.riggedBaseModelName, withExtension: "usdz") {
             isBillboard = false
