@@ -18,3 +18,7 @@ Assets/*_source/
 # 系统
 .DS_Store
 Thumbs.db
+
+# USD 资产管线的本地虚拟环境
+.venv-usd/
+__pycache__/
