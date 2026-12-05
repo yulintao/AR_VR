@@ -9,6 +9,8 @@ enum YinYueProfile {
 
     static let displayName = "银月"
     static let modelName = "yinyue"
+    /// 精绘立绘（透明底），立牌模式用；找不到时退回 USDZ 体块模型。
+    static let billboardName = "yinyue_billboard"
     static let originNote = "形象参考《凡人修仙传》银月，自建模型"
 
     /// 现实世界里的高度（米）。桌面微缩场景用 0.22–0.25，真人等高改 1.62。

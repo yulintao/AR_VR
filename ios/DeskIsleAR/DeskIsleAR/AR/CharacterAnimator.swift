@@ -52,6 +52,10 @@ final class CharacterAnimator: NSObject {
     /// 是否有骨骼剪辑。有剪辑时不碰部件，避免双重驱动。
     private var hasSkeletalClips = false
 
+    /// 立牌模式：没有部件可驱动，朝向由 CharacterController 每帧算，
+    /// 这里只负责巡逻位移，别去抢旋转。
+    var isBillboard = false
+
     private var motion: Motion = .idle
     private var motionRemaining: Float = 0
 
@@ -238,7 +242,9 @@ final class CharacterAnimator: NSObject {
         let x = sin(angle) * patrolRadius
         let z = cos(angle) * patrolRadius - patrolRadius
         root.position = baseRootPosition + SIMD3<Float>(x, 0, z)
-        root.transform.rotation = simd_quatf(angle: angle, axis: [0, 1, 0])
+        if !isBillboard {
+            root.transform.rotation = simd_quatf(angle: angle, axis: [0, 1, 0])
+        }
     }
 
     // MARK: - 查找部件

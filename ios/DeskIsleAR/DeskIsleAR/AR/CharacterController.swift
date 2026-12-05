@@ -2,6 +2,7 @@ import Foundation
 import RealityKit
 import ARKit
 import UIKit
+import QuartzCore
 
 /// 角色实体的加载、缩放、动画与生命周期。
 ///
@@ -10,12 +11,24 @@ import UIKit
 @MainActor
 final class CharacterController {
 
+    /// 两种呈现方式：
+    /// - `billboard`：一张精绘立绘做成始终朝向相机的立牌。24 cm 尺度下观感最接近
+    ///   参考动画，代价是绕到侧面会看出是平面；
+    /// - `mesh`：程序化 USDZ 体块，有真实体积和面部朝向，但只是代理模型。
+    enum RenderMode {
+        case billboard
+        case mesh
+    }
+
     enum LoadState: Equatable {
         case idle
         case loading
         case ready(usedPlaceholder: Bool)
         case failed(String)
     }
+
+    /// 默认立牌：先让"看起来像"，体积感等真资产到位再切回 mesh。
+    var renderMode: RenderMode = .billboard
 
     private(set) var root: Entity?
     private(set) var state: LoadState = .idle
@@ -28,6 +41,9 @@ final class CharacterController {
     var followsCameraYaw: Bool = false
 
     private var currentAnchor: AnchorEntity?
+    private var isBillboard = false
+    private var billboardStartedAt: CFTimeInterval = 0
+    private var speakUntil: CFTimeInterval = 0
 
     // MARK: - 放置
 
@@ -45,6 +61,15 @@ final class CharacterController {
         onStateChange?(state)
 
         let targetHeight = YinYueProfile.realWorldHeight
+
+        // 立牌优先：立绘是精绘资产，观感远超体块代理模型。
+        if renderMode == .billboard, let billboard = makeBillboard() {
+            isBillboard = true
+            attach(billboard, to: anchorEntity, targetHeight: targetHeight, isPlaceholder: false)
+            return
+        }
+
+        isBillboard = false
         if let url = Bundle.main.url(forResource: YinYueProfile.modelName, withExtension: "usdz") {
             Task {
                 do {
@@ -59,6 +84,27 @@ final class CharacterController {
             let fallback = PlaceholderFigure.build()
             attach(fallback, to: anchorEntity, targetHeight: targetHeight, isPlaceholder: true)
         }
+    }
+
+    /// 用立绘贴图建一张带透明通道的竖直平面。
+    /// 面朝向 +Z，之后每帧绕 Y 轴转成面向相机。
+    private func makeBillboard() -> ModelEntity? {
+        guard let texture = try? TextureResource.load(named: YinYueProfile.billboardName) else { return nil }
+
+        var material = PhysicallyBasedMaterial()
+        material.baseColor = .init(tint: .white, texture: .init(texture))
+        material.roughness = .init(floatLiteral: 0.85)
+        material.metallic = .init(floatLiteral: 0.0)
+        // 立牌两面都要能看，避免贴图正面朝错时整块消失
+        material.faceCulling = .none
+        // 透明混合交给贴图的 alpha 通道处理，抠图边缘才不会出现黑底
+        material.blending = .transparent(opacity: .init(floatLiteral: 1.0))
+
+        let aspect = Float(texture.width) / Float(texture.height)
+        let mesh = MeshResource.generatePlane(width: aspect, height: 1.0, cornerRadius: 0)
+        let entity = ModelEntity(mesh: mesh, materials: [material])
+        entity.name = "yinyue.billboard"
+        return entity
     }
 
     func remove() {
@@ -94,12 +140,33 @@ final class CharacterController {
     func speak(duration: Float) {
         playClip(matching: ["speak", "talk"], loop: false)
         animator.play(.speaking, duration: duration)
+        speakUntil = CACurrentMediaTime() + Double(duration)
     }
 
-    /// 让角色转向相机，仅在 `followsCameraYaw` 打开时每帧调用。
+    /// 让角色转向相机。
+    /// 立牌走"只看 Y 轴"的版本：像一张立在桌上的卡纸，不会跟着俯仰角翻倒；
+    /// 体块模型则按 `followsCameraYaw` 决定要不要转。
     func updateFacing(cameraTransform: simd_float4x4) {
+        guard let root else { return }
+
+        if isBillboard {
+            guard let anchor = currentAnchor else { return }
+            let origin = anchor.transform.translation
+            let camera = cameraTransform.translation
+            let yaw = atan2(camera.x - origin.x, camera.z - origin.z)
+
+            // 极轻的呼吸摆与说话点头：立绘本身是静态图，动得太大会立刻露馅。
+            let now = CACurrentMediaTime()
+            let t = Float(now - billboardStartedAt)
+            let sway = sin(t * 0.8) * 0.018
+            let nod = now < speakUntil ? sin(Float(now) * 6.0) * 0.012 : 0
+
+            root.transform.rotation = simd_quatf(angle: yaw + sway, axis: [0, 1, 0])
+                * simd_quatf(angle: nod, axis: [1, 0, 0])
+            return
+        }
+
         guard followsCameraYaw,
-              let root,
               let anchor = currentAnchor else { return }
         let origin = anchor.transform.translation
         let camera = cameraTransform.translation
@@ -165,9 +232,12 @@ final class CharacterController {
 
         anchor.addChild(entity)
         root = entity
+        billboardStartedAt = CACurrentMediaTime()
 
-        // 有骨骼剪辑就只跑位移层，没有就整层程序化驱动。
-        let hasClips = !entity.availableAnimations.isEmpty
+        // 立牌没有部件可驱动，只让动画层负责巡逻位移；
+        // 体块模型有剪辑就只跑位移层，没有就整层程序化驱动。
+        animator.isBillboard = isBillboard
+        let hasClips = isBillboard || !entity.availableAnimations.isEmpty
         animator.attach(to: entity, hasSkeletalClips: hasClips)
 
         if !isPlaceholder {
