@@ -80,9 +80,14 @@ final class CharacterController {
     func isTapOnCharacter(at point: CGPoint, in arView: ARView, tolerance: CGFloat = 44) -> Bool {
         guard let root else { return false }
         let world = root.position(relativeTo: nil)
-        let projected = arView.project(world)
-        guard projected.x.isFinite, projected.y.isFinite else { return false }
-        return hypot(projected.x - point.x, projected.y - point.y) <= tolerance
+        // 显式声明成可选：不同 SDK 里 project 的返回签名有 Optional / 非 Optional 两种。
+        let projectedPoint: CGPoint? = arView.project(world)
+        guard let projectedPoint else { return false }
+        guard projectedPoint.x.isFinite, projectedPoint.y.isFinite else { return false }
+
+        let dx = Double(projectedPoint.x - point.x)
+        let dy = Double(projectedPoint.y - point.y)
+        return (dx * dx + dy * dy).squareRoot() <= Double(tolerance)
     }
 
     /// 说话：有 speak 剪辑就播剪辑，没有就靠程序化点头，时长跟台词条一致。
