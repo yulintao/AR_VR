@@ -11,11 +11,13 @@ import QuartzCore
 @MainActor
 final class CharacterController {
 
-    /// 两种呈现方式：
-    /// - `billboard`：一张精绘立绘做成始终朝向相机的立牌。24 cm 尺度下观感最接近
-    ///   参考动画，代价是绕到侧面会看出是平面；
+    /// 三种呈现方式：
+    /// - `volume`：从多视角立绘反推出厚度剖面，生成真正有体积的封闭曲面（正反两片），
+    ///   绕过去看得到躯干厚度，转 360° 都是实体；
+    /// - `billboard`：一张精绘立绘做成始终朝向相机的立牌，观感最像原画，但它是平面；
     /// - `mesh`：程序化 USDZ 体块，有真实体积和面部朝向，但只是代理模型。
     enum RenderMode {
+        case volume
         case billboard
         case mesh
     }
@@ -27,7 +29,8 @@ final class CharacterController {
         case failed(String)
     }
 
-    /// 默认立牌：先让"看起来像"，体积感等真资产到位再切回 mesh。
+    /// 默认仍是立牌。体积模式（.volume）已经能跑，正面与原画逐像素对齐，
+    /// 但从 3/4 往侧面走贴图会被拉花，观感反而不如立牌，先作为可选项留着。
     var renderMode: RenderMode = .billboard
 
     private(set) var root: Entity?
@@ -42,6 +45,9 @@ final class CharacterController {
 
     private var currentAnchor: AnchorEntity?
     private var isBillboard = false
+    /// 体积模型：真实网格，朝向固定，绕过去看的是它的侧面而不是换一张图。
+    private var isVolume = false
+    private var volumeBaseScale: Float = 1
     private var billboardStartedAt: CFTimeInterval = 0
     private var speakUntil: CFTimeInterval = 0
 
@@ -69,6 +75,9 @@ final class CharacterController {
 
     /// 给 UI 用的一行诊断文字。
     var viewDiagnostics: String {
+        if isVolume {
+            return String(format: "立体网格 · 固定朝向 %.0f°", (frontYaw ?? 0) * 180 / .pi)
+        }
         guard isBillboard else { return "" }
         return String(format: "%@ · δ %.0f°", billboardViewLabel, billboardDeltaDegrees)
     }
@@ -107,6 +116,27 @@ final class CharacterController {
         }
 
         // 立牌优先：立绘是精绘资产，观感远超体块代理模型。
+        if renderMode == .volume,
+           let url = Bundle.main.url(forResource: YinYueProfile.volumeModelName, withExtension: "usdz") {
+            isBillboard = false
+            isVolume = true
+            Task {
+                do {
+                    let entity = try await Entity.load(contentsOf: url)
+                    self.attach(entity, to: anchorEntity, targetHeight: targetHeight, isPlaceholder: false)
+                } catch {
+                    // 体积模型加载失败就退回立牌，别让桌上空着
+                    self.isVolume = false
+                    if let billboard = self.makeBillboard() {
+                        self.isBillboard = true
+                        self.attach(billboard, to: anchorEntity, targetHeight: targetHeight, isPlaceholder: false)
+                    }
+                }
+            }
+            return
+        }
+        isVolume = false
+
         if renderMode == .billboard, let billboard = makeBillboard() {
             isBillboard = true
             attach(billboard, to: anchorEntity, targetHeight: targetHeight, isPlaceholder: false)
@@ -153,6 +183,9 @@ final class CharacterController {
         currentAnchor?.removeFromParent()
         currentAnchor = nil
         root = nil
+        isBillboard = false
+        isVolume = false
+        frontYaw = nil
         state = .idle
         onStateChange?(state)
     }
@@ -189,6 +222,34 @@ final class CharacterController {
     /// 体块模型则按 `followsCameraYaw` 决定要不要转。
     func updateFacing(cameraTransform: simd_float4x4) {
         guard let root else { return }
+
+        // 体积模型：朝向锁死在放置时对准相机的那一版，绕桌走一圈看到的是它真正的
+        // 侧面和背面，而不是换贴图。动作只给呼吸起伏和极慢的左右摆动。
+        if isVolume {
+            guard let anchor = currentAnchor else { return }
+            let origin = anchor.transform.translation
+            let camera = cameraTransform.translation
+            let cameraYaw = atan2(camera.x - origin.x, camera.z - origin.z)
+            if frontYaw == nil {
+                frontYaw = cameraYaw
+                root.transform.rotation = simd_quatf(angle: cameraYaw, axis: [0, 1, 0])
+            }
+
+            let now = CACurrentMediaTime()
+            let t = Float(now - billboardStartedAt)
+            let breathe = sin(t * 1.15)
+            let nod = now < speakUntil ? sin(Float(now) * 6.0) * 0.010 : 0
+            root.scale = SIMD3<Float>(
+                volumeBaseScale * (1 + breathe * 0.006),
+                volumeBaseScale * (1 + breathe * 0.010),
+                volumeBaseScale * (1 + breathe * 0.006)
+            )
+            root.transform.rotation = simd_quatf(
+                angle: (frontYaw ?? cameraYaw) + sin(t * 0.5) * 0.045 + nod,
+                axis: [0, 1, 0]
+            )
+            return
+        }
 
         if isBillboard {
             guard let anchor = currentAnchor else { return }
@@ -416,6 +477,10 @@ final class CharacterController {
             // 立牌：高度按包围盒缩到目标身高，宽度单独按贴图宽高比给
             billboardBaseScale = scale
             entity.scale = SIMD3<Float>(scale * view.aspect, scale, scale)
+        } else if isVolume {
+            // 体积模型等比缩放，呼吸动画在此基础上乘系数，所以基准值要留档
+            volumeBaseScale = scale
+            entity.scale = SIMD3<Float>(repeating: scale)
         } else {
             entity.scale = SIMD3<Float>(repeating: scale)
         }
@@ -438,8 +503,9 @@ final class CharacterController {
 
         // 立牌没有部件可驱动，只让动画层负责巡逻位移；
         // 体块模型有剪辑就只跑位移层，没有就整层程序化驱动。
-        animator.isBillboard = isBillboard
-        let hasClips = isBillboard || !entity.availableAnimations.isEmpty
+        // 体积模型没有可驱动的子部件，交给动画层只管巡逻位移；旋转由 updateFacing 独占
+        animator.isBillboard = isBillboard || isVolume
+        let hasClips = isBillboard || isVolume || !entity.availableAnimations.isEmpty
         animator.attach(to: entity, hasSkeletalClips: hasClips)
 
         if !isPlaceholder {

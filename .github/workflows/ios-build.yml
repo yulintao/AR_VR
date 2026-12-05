@@ -41,8 +41,11 @@ jobs:
 
       - name: Generate character asset (YinYue.usdz)
         run: |
-          python -m pip install --quiet usd-core
+          python -m pip install --quiet usd-core pillow numpy
           python tools/gen_yinyue_usdz.py --out ios/DeskIsleAR/DeskIsleAR/Content/yinyue.usdz
+          # 体积模型也在这里重算，保证入包产物和仓库里的脚本一致，不依赖本机文件
+          python tools/gen_yinyue_volume.py --step 4
+          ls -lh ios/DeskIsleAR/DeskIsleAR/Content/*.usdz
 
       - name: Generate Xcode project
         working-directory: ios/DeskIsleAR
@@ -80,7 +83,10 @@ jobs:
             test -f "$APP/$view.png" || { echo "缺少 $view.png"; exit 1; }
           done
 
-          ls -lh "$APP/yinyue.usdz" "$APP/yinyue_billboard.png"
+          # 体积模型：从立绘反推厚度生成的封闭网格，有就用，没有只影响可选项
+          test -f "$APP/yinyue_volume.usdz" || { echo "yinyue_volume.usdz 没有进 bundle"; exit 1; }
+
+          ls -lh "$APP/yinyue.usdz" "$APP/yinyue_volume.usdz" "$APP/yinyue_billboard.png"
           du -sh "$APP"
 
       - name: Package Simulator .app

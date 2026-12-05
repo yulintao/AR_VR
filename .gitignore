@@ -22,3 +22,10 @@ Thumbs.db
 # USD 资产管线的本地虚拟环境
 .venv-usd/
 __pycache__/
+Content/_volume_tmp
+ios/DeskIsleAR/DeskIsleAR/Content/yinyue_volume.usdz
+# 参考图与中间产物，不入库
+yinyue_candidates/
+*.jpg
+*.usdz
+!ios/DeskIsleAR/DeskIsleAR/Content/*.usdz
