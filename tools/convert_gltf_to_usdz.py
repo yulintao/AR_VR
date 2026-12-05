@@ -44,12 +44,17 @@ def main():
     wanted = {
         "filepath": dst,
         "export_format": "USDZ",
+        # 5.x 叫 export_animation，4.x 叫 export_animations，两个都写，过滤时留有的那个
+        "export_animation": True,
         "export_animations": True,
+        "export_armatures": True,
         "export_skins": True,
+        "export_materials": True,
+        "export_textures": True,
+        "export_uvmaps": True,
+        "export_normals": True,
         "export_yup": True,
         "use_selection": False,
-        "export_textures": True,
-        "export_materials": True,
     }
     available = set(bpy.ops.wm.usd_export.get_rna_type().properties.keys())
     print(f"[convert] 导出器支持的参数：{sorted(available)}")
