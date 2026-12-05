@@ -1,0 +1,38 @@
+import Foundation
+import SwiftUI
+
+/// 「银月」的角色配置。
+///
+/// 只做风格参考：银白长发、月白广袖、清冷寡言的语气。没有官方素材授权，
+/// 因此模型走自建低模，文件名、骨骼动画、朝向都集中在这里，方便替换。
+enum YinYueProfile {
+
+    static let displayName = "银月"
+    static let modelName = "yinyue"
+    static let originNote = "形象参考《凡人修仙传》银月，自建模型"
+
+    /// 现实世界里的高度（米）。桌面微缩场景用 0.22–0.25，真人等高改 1.62。
+    static let realWorldHeight: Float = 0.24
+
+    /// USDZ 默认朝 +Z；朝向反了就改成 0 或 .pi。
+    static let modelFacingOffset: Float = .pi
+
+    /// 主色，HUD、台词条、光晕统一取这里，避免到处写魔法值。
+    static let silver = Color(red: 0.79, green: 0.85, blue: 0.93)
+    static let moonlight = Color(red: 0.58, green: 0.72, blue: 0.96)
+
+    /// 台词：短、冷、留白。她不是卖萌角色，多一个字都出戏。
+    static let lines: [String] = [
+        "……此处灵气稀薄，倒还干净。",
+        "你盯着我作甚？",
+        "这张桌子，比我想的整齐。",
+        "有人来了。……我不喜欢这样。",
+        "天色暗了。你还不走？",
+        "把手伸过来。只准这一次。",
+        "别把杯子放在我脚边。"
+    ]
+
+    static func randomLine() -> String {
+        lines.randomElement() ?? "……"
+    }
+}

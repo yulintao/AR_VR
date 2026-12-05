@@ -1,0 +1,72 @@
+import ARKit
+import RealityKit
+
+/// 设备能力探测。AR 的体验分叉几乎全在这几行里，所以单独收口。
+enum ARDeviceCapability {
+
+    /// LiDAR 机型：能拿到稠密场景网格，可以真正做物体级遮挡（水杯、键盘、显示器）。
+    static var hasLiDAR: Bool {
+        ARWorldTrackingConfiguration.supportsSceneReconstruction(.meshWithClassification)
+    }
+
+    /// 深度帧（LiDAR 与部分 TrueDepth 机型均可）。smoothedSceneDepth 比 sceneDepth 稳。
+    /// 注意：`.sceneDepth` 与 `.smoothedSceneDepth` 只取其一，且不要和
+    /// `.personSegmentationWithDepth` 同时塞进 frameSemantics，容易触发不支持的组合。
+    /// 当前链路的人物遮挡由 RealityKit 按 `.personSegmentationWithDepth` 自动处理，
+    /// 场景网格遮挡由 `MeshOcclusionManager` 负责，所以这里默认不额外开深度帧。
+    static var depthSemantic: ARConfiguration.FrameSemantics? {
+        if ARWorldTrackingConfiguration.supportsFrameSemantics(.smoothedSceneDepth) {
+            return .smoothedSceneDepth
+        }
+        if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) {
+            return .sceneDepth
+        }
+        return nil
+    }
+
+    /// 人物遮挡：同事走过时角色不被“穿透”，这是存在感的关键。
+    static var supportsPersonOcclusion: Bool {
+        ARWorldTrackingConfiguration.supportsFrameSemantics(.personSegmentationWithDepth)
+    }
+
+    static var summary: String {
+        hasLiDAR ? "LiDAR 场景网格已启用" : "无 LiDAR：深度降级模式"
+    }
+}
+
+enum ARStageConfiguration {
+
+    /// 桌面场景的基准配置。
+    /// - 只保留必要的语义，帧语义越多 GPU/CPU 开销越大，桌面场景不需要 bodyTracking。
+    static func make() -> ARWorldTrackingConfiguration {
+        let config = ARWorldTrackingConfiguration()
+
+        // 桌面是水平面，墙面留一个是为了让用户在会议室也能立起来看。
+        config.planeDetection = [.horizontal, .vertical]
+        config.worldAlignment = .gravity
+        config.isAutoFocusEnabled = true
+
+        // 环境贴图：让角色的金属/珠光材质吃到真实光照，暗光环境下不会糊成一片。
+        config.environmentTexturing = .automatic
+
+        var semantics: ARConfiguration.FrameSemantics = []
+        if ARDeviceCapability.supportsPersonOcclusion {
+            semantics.insert(.personSegmentationWithDepth)
+        }
+        config.frameSemantics = semantics
+
+        // LiDAR：网格 + 分类（floor / seat / table / wall），后面做“避让桌面杂物”要用分类。
+        if ARDeviceCapability.hasLiDAR {
+            config.sceneReconstruction = .meshWithClassification
+        }
+
+        return config
+    }
+
+    /// 恢复已保存的世界地图时用，其余参数保持一致。
+    static func make(restoring worldMap: ARWorldMap) -> ARWorldTrackingConfiguration {
+        let config = make()
+        config.initialWorldMap = worldMap
+        return config
+    }
+}

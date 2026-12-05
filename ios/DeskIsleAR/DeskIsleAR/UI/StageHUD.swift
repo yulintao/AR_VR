@@ -1,0 +1,129 @@
+import SwiftUI
+
+/// 操作层。桌面 AR 的 UI 必须“贴在边上”，中间要留给场景本身。
+struct StageHUD: View {
+    @ObservedObject var stage: ARStageController
+
+    var body: some View {
+        VStack {
+            topBar
+            Spacer()
+            if let line = stage.spokenLine {
+                lineBubble(line)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            controls
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .animation(.easeInOut(duration: 0.25), value: stage.spokenLine)
+        .animation(.easeInOut(duration: 0.2), value: stage.phase)
+    }
+
+    // MARK: - 顶部
+
+    private var topBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "camera.viewfinder")
+                    .font(.system(size: 13, weight: .semibold))
+                Text(stage.hint)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(.black.opacity(0.45), in: Capsule())
+
+            HStack(spacing: 6) {
+                tag(ARDeviceCapability.hasLiDAR ? "LiDAR" : "深度降级",
+                    highlighted: ARDeviceCapability.hasLiDAR)
+                if !stage.surfaceText.isEmpty {
+                    tag(stage.surfaceText, highlighted: false)
+                }
+                if stage.isUsingPlaceholder {
+                    tag("灰模", highlighted: false)
+                }
+            }
+        }
+        .padding(.top, 52)
+    }
+
+    private func tag(_ text: String, highlighted: Bool) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(highlighted ? YinYueProfile.silver : .white.opacity(0.85))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(.black.opacity(0.35), in: Capsule())
+    }
+
+    // MARK: - 台词
+
+    private func lineBubble(_ line: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Circle()
+                .fill(YinYueProfile.silver)
+                .overlay(Text("月").font(.system(size: 9, weight: .bold)).foregroundStyle(.black))
+                .frame(width: 22, height: 22)
+            Text(line)
+                .font(.system(size: 15, weight: .regular))
+                .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(YinYueProfile.silver.opacity(0.35), lineWidth: 0.5)
+        )
+        .padding(.bottom, 12)
+    }
+
+    // MARK: - 底部控制
+
+    private var controls: some View {
+        HStack(spacing: 10) {
+            actionButton(title: "说话", icon: "bubble.left") {
+                stage.poke()
+            }
+            .disabled(stage.phase != .placed)
+
+            actionButton(title: stage.showsMesh ? "网格开" : "网格",
+                         icon: "square.grid.3x3",
+                         active: stage.showsMesh) {
+                stage.showsMesh.toggle()
+            }
+
+            actionButton(title: "重扫", icon: "arrow.triangle.2.circlepath") {
+                stage.resetScene()
+            }
+        }
+        .padding(.bottom, 24)
+    }
+
+    private func actionButton(
+        title: String,
+        icon: String,
+        active: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+                Text(title).font(.system(size: 13, weight: .medium))
+            }
+            .foregroundStyle(active ? Color.black : Color.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .background(
+                Capsule().fill(active ? YinYueProfile.silver : Color.black.opacity(0.45))
+            )
+        }
+        .buttonStyle(.plain)
+        .opacity(stage.phase == .placed || active ? 1 : 0.75)
+    }
+}
