@@ -1,0 +1,256 @@
+import Foundation
+import UIKit
+import QuartzCore
+import RealityKit
+
+/// 角色动态层：让角色在没有骨骼动画资产时也能“活着”。
+///
+/// 两条路径：
+/// 1. **有动画剪辑**（USDZ 里带 idle / wave / speak）—— 交给 RealityKit 播剪辑，
+///    本层只负责表情之外的位移（巡逻、转身），避免和骨骼动画打架。
+/// 2. **没有剪辑**（灰模、静态模型）—— 本层按帧驱动部件做程序化动画：
+///    呼吸、发梢摆动、广袖飘、说话点头、随机抬眼看别处、绕桌走两步。
+///
+/// 全部在主线程按 CADisplayLink 驱动，30 fps 节流（桌面微缩场景不需要 60）。
+final class CharacterAnimator: NSObject {
+
+    enum Motion {
+        case idle
+        case speaking
+        case reacting
+    }
+
+    private enum Part: String, CaseIterable {
+        case head, hair, sleeveL, sleeveR, skirt, torso
+    }
+
+    // MARK: - 配置
+
+    /// 帧率。程序化动画 30 fps 足够，省电也少恶心感。
+    var frameRate: Int = 30
+
+    /// 巡逻半径（米）。桌面小，别走太远。
+    var patrolRadius: Float = 0.075
+
+    /// 巡逻一圈的时长（秒）。
+    var patrolPeriod: Float = 18
+
+    private(set) var isRunning = false
+    private(set) var isPatrolling = false
+
+    // MARK: - 状态
+
+    private weak var root: Entity?
+    private var parts: [Part: Entity] = [:]
+    private var baseTransforms: [ObjectIdentifier: Transform] = [:]
+    private var baseRootPosition: SIMD3<Float> = .zero
+
+    private var displayLink: CADisplayLink?
+    private var lastTimestamp: CFTimeInterval = 0
+    private var time: Float = 0
+
+    /// 是否有骨骼剪辑。有剪辑时不碰部件，避免双重驱动。
+    private var hasSkeletalClips = false
+
+    private var motion: Motion = .idle
+    private var motionRemaining: Float = 0
+
+    /// 随机小动作：每隔几秒让她抬眼看别处，打破“循环感”。
+    private var glanceTimer: Float = 4
+    private var glanceRemaining: Float = 0
+    private var glanceYaw: Float = 0
+    /// 当前实际朝向，缓动追踪 `glanceYaw`，避免瞬移。
+    private var currentYaw: Float = 0
+
+    // MARK: - 生命周期
+
+    func attach(to root: Entity, hasSkeletalClips: Bool) {
+        stop()
+        self.root = root
+        self.hasSkeletalClips = hasSkeletalClips
+        baseRootPosition = root.position
+
+        parts.removeAll()
+        baseTransforms.removeAll()
+        if !hasSkeletalClips {
+            for part in Part.allCases {
+                if let entity = findPart(named: part.rawValue, under: root) {
+                    parts[part] = entity
+                    baseTransforms[ObjectIdentifier(entity)] = entity.transform
+                }
+            }
+        }
+
+        time = 0
+        lastTimestamp = 0
+        motion = .idle
+        start()
+    }
+
+    func stop() {
+        displayLink?.invalidate()
+        displayLink = nil
+        isRunning = false
+        root = nil
+        parts.removeAll()
+        baseTransforms.removeAll()
+    }
+
+    // MARK: - 外部指令
+
+    func play(_ motion: Motion, duration: Float = 0) {
+        self.motion = motion
+        motionRemaining = duration
+    }
+
+    func setPatrolling(_ enabled: Bool) {
+        isPatrolling = enabled
+        guard !enabled, let root else { return }
+        root.position = baseRootPosition
+        if !hasSkeletalClips {
+            root.transform.rotation = simd_quatf(angle: 0, axis: [0, 1, 0])
+        }
+    }
+
+    // MARK: - 驱动
+
+    private func start() {
+        guard displayLink == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(
+            minimum: Float(frameRate),
+            maximum: Float(frameRate),
+            preferred: Float(frameRate)
+        )
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+        isRunning = true
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        defer { lastTimestamp = link.timestamp }
+        guard lastTimestamp > 0 else { return }
+        let dt = Float(min(link.timestamp - lastTimestamp, 0.1))
+        guard dt > 0 else { return }
+        time += dt
+
+        if motionRemaining > 0 {
+            motionRemaining -= dt
+            if motionRemaining <= 0 {
+                motion = .idle
+            }
+        }
+
+        applyBreathing()
+        updateGlanceTarget(dt: dt)
+        applyHead(dt: dt)
+        applyCloth()
+        applyPatrol()
+    }
+
+    // MARK: - 各层动作
+
+    /// 呼吸：躯干 2% 的纵向起伏 + 头部极轻的上下浮动。幅度再大就假了。
+    private func applyBreathing() {
+        guard !hasSkeletalClips, let torso = parts[.torso] else { return }
+        guard var base = baseTransforms[ObjectIdentifier(torso)] else { return }
+        let breath = sin(time * (2 * .pi / 4.2))
+        base.scale = SIMD3<Float>(1 + breath * 0.012, 1 + breath * 0.02, 1 + breath * 0.012)
+        base.translation.y += breath * 0.004
+        torso.transform = base
+    }
+
+    /// 随机扫视的目标：每 5–9 秒挑一次方向。
+    private func updateGlanceTarget(dt: Float) {
+        if glanceRemaining > 0 {
+            glanceRemaining -= dt
+        } else if glanceTimer > 0 {
+            glanceTimer -= dt
+            if glanceTimer <= 0 {
+                glanceYaw = Float.random(in: -0.28...0.28)
+                glanceRemaining = Float.random(in: 1.2...2.0)
+                glanceTimer = Float.random(in: 5...9)
+            }
+        }
+    }
+
+    /// 头部所有动作合并在一处：扫视 yaw + 呼吸浮动 + 说话/反应点头。
+    /// 分开写会互相覆盖，这是程序化动画最容易踩的坑。
+    private func applyHead(dt: Float) {
+        guard !hasSkeletalClips, let head = parts[.head] else { return }
+        guard var base = baseTransforms[ObjectIdentifier(head)] else { return }
+
+        let target: Float = glanceRemaining > 0 ? glanceYaw : 0
+        currentYaw += (target - currentYaw) * min(1, dt * 3.5)
+
+        var nod: Float = 0
+        switch motion {
+        case .speaking:
+            nod = sin(time * 2 * .pi * 2.0) * 0.02
+        case .reacting:
+            let remaining = max(0, motionRemaining)
+            let decay = remaining / 0.9
+            nod = sin((0.9 - remaining) * 9) * 0.09 * decay
+        case .idle:
+            break
+        }
+
+        base.rotation = base.rotation
+            * simd_quatf(angle: currentYaw, axis: [0, 1, 0])
+            * simd_quatf(angle: nod, axis: [1, 0, 0])
+        base.translation.y += sin(time * (2 * .pi / 4.2) + 0.6) * 0.0015
+        head.transform = base
+    }
+
+    /// 发梢与广袖：不同相位、不同频率，避免整体像一块布在同一节奏里晃。
+    private func applyCloth() {
+        guard !hasSkeletalClips else { return }
+
+        if let hair = parts[.hair], var base = baseTransforms[ObjectIdentifier(hair)] {
+            base.rotation = simd_quatf(
+                angle: sin(time * 1.25) * 0.045 + sin(time * 2.7) * 0.012,
+                axis: [1, 0, 0]
+            )
+            hair.transform = base
+        }
+
+        if let skirt = parts[.skirt], var base = baseTransforms[ObjectIdentifier(skirt)] {
+            let sway = sin(time * 0.9) * 0.012
+            base.rotation = simd_quatf(angle: sway, axis: [0, 0, 1])
+            skirt.transform = base
+        }
+
+        for (part, phase) in [(Part.sleeveL, Float(0)), (Part.sleeveR, Float.pi)] {
+            guard let sleeve = parts[part],
+                  var base = baseTransforms[ObjectIdentifier(sleeve)] else { continue }
+            base.rotation = simd_quatf(
+                angle: sin(time * 1.05 + phase) * 0.055,
+                axis: [1, 0, 0]
+            )
+            sleeve.transform = base
+        }
+    }
+
+    /// 巡逻：绕锚点走一个小圆，朝向切线方向。走得很慢，像在桌上踱步。
+    private func applyPatrol() {
+        guard isPatrolling, let root else { return }
+        let angle = time * (2 * .pi / patrolPeriod)
+        let x = sin(angle) * patrolRadius
+        let z = cos(angle) * patrolRadius - patrolRadius
+        root.position = baseRootPosition + SIMD3<Float>(x, 0, z)
+        root.transform.rotation = simd_quatf(angle: angle, axis: [0, 1, 0])
+    }
+
+    // MARK: - 查找部件
+
+    /// 按名字模糊匹配。灰模里是显式命名，USDZ 里常见 bone 名也能命中。
+    private func findPart(named name: String, under root: Entity) -> Entity? {
+        let target = name.lowercased()
+        if let direct = root.findEntity(named: name) { return direct }
+        for child in root.children {
+            if child.name.lowercased().contains(target) { return child }
+            if let nested = findPart(named: name, under: child) { return nested }
+        }
+        return nil
+    }
+}

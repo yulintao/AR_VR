@@ -86,13 +86,20 @@ struct StageHUD: View {
     // MARK: - 底部控制
 
     private var controls: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             actionButton(title: "说话", icon: "bubble.left") {
                 stage.poke()
             }
             .disabled(stage.phase != .placed)
 
-            actionButton(title: stage.showsMesh ? "网格开" : "网格",
+            actionButton(title: "走动",
+                         icon: "figure.walk",
+                         active: stage.isPatrolling) {
+                stage.isPatrolling.toggle()
+            }
+            .disabled(stage.phase != .placed)
+
+            actionButton(title: "网格",
                          icon: "square.grid.3x3",
                          active: stage.showsMesh) {
                 stage.showsMesh.toggle()
@@ -112,13 +119,14 @@ struct StageHUD: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 13, weight: .semibold))
-                Text(title).font(.system(size: 13, weight: .medium))
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 12, weight: .semibold))
+                Text(title).font(.system(size: 12, weight: .medium))
             }
             .foregroundStyle(active ? Color.black : Color.white)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 11)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
             .background(
                 Capsule().fill(active ? YinYueProfile.silver : Color.black.opacity(0.45))
             )

@@ -20,6 +20,7 @@ DeskIsleAR/
 │   ├── AR/MeshOcclusionManager.swift
 │   ├── AR/PlacementController.swift
 │   ├── AR/CharacterController.swift
+│   ├── AR/CharacterAnimator.swift
 │   ├── AR/PlaceholderFigure.swift
 │   ├── Content/YinYueProfile.swift
 │   └── UI/StageHUD.swift
@@ -42,6 +43,20 @@ DeskIsleAR/
 3. 缩放不用手调：`CharacterController` 会读包围盒，把角色高度缩放到 `YinYueProfile.realWorldHeight`（默认 0.25 m，桌面微缩比例）。要真人等高就改成 1.6。
 4. 动画按名字匹配：`idle` / `wave` / `speak`，没有动画也能正常显示静态模型。
 
+## 动态（角色不是一张立着的图）
+
+`CharacterAnimator` 是独立的动态层，按 30 fps 驱动，分两条路：
+
+| 情况 | 谁在动 | 效果 |
+|---|---|---|
+| USDZ 带骨骼剪辑 | RealityKit 播 `idle` / `wave` / `speak` | 骨骼级动作，程序化层只做位移 |
+| 没有剪辑（灰模、静态模型） | 程序化驱动部件 | 呼吸起伏、发梢摆、广袖飘、说话点头、每 5–9 秒随机扫视、绕桌踱步 |
+
+部件按名字模糊匹配：`head` / `hair` / `sleeveL` / `sleeveR` / `skirt` / `torso`。
+USDZ 里只要 bone 名带这些关键字就能被驱动，不用额外改模型。
+
+底部「走动」按钮控制巡逻：半径 7.5 cm、18 秒一圈，朝向切线方向，看起来像在桌上踱步而不是滑动。走太远会掉下桌子，所以半径是收着的。
+
 ## 关键参数一览
 
 | 参数 | 位置 | 默认 | 说明 |
@@ -49,6 +64,8 @@ DeskIsleAR/
 | 角色真实高度 | `YinYueProfile.realWorldHeight` | 0.25 m | 桌面微缩；LiDAR 保证米制准确，非 Pro 机型误差约 ±5% |
 | 网格更新节流 | `MeshOcclusionManager.minInterval` | 0.4 s | 降低重建网格重算频率，省电、稳定帧率 |
 | 遮挡体是否显示线框 | HUD「网格」按钮 | 关 | 调试用，正式包关闭 |
+| 动画帧率 | `CharacterAnimator.frameRate` | 30 fps | 程序化动画不需要 60，省电且更稳 |
+| 巡逻半径 / 周期 | `CharacterAnimator.patrolRadius` / `patrolPeriod` | 7.5 cm / 18 s | 半径别超过桌面半径，否则会走到桌沿外 |
 | 放置偏好 | `PlacementController` | 先 `existingPlaneGeometry` 再 `estimatedPlane` | 有 LiDAR 时优先已建好的面，避免角色浮空 |
 
 ## 机型分层（和计划书 7.2 一致）

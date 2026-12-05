@@ -21,6 +21,9 @@ final class CharacterController {
     private(set) var state: LoadState = .idle
     var onStateChange: ((LoadState) -> Void)?
 
+    /// 动态层：剪辑动画 + 程序化动作，两者由它统一调度。
+    let animator = CharacterAnimator()
+
     /// 已放置的角色朝向是否需要跟随相机（false 时固定朝向，桌面场景更稳）。
     var followsCameraYaw: Bool = false
 
@@ -60,11 +63,23 @@ final class CharacterController {
     }
 
     func remove() {
+        animator.stop()
         currentAnchor?.removeFromParent()
         currentAnchor = nil
         root = nil
         state = .idle
         onStateChange?(state)
+    }
+
+    /// 开/关「绕桌踱步」。走得太远会掉下桌子，半径在 animator 里收着。
+    func setPatrolling(_ enabled: Bool) {
+        animator.setPatrolling(enabled)
+    }
+
+    /// 说话：有 speak 剪辑就播剪辑，没有就靠程序化点头，时长跟台词条一致。
+    func speak(duration: Float) {
+        playClip(matching: ["speak", "talk"], loop: false)
+        animator.play(.speaking, duration: duration)
     }
 
     /// 让角色转向相机，仅在 `followsCameraYaw` 打开时每帧调用。
@@ -82,6 +97,7 @@ final class CharacterController {
 
     func playIdle() {
         guard let root else { return }
+        animator.play(.idle)
         let idle = root.availableAnimations.first { $0.name?.lowercased().contains("idle") == true }
             ?? root.availableAnimations.first
         guard let idle else { return }
@@ -90,12 +106,23 @@ final class CharacterController {
 
     func playReaction() {
         guard let root else { return }
-        let reaction = root.availableAnimations.first {
-            let name = $0.name?.lowercased() ?? ""
-            return name.contains("wave") || name.contains("speak") || name.contains("react")
+        animator.play(.reacting, duration: 0.9)
+        playClip(matching: ["wave", "react"], loop: false)
+    }
+
+    /// 按名字挑一个剪辑播。找不到就静默返回，由程序化动作兜底。
+    private func playClip(matching keywords: [String], loop: Bool) {
+        guard let root else { return }
+        let clip = root.availableAnimations.first { animation in
+            let name = animation.name?.lowercased() ?? ""
+            return keywords.contains { name.contains($0) }
         }
-        guard let reaction else { return }
-        root.playAnimation(reaction, transitionDuration: 0.2, startsPaused: false)
+        guard let clip else { return }
+        root.playAnimation(
+            loop ? clip.repeat() : clip,
+            transitionDuration: 0.2,
+            startsPaused: false
+        )
     }
 
     // MARK: - 内部
@@ -122,8 +149,14 @@ final class CharacterController {
         anchor.addChild(entity)
         root = entity
 
+        // 有骨骼剪辑就只跑位移层，没有就整层程序化驱动。
+        let hasClips = !entity.availableAnimations.isEmpty
+        animator.attach(to: entity, hasSkeletalClips: hasClips)
+
         if !isPlaceholder {
             playIdle()
+        } else {
+            animator.play(.idle)
         }
         state = .ready(usedPlaceholder: isPlaceholder)
         onStateChange?(state)

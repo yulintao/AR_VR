@@ -27,6 +27,9 @@ final class ARStageController: NSObject, ObservableObject {
     @Published var showsMesh: Bool = false {
         didSet { occlusion.showsWireframe = showsMesh }
     }
+    @Published var isPatrolling: Bool = false {
+        didSet { character.setPatrolling(isPatrolling) }
+    }
 
     // MARK: - 组件
 
@@ -133,6 +136,7 @@ final class ARStageController: NSObject, ObservableObject {
     func resetScene() {
         lineTask?.cancel()
         spokenLine = nil
+        isPatrolling = false
         character.remove()
         occlusion.removeAll()
         runSession()
@@ -189,6 +193,7 @@ final class ARStageController: NSObject, ObservableObject {
 
     private func speak(_ line: String) {
         spokenLine = line
+        character.speak(duration: 3.2)
         lineTask?.cancel()
         lineTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 3_200_000_000)

@@ -21,31 +21,37 @@ enum PlaceholderFigure {
         // 单位高度 = 1，最后统一缩放，改比例不影响代码。
         // 头高约占 1/7，裙摆从腰线向下张开。
         let head = ModelEntity(mesh: .generateSphere(radius: 0.055), materials: [skin])
+        head.name = "head"
         head.position = [0, 0.905, 0]
 
         let hairBack = ModelEntity(
             mesh: .generateCylinder(height: 0.42, radius: 0.075),
             materials: [hair]
         )
+        hairBack.name = "hair"
         hairBack.position = [0, 0.72, -0.03]
 
         let neck = ModelEntity(mesh: .generateCylinder(height: 0.05, radius: 0.022), materials: [skin])
         neck.position = [0, 0.845, 0]
 
         let torso = ModelEntity(mesh: .generateCylinder(height: 0.24, radius: 0.085), materials: [robe])
+        torso.name = "torso"
         torso.position = [0, 0.71, 0]
 
         let skirt = ModelEntity(
             mesh: .generateCone(height: 0.60, radius: 0.22),
             materials: [robe]
         )
+        skirt.name = "skirt"
         skirt.position = [0, 0.30, 0]
 
         let sleeveL = ModelEntity(mesh: .generateCylinder(height: 0.34, radius: 0.045), materials: [robe])
+        sleeveL.name = "sleeveL"
         sleeveL.position = [-0.11, 0.62, 0]
         sleeveL.transform.rotation = simd_quatf(angle: -0.18, axis: [0, 0, 1])
 
         let sleeveR = sleeveL.clone(recursive: false)
+        sleeveR.name = "sleeveR"
         sleeveR.position = [0.11, 0.62, 0]
         sleeveR.transform.rotation = simd_quatf(angle: 0.18, axis: [0, 0, 1])
 
