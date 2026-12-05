@@ -71,8 +71,8 @@ jobs:
 
           # 六视角 × 12 帧呼吸循环，少一张就说明资源没被打包进去
           FRAMES=$(find "$APP" -maxdepth 1 -name 'yinyue_idle_*.png' | wc -l | tr -d ' ')
-          echo "呼吸帧数量：$FRAMES（期望 72）"
-          test "$FRAMES" -eq 72 || { echo "呼吸帧缺失"; exit 1; }
+          echo "呼吸帧数量: ${FRAMES} / 期望 72"
+          test "${FRAMES}" -eq 72 || { echo "呼吸帧缺失"; exit 1; }
 
           # 四个静态视角也必须在，缺了会退回空白立牌
           for view in yinyue_billboard yinyue_view_left yinyue_view_right \
