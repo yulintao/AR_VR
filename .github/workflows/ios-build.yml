@@ -81,10 +81,7 @@ jobs:
             build/yinyue_hull.ply build/yinyue_skin_albedo.png "$RAW"
           python -m pip install --quiet usd-core
           # Blender 把逐顶点 UV 写成 faceVarying，数量对不上，这里改插值并重新封装
-          python tools/finalize_usdz.py "$RAW" build/yinyue_stage1.usdz
-          # 用平滑后的网格逐顶点采样六视角、网格内扩散，再按新 UV 烘一张干净贴图
-          python tools/retexture_usdz.py build/yinyue_stage1.usdz build/yinyue_skin_baked.png 10
-          python tools/finalize_usdz.py build/yinyue_stage1.usdz "$OUT" build/yinyue_skin_baked.png
+          python tools/finalize_usdz.py "$RAW" "$OUT"
           ls -lh "$OUT"
 
       - name: Verify skinned USDZ
