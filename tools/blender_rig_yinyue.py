@@ -71,6 +71,16 @@ def orient_and_scale(obj, height: float = HEIGHT) -> None:
     log(f"归一化：高度 {obj.dimensions.z:.3f} m，宽 {obj.dimensions.x:.3f}，厚 {obj.dimensions.y:.3f}")
 
 
+def recalc_normals(obj) -> None:
+    """统一绕序并朝外，避免半边朝里导致的花斑。"""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+
+
 def smooth_mesh(obj, factor: float = 0.5, iterations: int = 8) -> None:
     """两层平滑：先普通 Smooth 抹掉体素台阶，再 Laplacian（带体积保持）压掉层纹。
 
@@ -348,6 +358,7 @@ def main() -> int:
     else:
         remesh(obj)
         smooth_mesh(obj)
+    recalc_normals(obj)
     apply_uv_and_texture(obj, tex_path, uv_dump=uv_dump)
     arm = build_armature()
     skin_by_distance(obj, arm)

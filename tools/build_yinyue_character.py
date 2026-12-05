@@ -165,6 +165,66 @@ def build() -> None:
     _ = (Y_SHOULDER, Y_KNEE)
 
 
+def orient_faces(allv: np.ndarray, flat: list[list[int]]) -> list[list[int]]:
+    """把每个连通块的面朝向统一，并整块翻成朝外。
+
+    生成器里各个部件是独立网格，绕序并不一致；不修的话法线一半朝里，
+    RealityKit 里就会出现一片亮一片暗的花斑。
+    """
+    from collections import defaultdict, deque
+
+    edge_map: dict[tuple[int, int], list[tuple[int, bool]]] = defaultdict(list)
+    for fi, f in enumerate(flat):
+        k = len(f)
+        for i in range(k):
+            a, b = f[i], f[(i + 1) % k]
+            edge_map[(min(a, b), max(a, b))].append((fi, a < b))
+
+    flip = np.zeros(len(flat), dtype=bool)
+    comp = np.full(len(flat), -1, dtype=np.int32)
+    seen = np.zeros(len(flat), dtype=bool)
+    cid = 0
+    for start in range(len(flat)):
+        if seen[start]:
+            continue
+        seen[start] = True
+        comp[start] = cid
+        q = deque([start])
+        while q:
+            f0 = q.popleft()
+            f = flat[f0]
+            for i in range(len(f)):
+                a, b = f[i], f[(i + 1) % len(f)]
+                d0 = (a < b) != bool(flip[f0])
+                for f1, d1 in edge_map[(min(a, b), max(a, b))]:
+                    if f1 == f0 or seen[f1]:
+                        continue
+                    seen[f1] = True
+                    comp[f1] = cid
+                    flip[f1] = (d1 == d0)
+                    q.append(f1)
+        cid += 1
+
+    for c in range(cid):
+        idxs = np.where(comp == c)[0]
+        vs = np.unique(np.concatenate([flat[i] for i in idxs]))
+        cen = allv[vs].mean(axis=0)
+        score = 0.0
+        for i in idxs:
+            f = flat[i]
+            p = allv[np.array(f)] if not flip[i] else allv[np.array(f[::-1])]
+            n = np.cross(p[1] - p[0], p[2] - p[0])
+            score += float(n @ (p.mean(axis=0) - cen))
+        if score < 0:
+            flip[idxs] = ~flip[idxs]
+
+    out = []
+    for i, f in enumerate(flat):
+        out.append(list(f[::-1]) if flip[i] else list(f))
+    print(f"  orient_faces：{cid} 个连通块，翻转 {int(flip.sum())}/{len(flat)} 个面")
+    return out
+
+
 def recenter_and_export(out: Path) -> None:
     allv = np.concatenate(verts)
     allv[:, 1] -= allv[:, 1].min()
@@ -173,9 +233,7 @@ def recenter_and_export(out: Path) -> None:
     allv[:, 0] -= 0.5 * (allv[:, 0].min() + allv[:, 0].max())
     allv[:, 2] -= 0.5 * (allv[:, 2].min() + allv[:, 2].max())
 
-    flat_faces = []
-    for f in faces:
-        flat_faces.append(f)
+    flat_faces = orient_faces(allv, faces)
 
     colors = np.full((len(allv), 3), 200, dtype=np.uint8)
     out.parent.mkdir(parents=True, exist_ok=True)

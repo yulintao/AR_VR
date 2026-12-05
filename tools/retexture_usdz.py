@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
 
@@ -123,7 +124,7 @@ def bake(pts, tris, uvs, cols, size: int = SIZE) -> np.ndarray:
             covered[y0:y1 + 1, x0:x1 + 1][m] = True
 
     filled, cov = img.copy(), covered.copy()
-    for _ in range(4):
+    for _ in range(8):
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             ri = np.roll(np.roll(filled, dy, axis=0), dx, axis=1)
             rc = np.roll(np.roll(cov, dy, axis=0), dx, axis=1)
@@ -132,6 +133,98 @@ def bake(pts, tris, uvs, cols, size: int = SIZE) -> np.ndarray:
             cov = cov | take
     print(f"  烘焙 {size}×{size}，覆盖 {covered.mean():.2f}")
     return (np.clip(filled, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)
+
+
+def _row_extents(vals: np.ndarray, us: np.ndarray, rows: int):
+    """按 v 分行求 u 的 (中心, 半宽)，空行用邻近行插值补。"""
+    idx = np.clip((vals * rows).astype(int), 0, rows - 1)
+    lo = np.full(rows, np.nan)
+    hi = np.full(rows, np.nan)
+    for r in range(rows):
+        m = idx == r
+        if m.any():
+            lo[r], hi[r] = us[m].min(), us[m].max()
+    ok = ~np.isnan(lo)
+    if ok.sum() < 2:
+        return np.zeros(rows), np.ones(rows)
+    r_all = np.arange(rows)
+    lo = np.interp(r_all, r_all[ok], lo[ok])
+    hi = np.interp(r_all, r_all[ok], hi[ok])
+    return 0.5 * (lo + hi), np.maximum(0.5 * (hi - lo), 1e-3)
+
+
+def conformal_sample(views, pts: np.ndarray, rows: int = 128) -> np.ndarray:
+    """把模型的每一行截面宽度，映射到对应视角立绘同一行的剪影宽度上再取色。
+
+    直接按 u 采样时，模型的肩宽/头宽和立绘不是同一比例，脸会采到头发、腰会采到裙边；
+    按"行内相对位置"映射后，脸对脸、发对发，颜色才对得上。
+    """
+    angles = np.array([v[0] for v in views], dtype=np.float64)
+    az = np.degrees(np.arctan2(pts[:, 0], pts[:, 2]))
+    diff = np.abs((angles[None, :] - az[:, None] + 180.0) % 360.0 - 180.0)
+    pick = np.argmin(diff, axis=1)
+
+    out = np.full((len(pts), 3), 210.0, dtype=np.float32)
+    canvas = views[0][1].shape[0]
+    for k, (ang, mask, rgb) in enumerate(views):
+        sel = pick == k
+        if not sel.any():
+            continue
+        a = math.radians(ang)
+        q = pts[sel]
+        u = q[:, 0] * math.cos(a) + q[:, 2] * math.sin(a)
+        v = np.clip(q[:, 1], 0.0, 1.0)
+
+        # 立绘这一行的剪影范围
+        col = np.arange(canvas)
+        a_lo = np.full(rows, np.nan)
+        a_hi = np.full(rows, np.nan)
+        for r in range(rows):
+            y = int(np.clip((1.0 - (r + 0.5) / rows) * canvas, 0, canvas - 1))
+            xs = col[mask[y]]
+            if xs.size:
+                a_lo[r] = (xs.min() + 0.5) / canvas - 0.5
+                a_hi[r] = (xs.max() + 0.5) / canvas - 0.5
+        ok = ~np.isnan(a_lo)
+        if ok.sum() < 2:
+            continue
+        r_all = np.arange(rows)
+        a_lo = np.interp(r_all, r_all[ok], a_lo[ok])
+        a_hi = np.interp(r_all, r_all[ok], a_hi[ok])
+        a_c, a_h = 0.5 * (a_lo + a_hi), np.maximum(0.5 * (a_hi - a_lo), 1e-3)
+
+        m_c, m_h = _row_extents(v, u, rows)
+        r = np.clip((v * rows).astype(int), 0, rows - 1)
+        u_art = a_c[r] + (u - m_c[r]) / m_h[r] * a_h[r] * 0.92
+
+        fx = np.clip((u_art + 0.5) * canvas - 0.5, 0, canvas - 1.001)
+        fy = np.clip((1.0 - v) * canvas - 0.5, 0, canvas - 1.001)
+        x0 = np.floor(fx).astype(int)
+        y0 = np.floor(fy).astype(int)
+        tx, ty = (fx - x0)[:, None], (fy - y0)[:, None]
+        c = ((rgb[y0, x0] * (1 - tx) + rgb[y0, x0 + 1] * tx) * (1 - ty)
+             + (rgb[y0 + 1, x0] * (1 - tx) + rgb[y0 + 1, x0 + 1] * tx) * ty).astype(np.float32)
+        bad = ~mask[y0, x0]
+        if bad.any():
+            c[bad] = hull_sample_nearest(mask, rgb, fx[bad], fy[bad])
+        out[sel] = c
+    return out
+
+
+def hull_sample_nearest(mask, rgb, fx, fy):
+    """落在剪影外时，在同一行向左右找最近的有效像素。"""
+    canvas = mask.shape[0]
+    res = np.zeros((len(fx), 3), dtype=np.float32)
+    for n, (x, y) in enumerate(zip(fx.astype(int), fy.astype(int))):
+        y = int(np.clip(y, 0, canvas - 1))
+        row = mask[y]
+        if not row.any():
+            res[n] = 214.0
+            continue
+        xs = np.where(row)[0]
+        j = xs[np.argmin(np.abs(xs - x))]
+        res[n] = rgb[y, j]
+    return res
 
 
 def main() -> int:
@@ -160,7 +253,7 @@ def main() -> int:
     # 对应 blender 的 +y —— 这里直接用 +y，符号写反就会拿后脑勺的颜色糊到脸上。
     p_hull = np.stack([(pts[:, 0] - cx) / h, (pts[:, 2] - z0) / h,
                        (pts[:, 1] - cy) / h], axis=1)
-    raw = hull.sample_views_array(views, p_hull).astype(np.float64) / 255.0
+    raw = conformal_sample(views, p_hull).astype(np.float64) / 255.0
     print(f"  顶点采样完成 {len(pts)} 个")
     cols = smooth_colors(pts, tris, raw, iterations=iterations)
     Image.fromarray(bake(pts, tris, uvs, cols)).save(dst_png)
