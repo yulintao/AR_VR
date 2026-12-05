@@ -33,10 +33,16 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Set up Python for asset pipeline
+        uses: actions/setup-python@v5
+        with:
+          # runner 自带的 python3 太新，usd-core 没有对应的 macOS 轮子，固定到 3.12
+          python-version: '3.12'
+
       - name: Generate character asset (YinYue.usdz)
         run: |
-          python3 -m pip install --quiet --break-system-packages usd-core
-          python3 tools/gen_yinyue_usdz.py --out ios/DeskIsleAR/DeskIsleAR/Content/yinyue.usdz
+          python -m pip install --quiet usd-core
+          python tools/gen_yinyue_usdz.py --out ios/DeskIsleAR/DeskIsleAR/Content/yinyue.usdz
 
       - name: Generate Xcode project
         working-directory: ios/DeskIsleAR
