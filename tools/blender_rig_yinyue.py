@@ -268,6 +268,9 @@ def export_usdz(arm, out: Path) -> None:
         "export_uvmaps": True,
         "export_normals": True,
         "export_apply": False,
+        # RealityKit / ARKit 按 Y 轴朝上放置，Z-up 的资产放上桌就是躺着的
+        "convert_orientation": True,
+        "meters_per_unit": 1.0,
         "use_selection": False,
         "export_animation_mode": "ACTIONS",
     }
