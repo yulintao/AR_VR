@@ -69,8 +69,12 @@ def ellipsoid(rx, ry, rz, center=(0.0, 0.0, 0.0), segments=28, rings=16):
 
 
 def tube(r_bottom, r_top, height, center=(0.0, 0.0, 0.0), segments=24,
-         cap_bottom=True, cap_top=True, squash=(1.0, 1.0)):
-    """沿 Y 轴的锥台。裙摆、广袖、脖子、腿都是它。"""
+         cap_bottom=True, cap_top=True, squash=(1.0, 1.0), wave=0.0, wave_count=6):
+    """沿 Y 轴的锥台。裙摆、广袖、脖子、腿都是它。
+
+    `wave` 给底缘加正弦起伏（只作用在底环，向上衰减到 0），
+    裙摆靠它从"圆锥"变成"布"。单位是半径的倍数。
+    """
     verts, normals, faces = [], [], []
     y0, y1 = center[1] - height / 2.0, center[1] + height / 2.0
     slope = (r_bottom - r_top) / max(height, 1e-6)
@@ -78,8 +82,12 @@ def tube(r_bottom, r_top, height, center=(0.0, 0.0, 0.0), segments=24,
 
     for i in range(segments):
         theta = 2 * math.pi * i / segments
-        verts.append((center[0] + math.cos(theta) * r_bottom * nx, y0,
-                      center[2] + math.sin(theta) * r_bottom * nz))
+        wobble = 1.0 + wave * math.sin(theta * wave_count)
+        radius = r_bottom * wobble
+        # 底缘跟着起伏上下一点，否则只往外鼓、像齿轮
+        y = y0 - abs(wave) * 0.6 * math.cos(theta * wave_count) * r_bottom
+        verts.append((center[0] + math.cos(theta) * radius * nx, y,
+                      center[2] + math.sin(theta) * radius * nz))
         normals.append(_normalize((math.cos(theta), slope, math.sin(theta))))
     for i in range(segments):
         theta = 2 * math.pi * i / segments
@@ -193,13 +201,22 @@ def build_stage(meters_per_unit=1.0):
     mat_boot = make_material(stage, "/YinYue/Materials/Boot", (0.72, 0.76, 0.82), 0.45, 0.0)
 
     # 身高基准：脚底 y=0，头顶约 1.72 m。缩放由 iOS 端按包围盒处理。
-    # ---- 躯干：胸腔 + 颈 + 腰带
+    # ---- 躯干：肩宽、腰细的锥台 + 一点胸部体积 + 肩头
+    # 单个椭球会显得像个蛋，改成"上宽下窄"的锥台，腰线才立得住。
     add_part(
-        stage, "/YinYue", "torso", mat_dress, translate=(0.0, 1.24, 0.0),
+        stage, "/YinYue", "torso", mat_dress, translate=(0.0, 1.235, 0.0),
         meshes=[
-            ellipsoid(0.147, 0.195, 0.102, center=(0.0, 0.0, 0.0), segments=24, rings=14),
+            tube(0.128, 0.152, 0.30, center=(0.0, 0.0, 0.0), segments=32,
+                 cap_top=True, squash=(1.0, 0.62)),
+
         ],
     )
+
+    # ---- 交领：两片斜带在胸前交成 V，青蓝色，给白衣一个视线落点
+    for side, x in (("L", -0.042), ("R", 0.042)):
+        add_part(stage, "/YinYue", f"collar{side}", mat_sash,
+                 translate=(x, 1.335, 0.088), rotate_z=(-30.0 if side == "L" else 30.0),
+                 meshes=[box(0.026, 0.150, 0.008, center=(0.0, 0.0, 0.0))])
     add_part(
         stage, "/YinYue", "sash", mat_sash, translate=(0.0, 1.02, 0.0),
         meshes=[tube(0.163, 0.152, 0.075, center=(0.0, 0.0, 0.0), segments=24,
@@ -211,17 +228,18 @@ def build_stage(meters_per_unit=1.0):
              meshes=[tube(0.044, 0.040, 0.10, center=(0.0, 0.0, 0.0), segments=18)])
     # ---- 裙摆：A 字锥台，下缘略外扩，走起来由动画层轻摆
     add_part(
-        stage, "/YinYue", "skirt", mat_dress, translate=(0.0, 0.66, 0.0),
-        meshes=[tube(0.30, 0.155, 0.72, center=(0.0, 0.0, 0.0), segments=32,
-                     cap_bottom=False, cap_top=False, squash=(1.0, 0.78))],
+        stage, "/YinYue", "skirt", mat_dress, translate=(0.0, 0.64, 0.0),
+        meshes=[tube(0.305, 0.155, 0.76, center=(0.0, 0.0, 0.0), segments=48,
+                     cap_bottom=False, cap_top=False, squash=(1.0, 0.78),
+                     wave=0.05, wave_count=7)],
     )
 
     # ---- 广袖：从肩到腕的锥台，袖口明显放大，动画层按 sleeveL/R 分相位摆
-    sleeve_mesh = lambda: [tube(0.098, 0.058, 0.40, center=(0.0, -0.20, 0.0), segments=22,
+    sleeve_mesh = lambda: [tube(0.100, 0.064, 0.40, center=(0.0, -0.20, 0.0), segments=22,
                                 cap_bottom=False, squash=(1.0, 0.85))]
-    add_part(stage, "/YinYue", "sleeveL", mat_dress, translate=(-0.175, 1.375, 0.0),
+    add_part(stage, "/YinYue", "sleeveL", mat_dress, translate=(-0.168, 1.372, 0.0),
              rotate_z=-12.0, meshes=sleeve_mesh())
-    add_part(stage, "/YinYue", "sleeveR", mat_dress, translate=(0.175, 1.375, 0.0),
+    add_part(stage, "/YinYue", "sleeveR", mat_dress, translate=(0.168, 1.372, 0.0),
              rotate_z=12.0, meshes=sleeve_mesh())
 
     # ---- 手：袖口下露一点点，避免"没有手"
@@ -249,6 +267,11 @@ def build_stage(meters_per_unit=1.0):
         tube(0.050, 0.012, 0.50, center=(-0.052, -0.255, -0.050), segments=12, squash=(1.0, 0.55)),
         tube(0.058, 0.014, 0.56, center=(0.0, -0.285, -0.078), segments=12, squash=(1.0, 0.52)),
         tube(0.050, 0.012, 0.50, center=(0.052, -0.255, -0.050), segments=12, squash=(1.0, 0.55)),
+        # 鬓边两缕碎发：贴着脸颊垂到锁骨，正面才有"头发包脸"的关系
+        tube(0.030, 0.009, 0.34, center=(-0.086, -0.145, 0.040), segments=10, squash=(1.0, 0.62)),
+        tube(0.030, 0.009, 0.34, center=(0.086, -0.145, 0.040), segments=10, squash=(1.0, 0.62)),
+        # 刘海：压扁的椭球盖住额头，别遮到眼睛
+        ellipsoid(0.100, 0.048, 0.058, center=(0.0, 0.048, 0.052), segments=20, rings=10),
     ]
     add_part(
         stage, "/YinYue", "hair", mat_hair, translate=(0.0, 1.602, -0.012),
@@ -256,6 +279,12 @@ def build_stage(meters_per_unit=1.0):
             ellipsoid(0.112, 0.125, 0.112, center=(0.0, 0.0, -0.012), segments=24, rings=14),
         ] + strands,
     )
+
+    # ---- 发带：低马尾的束口，青蓝色，和交领、腰带呼应
+    add_part(stage, "/YinYue", "hairtie", mat_sash, translate=(0.0, 1.52, -0.095),
+             rotate_x=96.0,
+             meshes=[tube(0.042, 0.042, 0.026, center=(0.0, 0.0, 0.0), segments=16,
+                          squash=(1.0, 0.72))])
 
     # ---- 腿与鞋：裙摆大半遮住，只求站立姿态成立
     for side, x in (("L", -0.055), ("R", 0.055)):
