@@ -31,6 +31,17 @@ enum YinYueProfile {
     static let hysteresisDegrees: Float = 6
     /// 真机上如果发现左右两张图反了，把这个改成 true，不用动切换逻辑。
     static let swappedSideViews: Bool = false
+
+    // 呼吸循环帧：每个视角一套，靠换贴图驱动，避免静态立牌"像贴纸"。
+    static let idleFrameCount = 12
+    /// 单帧停留时长（秒）。12 帧 × 0.3 s ≈ 3.6 s 一个循环，接近静息呼吸节奏。
+    static let idleFrameDuration: Float = 0.30
+    static let idleFramePrefixes: [String: String] = [
+        billboardFront: "front",
+        billboardLeft: "left",
+        billboardRight: "right",
+        billboardBack: "back",
+    ]
     static let originNote = "形象参考《凡人修仙传》银月，自建模型"
 
     /// 现实世界里的高度（米）。桌面微缩场景用 0.22–0.25，真人等高改 1.62。

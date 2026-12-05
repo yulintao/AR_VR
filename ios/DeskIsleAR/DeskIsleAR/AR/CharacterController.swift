@@ -49,8 +49,9 @@ final class CharacterController {
 
     private struct BillboardView {
         let name: String
-        let material: PhysicallyBasedMaterial
         let aspect: Float
+        /// 呼吸循环的所有帧材质。只有一张时就是静态立牌。
+        let frames: [PhysicallyBasedMaterial]
     }
 
     /// 预先加载的四个角度。切贴图只换材质，不重建实体，切起来不掉帧。
@@ -63,6 +64,8 @@ final class CharacterController {
     /// 当前方位角（度）与正在用的视图，供 HUD 显示，方便真机上核对阈值。
     private(set) var billboardDeltaDegrees: Float = 0
     private(set) var billboardViewLabel: String = "正面"
+    /// 当前呼吸帧序号，-1 表示需要强制刷新。
+    private var currentFrameIndex = -1
 
     /// 给 UI 用的一行诊断文字。
     var viewDiagnostics: String {
@@ -131,32 +134,13 @@ final class CharacterController {
     /// 面朝向 +Z，之后每帧绕 Y 轴转成面向相机；平面本身是 1×1 的正方形，
     /// 宽度靠 `scale.x` 按贴图宽高比拉伸，切视图时只改这个比例。
     private func makeBillboard() -> ModelEntity? {
-        let names = [
-            YinYueProfile.billboardFront,
-            YinYueProfile.billboardLeft,
-            YinYueProfile.billboardRight,
-            YinYueProfile.billboardBack,
-        ]
-
         billboardViews.removeAll()
-        for name in names {
-            guard let texture = try? TextureResource.load(named: name) else { continue }
-            var material = PhysicallyBasedMaterial()
-            material.baseColor = .init(tint: .white, texture: .init(texture))
-            material.roughness = .init(floatLiteral: 0.85)
-            material.metallic = .init(floatLiteral: 0.0)
-            // 立牌两面都要能看，避免贴图正面朝错时整块消失
-            material.faceCulling = .none
-            // 透明混合交给贴图的 alpha 通道处理，抠图边缘才不会出现黑底
-            material.blending = .transparent(opacity: .init(floatLiteral: 1.0))
-            let aspect = Float(texture.width) / Float(texture.height)
-            billboardViews[name] = BillboardView(name: name, material: material, aspect: aspect)
-        }
 
-        guard let front = billboardViews[YinYueProfile.billboardFront] else { return nil }
+        guard let front = loadView(viewName: YinYueProfile.billboardFront) else { return nil }
+        billboardViews[front.name] = front
 
         let mesh = MeshResource.generatePlane(width: 1.0, height: 1.0, cornerRadius: 0)
-        let entity = ModelEntity(mesh: mesh, materials: [front.material])
+        let entity = ModelEntity(mesh: mesh, materials: [front.frames[0]])
         entity.name = "yinyue.billboard"
         entity.scale = SIMD3<Float>(front.aspect, 1.0, 1.0)
         currentViewName = front.name
@@ -227,6 +211,7 @@ final class CharacterController {
                 * simd_quatf(angle: nod, axis: [1, 0, 0])
 
             applyBillboardView(for: wrappedAngle(cameraYaw - (frontYaw ?? cameraYaw)))
+            advanceIdleFrame(now: now)
             return
         }
 
@@ -279,13 +264,70 @@ final class CharacterController {
             target = useLeftView ? YinYueProfile.billboardLeft : YinYueProfile.billboardRight
         }
 
-        if target != currentViewName, let view = billboardViews[target] {
-            entity.model?.materials = [view.material]
-            entity.scale = SIMD3<Float>(billboardBaseScale * view.aspect, billboardBaseScale, billboardBaseScale)
-            currentViewName = target
+        if target != currentViewName {
+            if billboardViews[target] == nil, let loaded = loadView(viewName: target) {
+                billboardViews[target] = loaded
+            }
+            if let view = billboardViews[target] {
+                entity.model?.materials = [view.frames[0]]
+                entity.scale = SIMD3<Float>(billboardBaseScale * view.aspect, billboardBaseScale, billboardBaseScale)
+                currentViewName = target
+                // 换视角后强制刷新一次帧，避免沿用一个不属于这套图的帧号
+                currentFrameIndex = -1
+            }
         }
 
         billboardViewLabel = label(for: currentViewName)
+    }
+
+    /// 载入某个视角：优先用呼吸循环帧，缺帧就退回单张静态立绘。
+    /// 每套 12 张纹理，全部预载太占显存，所以按需加载（正面在放置时就要用）。
+    private func loadView(viewName: String) -> BillboardView? {
+        let prefix = YinYueProfile.idleFramePrefixes[viewName] ?? "front"
+        var frames: [PhysicallyBasedMaterial] = []
+        var aspect: Float = 0
+
+        for index in 0..<YinYueProfile.idleFrameCount {
+            let frameName = "yinyue_idle_\(prefix)_\(String(format: "%02d", index))"
+            guard let texture = try? TextureResource.load(named: frameName) else { break }
+            if frames.isEmpty {
+                aspect = Float(texture.width) / Float(texture.height)
+            }
+            frames.append(Self.material(for: texture))
+        }
+
+        if frames.isEmpty {
+            guard let texture = try? TextureResource.load(named: viewName) else { return nil }
+            aspect = Float(texture.width) / Float(texture.height)
+            frames = [Self.material(for: texture)]
+        }
+
+        return BillboardView(name: viewName, aspect: aspect, frames: frames)
+    }
+
+    private static func material(for texture: TextureResource) -> PhysicallyBasedMaterial {
+        var material = PhysicallyBasedMaterial()
+        material.baseColor = .init(tint: .white, texture: .init(texture))
+        material.roughness = .init(floatLiteral: 0.85)
+        material.metallic = .init(floatLiteral: 0.0)
+        // 立牌两面都要能看，避免贴图正面朝错时整块消失
+        material.faceCulling = .none
+        // 透明混合交给贴图的 alpha 通道处理，抠图边缘才不会出现黑底
+        material.blending = .transparent(opacity: .init(floatLiteral: 1.0))
+        return material
+    }
+
+    /// 呼吸循环：按时间取帧换材质。换的是材质不是网格，代价很低。
+    private func advanceIdleFrame(now: CFTimeInterval) {
+        guard let root, let entity = root as? ModelEntity,
+              let view = billboardViews[currentViewName],
+              view.frames.count > 1 else { return }
+
+        let elapsed = Float(now - billboardStartedAt)
+        let index = Int(elapsed / YinYueProfile.idleFrameDuration) % view.frames.count
+        guard index != currentFrameIndex else { return }
+        currentFrameIndex = index
+        entity.model?.materials = [view.frames[index]]
     }
 
     private func label(for viewName: String) -> String {
