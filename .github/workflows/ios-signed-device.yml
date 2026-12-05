@@ -1,0 +1,163 @@
+name: iOS Signed Device Build
+
+# 手动触发：用仓库 Secrets 里的证书和描述文件，在 macOS runner 上签出可直接安装的 ipa。
+# 主 CI（ios-build.yml）只做无签名编译校验，这条才产出能装进 iPhone 的包。
+#
+# 需要的 Secrets：
+#   APPLE_CERT_P12            开发者证书 .p12 的 base64
+#   APPLE_CERT_PASSWORD       证书导出密码
+#   APPLE_PROFILE             描述文件 .mobileprovision 的 base64
+#   APPLE_PROFILE_NAME        描述文件名称（Xcode 里的 Name 字段）
+#   APPLE_TEAM_ID             10 位 Team ID
+#   APPLE_BUNDLE_ID           与描述文件一致的 Bundle ID
+#   KEYCHAIN_PASSWORD         临时钥匙串密码（随便设，仅本次运行使用）
+#
+# 设备 UDID 必须已登记在这份描述文件里，否则装不上（ad-hoc / development 同理）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      export_method:
+        description: '导出方式'
+        required: true
+        default: 'ad-hoc'
+        type: choice
+        options:
+          - ad-hoc
+          - development
+
+concurrency:
+  group: ios-signed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sign:
+    name: Sign & Export IPA
+    runs-on: macos-15
+    timeout-minutes: 40
+
+    env:
+      CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+      CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+      PROFILE: ${{ secrets.APPLE_PROFILE }}
+      PROFILE_NAME: ${{ secrets.APPLE_PROFILE_NAME }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      BUNDLE_ID: ${{ secrets.APPLE_BUNDLE_ID }}
+      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Secrets 不能直接写在 if 里，先落到 step output 再判断，避免整条流程报红。
+      - name: Check credentials
+        id: creds
+        run: |
+          if [ -n "$CERT_P12" ] && [ -n "$PROFILE" ] && [ -n "$TEAM_ID" ] && [ -n "$BUNDLE_ID" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::缺少签名 Secrets，本次只做无签名编译，不产出 ipa。"
+          fi
+
+      - name: Set up Python for asset pipeline
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Generate character assets
+        run: |
+          python -m pip install --quiet usd-core
+          python tools/gen_yinyue_usdz.py --out ios/DeskIsleAR/DeskIsleAR/Content/yinyue.usdz
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios/DeskIsleAR
+        run: xcodegen generate
+
+      - name: Import signing certificate
+        if: steps.creds.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          echo -n "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/xcodebuild
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+
+      - name: Install provisioning profile
+        if: steps.creds.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          echo -n "$PROFILE" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
+          cp "$RUNNER_TEMP/profile.mobileprovision" \
+            "$HOME/Library/MobileDevice/Provisioning Profiles/$(uuidgen).mobileprovision"
+
+      - name: Archive
+        working-directory: ios/DeskIsleAR
+        run: |
+          set -o pipefail
+          if [ "${{ steps.creds.outputs.ok }}" = "true" ]; then
+            SIGN_ARGS=(
+              CODE_SIGN_STYLE=Manual
+              DEVELOPMENT_TEAM="$TEAM_ID"
+              PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME"
+              PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID"
+            )
+          else
+            SIGN_ARGS=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
+          fi
+          xcodebuild -project DeskIsleAR.xcodeproj -scheme DeskIsleAR -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/DeskIsleAR.xcarchive \
+            "${SIGN_ARGS[@]}" archive 2>&1 | tee archive.log | tail -60
+
+      - name: Export IPA
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: ios/DeskIsleAR
+        run: |
+          set -o pipefail
+          cat > ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>${{ inputs.export_method }}</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>stripSwiftSymbols</key><true/>
+            <key>compileBitcode</key><false/>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>$BUNDLE_ID</key><string>$PROFILE_NAME</string>
+            </dict>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/DeskIsleAR.xcarchive \
+            -exportPath build/export -exportOptionsPlist ExportOptions.plist 2>&1 | tail -40
+          ls -lh build/export
+
+      - name: Upload signed IPA
+        if: steps.creds.outputs.ok == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskIsleAR-signed-ipa
+          path: ios/DeskIsleAR/build/export/*.ipa
+          if-no-files-found: error
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-build-logs
+          path: ios/DeskIsleAR/archive.log
+          if-no-files-found: ignore
