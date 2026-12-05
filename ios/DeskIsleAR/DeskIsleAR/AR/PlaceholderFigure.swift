@@ -25,27 +25,27 @@ enum PlaceholderFigure {
         head.position = [0, 0.905, 0]
 
         let hairBack = ModelEntity(
-            mesh: .generateCylinder(height: 0.42, radius: 0.075),
+            mesh: column(height: 0.42, radius: 0.075),
             materials: [hair]
         )
         hairBack.name = "hair"
         hairBack.position = [0, 0.72, -0.03]
 
-        let neck = ModelEntity(mesh: .generateCylinder(height: 0.05, radius: 0.022), materials: [skin])
+        let neck = ModelEntity(mesh: column(height: 0.05, radius: 0.022), materials: [skin])
         neck.position = [0, 0.845, 0]
 
-        let torso = ModelEntity(mesh: .generateCylinder(height: 0.24, radius: 0.085), materials: [robe])
+        let torso = ModelEntity(mesh: column(height: 0.24, radius: 0.085), materials: [robe])
         torso.name = "torso"
         torso.position = [0, 0.71, 0]
 
         let skirt = ModelEntity(
-            mesh: .generateCone(height: 0.60, radius: 0.22),
+            mesh: flared(height: 0.60, radius: 0.22),
             materials: [robe]
         )
         skirt.name = "skirt"
         skirt.position = [0, 0.30, 0]
 
-        let sleeveL = ModelEntity(mesh: .generateCylinder(height: 0.34, radius: 0.045), materials: [robe])
+        let sleeveL = ModelEntity(mesh: column(height: 0.34, radius: 0.045), materials: [robe])
         sleeveL.name = "sleeveL"
         sleeveL.position = [-0.11, 0.62, 0]
         sleeveL.transform.rotation = simd_quatf(angle: -0.18, axis: [0, 0, 1])
@@ -55,7 +55,7 @@ enum PlaceholderFigure {
         sleeveR.position = [0.11, 0.62, 0]
         sleeveR.transform.rotation = simd_quatf(angle: 0.18, axis: [0, 0, 1])
 
-        let belt = ModelEntity(mesh: .generateCylinder(height: 0.02, radius: 0.088), materials: [accent])
+        let belt = ModelEntity(mesh: column(height: 0.02, radius: 0.088), materials: [accent])
         belt.position = [0, 0.585, 0]
 
         // 额间月纹：一小片自发光，暗光下也能认出是个角色而不是灰模。
@@ -68,5 +68,22 @@ enum PlaceholderFigure {
         [hairBack, neck, torso, skirt, sleeveL, sleeveR, belt, head, mark].forEach { root.addChild($0) }
 
         return root
+    }
+    // MARK: - 几何体兜底
+
+    /// 圆柱在 iOS 18 之前没有生成器，用圆角方块近似。灰模够用，正式资产走 USDZ。
+    private static func column(height: Float, radius: Float) -> MeshResource {
+        if #available(iOS 18.0, *) {
+            return .generateCylinder(height: height, radius: radius)
+        }
+        return .generateBox(size: [radius * 2, height, radius * 2], cornerRadius: radius * 0.45)
+    }
+
+    /// 裙摆的锥体同理，退化成略宽的圆角方块，保住上身窄、下摆宽的轮廓。
+    private static func flared(height: Float, radius: Float) -> MeshResource {
+        if #available(iOS 18.0, *) {
+            return .generateCone(height: height, radius: radius)
+        }
+        return .generateBox(size: [radius * 2, height, radius * 1.8], cornerRadius: radius * 0.35)
     }
 }
