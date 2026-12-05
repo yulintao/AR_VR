@@ -82,21 +82,33 @@ def smooth_mesh(obj, factor: float = 0.5, iterations: int = 8) -> None:
         poly.use_smooth = True
 
 
-def apply_uv_and_texture(obj, uv_path: Path, tex_path: Path) -> None:
-    """UV 由 Python 侧按柱面参数算好，这里只负责灌进网格并挂上贴图。
+def remesh(obj, voxel_size: float = 0.008) -> None:
+    """体素重网格：把"每层一个顶点"的方块拓扑换成均匀三角面。
 
-    不走 smart_project + Cycles 烘焙：Blender 5.3 导出的 st 数量与面角数
-    对不上（118031 vs 246128），贴图到设备上必然错位。
+    之前直接平滑，层与层之间还是台阶，贴图被拉成一道道横纹；
+    重网格之后表面连续，UV 再按顶点位置重算即可，不需要保留原顶点顺序。
     """
-    raw = np.fromfile(str(uv_path), dtype="<f4")
-    if raw.size != len(obj.data.vertices) * 2:
-        raise RuntimeError(f"UV 数量不对：{raw.size} vs {len(obj.data.vertices)*2}")
-    uvs = raw.reshape(-1, 2)
+    mod = obj.modifiers.new("Remesh", "REMESH")
+    mod.mode = "VOXEL"
+    mod.voxel_size = voxel_size
+    mod.use_smooth_shade = True
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    log(f"重网格后 顶点 {len(obj.data.vertices)} 面 {len(obj.data.polygons)}")
 
+
+def apply_uv_and_texture(obj, tex_path: Path, height: float = HEIGHT) -> None:
+    """UV 按顶点位置现算：u = 方位角，v = 身高。
+
+    几何保持 Z-up、朝向 -Y，所以"深度轴"是 -y；和 Python 侧柱面展开的口径一致。
+    """
     layer = obj.data.uv_layers.new(name="UVMap")
+    inv_height = 1.0 / max(height, 1e-6)
     for loop in obj.data.loops:
-        layer.data[loop.index].uv = tuple(uvs[loop.vertex_index])
-    log(f"UV 灌入 {len(obj.data.vertices)} 个顶点")
+        co = obj.data.vertices[loop.vertex_index].co
+        azimuth = math.atan2(co.x, -co.y)
+        layer.data[loop.index].uv = ((azimuth + math.pi) / (2 * math.pi),
+                                     min(max(co.z * inv_height, 0.0), 1.0))
+    log(f"UV 按位置重算：{len(obj.data.loops)} 个面角")
 
     img = bpy.data.images.load(str(tex_path), check_existing=False)
     img.pack()
@@ -274,20 +286,20 @@ def export_usdz(arm, out: Path) -> None:
 def main() -> int:
     argv = sys.argv
     argv = argv[argv.index("--") + 1:] if "--" in argv else []
-    if len(argv) < 4:
+    if len(argv) < 3:
         print("用法: blender -b --python blender_rig_yinyue.py -- "
-              "<in.ply> <uv.bin> <albedo.png> <out.usdz>")
+              "<in.ply> <albedo.png> <out.usdz>")
         return 2
     src = Path(argv[0]).resolve()
-    uv_path = Path(argv[1]).resolve()
-    tex_path = Path(argv[2]).resolve()
-    dst = Path(argv[3]).resolve()
+    tex_path = Path(argv[1]).resolve()
+    dst = Path(argv[2]).resolve()
 
     clear_scene()
     obj = import_ply(src)
     orient_and_scale(obj)
-    smooth_mesh(obj)
-    apply_uv_and_texture(obj, uv_path, tex_path)
+    remesh(obj)
+    smooth_mesh(obj, factor=0.55, iterations=10)
+    apply_uv_and_texture(obj, tex_path)
     arm = build_armature()
     skin_by_distance(obj, arm)
     add_idle_animation(arm)
