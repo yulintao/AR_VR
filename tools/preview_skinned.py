@@ -49,6 +49,7 @@ def load(path: Path):
 
     st_attr = UsdGeom.PrimvarsAPI(mesh).GetPrimvar("st")
     st = np.array(st_attr.Get()) if st_attr and st_attr.HasValue() else None
+    st_interp = st_attr.GetInterpolation() if st is not None else None
 
     tex = None
     mat, _ = UsdShade.MaterialBindingAPI(mesh_prim).ComputeBoundMaterial()
@@ -61,10 +62,14 @@ def load(path: Path):
     tris = []
     uv_tris = []
     start = 0
+    per_vertex_uv = st is not None and st_interp == "vertex" and len(st) == len(pts)
     for c in counts:
         corner = idx[start:start + c]
-        # st 是 faceVarying 插值，按面角顺序存，和 faceVertexIndices 一一对应
-        uv = st[start:start + c] if st is not None and len(st) >= start + c else None
+        uv = None
+        if per_vertex_uv:
+            uv = st[corner]
+        elif st is not None and st_interp == "faceVarying" and len(st) >= start + c:
+            uv = st[start:start + c]
         start += c
         for k in range(1, c - 1):
             tris.append((corner[0], corner[k], corner[k + 1]))

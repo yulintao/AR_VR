@@ -52,10 +52,10 @@ def orient_and_scale(obj, height: float = HEIGHT) -> None:
 
     dims = obj.dimensions
     axis = max(range(3), key=lambda i: dims[i])
-    if axis == 1:  # Y 是最长 → 绕 X 转 -90°，让 Y 变 Z
-        obj.rotation_euler = (math.radians(-90), 0, 0)
-    elif axis == 0:  # X 最长 → 绕 Y 转 90°
-        obj.rotation_euler = (0, math.radians(90), 0)
+    if axis == 1:  # Y 是最长 → 绕 X 转 +90°，让 +Y 变 +Z（转 -90 会头朝下）
+        obj.rotation_euler = (math.radians(90), 0, 0)
+    elif axis == 0:  # X 最长 → 绕 Y 转 -90°，让 +X 变 +Z
+        obj.rotation_euler = (0, math.radians(-90), 0)
     bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
 
     zs = [v.co.z for v in obj.data.vertices]
