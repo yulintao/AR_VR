@@ -134,11 +134,21 @@ def apply_uv_and_texture(obj, tex_path: Path, height: float = HEIGHT,
     bpy.ops.object.mode_set(mode="OBJECT")
 
     layer = obj.data.uv_layers.active
-    corners = [(layer.data[i].uv[0], layer.data[i].uv[1]) for i in range(len(obj.data.loops))]
-    log(f"Smart UV：{len(obj.data.polygons)} 个三角面，{len(corners)} 个面角")
+    # 按"三角面的三个顶点索引 + 三个 UV"落盘：不依赖 loop 顺序，导出后按顶点索引回查
+    rows = []
+    for poly in obj.data.polygons:
+        if len(poly.loop_indices) != 3:
+            continue
+        vi = [obj.data.loops[li].vertex_index for li in poly.loop_indices]
+        uv = [layer.data[li].uv for li in poly.loop_indices]
+        rows.append(f"{vi[0]} {vi[1]} {vi[2]} "
+                    f"{uv[0][0]:.6f} {uv[0][1]:.6f} "
+                    f"{uv[1][0]:.6f} {uv[1][1]:.6f} "
+                    f"{uv[2][0]:.6f} {uv[2][1]:.6f}")
+    log(f"Smart UV：{len(obj.data.polygons)} 个面，{len(rows)} 个三角面")
     if uv_dump is not None:
-        uv_dump.write_text("\n".join(f"{u:.6f} {v:.6f}" for u, v in corners))
-        log(f"UV sidecar 写出 {uv_dump.name}")
+        uv_dump.write_text("\n".join(rows))
+        log(f"UV sidecar 写出 {uv_dump.name}（{len(rows)} 行）")
 
     img = bpy.data.images.load(str(tex_path), check_existing=False)
     img.pack()

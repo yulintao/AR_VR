@@ -18,28 +18,54 @@ from pxr import Sdf, Usd, UsdGeom, Vt
 
 
 def apply_uv_sidecar(stage, sidecar: Path) -> int:
-    """把 Blender 侧存下来的"面角 → UV"写回成合法的 faceVarying st。
+    """按 sidecar 把 UV 写回成合法的逐面角 faceVarying st。
 
-    数量严格等于面角数，RealityKit 直接可读；不再依赖 Blender 那份被去重的坏数据。
+    sidecar 每行是"三个顶点索引 + 对应的三个 UV"。用顶点索引回查而不是按行序对齐，
+    是因为 Blender 导出后会重排/去重顶点，纯按顺序对不齐——贴图就会花。
     """
-    flat = [tuple(map(float, line.split())) for line in sidecar.read_text().splitlines() if line.strip()]
+    table: dict[tuple[int, int, int], tuple[tuple[float, float], ...]] = {}
+    for line in sidecar.read_text().splitlines():
+        p = line.split()
+        if len(p) != 9:
+            continue
+        a, b, c = int(p[0]), int(p[1]), int(p[2])
+        uvs = ((float(p[3]), float(p[4])), (float(p[5]), float(p[6])), (float(p[7]), float(p[8])))
+        table[(a, b, c)] = uvs
+        table[(b, c, a)] = (uvs[1], uvs[2], uvs[0])
+        table[(c, a, b)] = (uvs[2], uvs[0], uvs[1])
+
     applied = 0
     for prim in stage.Traverse():
         if prim.GetTypeName() != "Mesh":
             continue
         mesh = UsdGeom.Mesh(prim)
         counts = mesh.GetFaceVertexCountsAttr().Get() or []
-        corners = sum(counts)
-        if corners != len(flat):
-            print(f"  {prim.GetPath()} 面角 {corners} 与 sidecar {len(flat)} 不一致，跳过")
+        idx = mesh.GetFaceVertexIndicesAttr().Get() or []
+        flat, hit, start = [], 0, 0
+        for c in counts:
+            corner = tuple(idx[start:start + c])
+            start += c
+            uvs = table.get(corner) if c == 3 else None
+            if uvs is None:
+                uvs = ((0.0, 0.0),) * c
+            else:
+                hit += 1
+            flat.extend(uvs)
+        if not flat:
             continue
         api = UsdGeom.PrimvarsAPI(mesh)
         pv = api.GetPrimvar("st") or api.CreatePrimvar(
             "st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.faceVarying)
-        pv.Set(Vt.Vec2fArray([(u, v) for u, v in flat]))
+        pv.Set(Vt.Vec2fArray(flat))
         pv.SetInterpolation("faceVarying")
+        if pv.GetIndices():
+            pv.SetIndices(Vt.IntArray())
         applied += 1
-        print(f"  {prim.GetPath()} st 按 sidecar 重写：{len(flat)} 个面角")
+        total = sum(1 for c in counts if c == 3)
+        print(f"  {prim.GetPath()} st 写回 {len(flat)} 个面角，命中 {hit}/{total} 个三角面"
+              f"（{hit / max(total, 1):.1%}）")
+        if hit < total * 0.98:
+            print("  ⚠ 命中率过低，顶点索引对不上，贴图会花")
     return applied
 
 
