@@ -72,14 +72,27 @@ def orient_and_scale(obj, height: float = HEIGHT) -> None:
 
 
 def smooth_mesh(obj, factor: float = 0.5, iterations: int = 8) -> None:
+    """两层平滑：先普通 Smooth 抹掉体素台阶，再 Laplacian（带体积保持）压掉层纹。
+
+    只做普通 Smooth 时，每一层顶点的高度起伏还在，法线一层亮一层暗，
+    渲染出来就是一圈圈横纹——预览里那些"牛仔裤纹"其实是几何，不是贴图。
+    """
     mod = obj.modifiers.new("Smooth", "SMOOTH")
-    mod.factor = factor
-    mod.iterations = iterations
+    mod.factor = 1.0
+    mod.iterations = 24
     bpy.ops.object.modifier_apply(modifier=mod.name)
-    # 收缩一点，抵消平滑造成的掉体积
+
+    lap = obj.modifiers.new("Laplacian", "LAPLACIANSMOOTH")
+    lap.iterations = 6
+    lap.lambda_factor = 0.35
+    lap.use_volume_preserve = True
+    lap.use_normalized = True
+    bpy.ops.object.modifier_apply(modifier=lap.name)
+
     bpy.ops.object.mode_set(mode="OBJECT")
     for poly in obj.data.polygons:
         poly.use_smooth = True
+    log(f"平滑后 顶点 {len(obj.data.vertices)} 面 {len(obj.data.polygons)}")
 
 
 def remesh(obj, voxel_size: float = 0.008) -> None:
@@ -301,7 +314,7 @@ def main() -> int:
     obj = import_ply(src)
     orient_and_scale(obj)
     remesh(obj)
-    smooth_mesh(obj, factor=0.55, iterations=10)
+    smooth_mesh(obj)
     apply_uv_and_texture(obj, tex_path)
     arm = build_armature()
     skin_by_distance(obj, arm)
