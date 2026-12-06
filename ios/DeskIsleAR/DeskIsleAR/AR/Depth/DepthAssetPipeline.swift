@@ -12,10 +12,11 @@ enum DepthAssetPipeline {
     enum PipelineError: Error {
         case emptyMesh
         case encodeFailed
+        case invalidGeometry(String)
     }
 
     /// 缓存版本号：改了网格参数就加一，旧缓存自动失效。
-    private static let cacheVersion = 2
+    private static let cacheVersion = 3
 
     static var cacheDirectory: URL {
         let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -35,6 +36,24 @@ enum DepthAssetPipeline {
         image: UIImage,
         characterHeight: Float,
         targetWidth: Int = 200
+    ) throws -> URL {
+        try FileManager.default.createDirectory(
+            at: cacheDirectory, withIntermediateDirectories: true
+        )
+        return try build(
+            image: image,
+            characterHeight: characterHeight,
+            targetWidth: targetWidth,
+            outputURL: cachedURL()
+        )
+    }
+
+    /// 任意图片 → 任意落点，供"图片转 3D"入口复用同一套算法。
+    static func build(
+        image: UIImage,
+        characterHeight: Float,
+        targetWidth: Int,
+        outputURL: URL
     ) throws -> URL {
         let estimator = try DepthAnythingEstimator()
         let depth = try estimator.estimate(from: image)
@@ -66,15 +85,50 @@ enum DepthAssetPipeline {
             quadIndices: mesh.quads,
             flipped: true
         )
+        var shells = [front, back]
+
+        // 侧面封边：不封的话侧面看是一条缝，转一圈就露馅
+        let rim = builder.buildRim(
+            positions: mesh.positions,
+            uvs: mesh.uvs,
+            quads: mesh.quads
+        )
+        if let rim {
+            shells.append(
+                USDAWriter.Shell(
+                    name: "surfaceRim",
+                    points: rim.points,
+                    normals: rim.normals,
+                    uvs: rim.uvs,
+                    quadIndices: rim.quads,
+                    flipped: false
+                )
+            )
+        }
 
         let textureName = "surface.png"
         let usda = USDAWriter.makeDocument(
             heightMeters: mesh.sizeY,
-            shells: [front, back],
+            shells: shells,
             textureName: textureName
         )
 
         guard let png = image.pngData() else { throw PipelineError.encodeFailed }
+
+        // 写文件之前先自检：索引、UV、法线、USDA 关键字段、贴图
+        let report = USDZValidator.validate(
+            mesh: mesh,
+            rimQuadCount: (rim?.quads.count ?? 0) / 4,
+            usda: usda,
+            texturePNG: png
+        )
+        if !report.isOK {
+            print("[USDZ] 自检未通过：\n\(report.text)")
+            throw PipelineError.invalidGeometry(report.fatal.joined(separator: "；"))
+        }
+        if !report.warnings.isEmpty {
+            print("[USDZ] 自检提醒：\n\(report.text)")
+        }
 
         let usdz = try USDZPackager.package(
             rootLayerName: "yinyue_depth.usda",
@@ -85,12 +139,11 @@ enum DepthAssetPipeline {
         )
 
         try FileManager.default.createDirectory(
-            at: cacheDirectory, withIntermediateDirectories: true
+            at: outputURL.deletingLastPathComponent(), withIntermediateDirectories: true
         )
-        let url = cachedURL()
-        try usdz.write(to: url, options: .atomic)
+        try usdz.write(to: outputURL, options: .atomic)
 
-        print("[DepthMesh] 网格 \(mesh.width)×\(mesh.height)，三角面 \(mesh.quads.count / 4 * 2)，包体 \(usdz.count / 1024) KB")
-        return url
+        print("[DepthMesh] 网格 \(mesh.width)×\(mesh.height)，三角面 \(mesh.quads.count / 4 * 2 + (rim?.quads.count ?? 0) / 4 * 2)，包体 \(usdz.count / 1024) KB")
+        return outputURL
     }
 }

@@ -172,6 +172,91 @@ final class DepthMeshBuilder {
         )
     }
 
+    // MARK: - 封边
+
+    /// 侧面封边：正面和背面是同一套顶点镜像出来的，边缘那一圈现在是空的，
+    /// 侧面看过去会像一张对折的纸。这里沿轮廓把前后两圈缝起来。
+    struct Rim {
+        let points: [SIMD3<Float>]
+        let normals: [SIMD3<Float>]
+        let uvs: [SIMD2<Float>]
+        let quads: [Int32]
+    }
+
+    func buildRim(
+        positions: [SIMD3<Float>],
+        uvs: [SIMD2<Float>],
+        quads: [Int32],
+        maxEdges: Int = 8000
+    ) -> Rim? {
+        guard quads.count >= 4, positions.count == uvs.count else { return nil }
+
+        // 四边形四条边；只出现一次的边就是轮廓边
+        var edgeCount: [UInt64: Int] = [:]
+        var edges: [(Int32, Int32)] = []
+        let quadCount = quads.count / 4
+        for q in 0..<quadCount {
+            let base = q * 4
+            let a = quads[base], b = quads[base + 1], c = quads[base + 2], d = quads[base + 3]
+            for (p, r) in [(a, b), (b, c), (c, d), (d, a)] {
+                let lo = min(p, r), hi = max(p, r)
+                let key = UInt64(UInt32(lo)) << 32 | UInt64(UInt32(hi))
+                edgeCount[key, default: 0] += 1
+                edges.append((p, r))
+            }
+        }
+
+        var centroid = SIMD3<Float>.zero
+        for p in positions { centroid += p }
+        centroid /= Float(max(positions.count, 1))
+
+        var points: [SIMD3<Float>] = []
+        var normals: [SIMD3<Float>] = []
+        var rimUVs: [SIMD2<Float>] = []
+        var rimQuads: [Int32] = []
+        points.reserveCapacity(1024 * 4)
+        rimQuads.reserveCapacity(1024 * 4)
+
+        for (p, r) in edges {
+            let lo = min(p, r), hi = max(p, r)
+            let key = UInt64(UInt32(lo)) << 32 | UInt64(UInt32(hi))
+            guard edgeCount[key] == 1 else { continue }
+
+            let pa = positions[Int(p)], pb = positions[Int(r)]
+            let edge = pb - pa
+            let mid = (pa + pb) * 0.5
+            var outward = mid - centroid
+            outward.z = 0
+            // 取与边垂直的分量，作为封边朝向
+            let len2 = edge.x * edge.x + edge.y * edge.y
+            var n = outward
+            if len2 > 1e-8 {
+                let t = (outward.x * edge.x + outward.y * edge.y) / len2
+                n = SIMD3<Float>(outward.x - edge.x * t, outward.y - edge.y * t, 0)
+            }
+            let nl = (n.x * n.x + n.y * n.y + n.z * n.z).squareRoot()
+            n = nl > 1e-6 ? n / nl : SIMD3<Float>(0, 0, 1)
+
+            // 每个轮廓边生成 4 个独立顶点（前后各两点），不共享，省得管索引
+            let i0 = Int32(points.count)
+            points.append(SIMD3<Float>(pa.x, pa.y, abs(pa.z)))
+            points.append(SIMD3<Float>(pb.x, pb.y, abs(pb.z)))
+            points.append(SIMD3<Float>(pb.x, pb.y, -abs(pb.z)))
+            points.append(SIMD3<Float>(pa.x, pa.y, -abs(pa.z)))
+            for _ in 0..<4 { normals.append(n) }
+            rimUVs.append(uvs[Int(p)])
+            rimUVs.append(uvs[Int(r)])
+            rimUVs.append(uvs[Int(r)])
+            rimUVs.append(uvs[Int(p)])
+            rimQuads.append(contentsOf: [i0, i0 + 1, i0 + 2, i0 + 3])
+
+            if rimQuads.count / 4 >= maxEdges { break }
+        }
+
+        guard !rimQuads.isEmpty else { return nil }
+        return Rim(points: points, normals: normals, uvs: rimUVs, quads: rimQuads)
+    }
+
     // MARK: - 内部
 
     private func readBuffer<T>(_ buffer: MTLBuffer, count: Int, as: T.Type) -> [T] {

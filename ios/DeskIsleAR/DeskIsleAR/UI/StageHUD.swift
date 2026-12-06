@@ -3,6 +3,7 @@ import SwiftUI
 /// 操作层。桌面 AR 的 UI 必须“贴在边上”，中间要留给场景本身。
 struct StageHUD: View {
     @ObservedObject var stage: ARStageController
+    @State private var showsStudio = false
 
     var body: some View {
         VStack {
@@ -18,6 +19,9 @@ struct StageHUD: View {
         .padding(.vertical, 12)
         .animation(.easeInOut(duration: 0.25), value: stage.spokenLine)
         .animation(.easeInOut(duration: 0.2), value: stage.phase)
+        .sheet(isPresented: $showsStudio) {
+            ModelStudioView()
+        }
     }
 
     // MARK: - 顶部
@@ -110,6 +114,10 @@ struct StageHUD: View {
 
             actionButton(title: "重扫", icon: "arrow.triangle.2.circlepath") {
                 stage.resetScene()
+            }
+
+            actionButton(title: "转3D", icon: "square.and.arrow.up.on.square") {
+                showsStudio = true
             }
         }
         .padding(.bottom, 24)
