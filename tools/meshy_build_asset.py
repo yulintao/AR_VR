@@ -248,6 +248,34 @@ def smooth_on_mesh(V, F, colors, iterations=6, keep=0.55):
     return c.astype(np.float32)
 
 
+def vertex_ao(V, N, radius=0.055, strength=2.2):
+    """邻域遮挡近似：法线半球里挤了多少顶点，就是阴影有多深。
+
+    比真正的 ray cast 便宜两个数量级，视觉上足够——AR 里要的是"腋下、裙褶、
+    头发内侧变暗"，不是物理正确的环境光遮蔽。
+    """
+    from scipy.spatial import cKDTree
+
+    tree = cKDTree(V)
+    occ = np.zeros(len(V), dtype=np.float64)
+    hits = tree.query_ball_point(V, r=radius)
+    for i, idx in enumerate(hits):
+        if len(idx) <= 1:
+            continue
+        d = V[idx] - V[i]
+        dist = np.linalg.norm(d, axis=1)
+        keep = dist > 1e-6
+        if not keep.any():
+            continue
+        dirs = d[keep] / dist[keep][:, None]
+        w = np.clip(dirs @ N[i], 0.0, 1.0) * (1.0 - dist[keep] / radius)
+        occ[i] = w.sum()
+    # 按本模型的密度分布归一：90 分位当作"最深的褶"，避免整体压暗
+    ref = float(np.percentile(occ[occ > 0], 90)) if (occ > 0).any() else 1.0
+    ao = 1.0 - 0.55 * np.clip(occ / max(ref, 1e-6), 0.0, 1.0)
+    return np.clip(ao, 0.55, 1.0).astype(np.float32)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("src")
@@ -291,6 +319,19 @@ def main() -> int:
     print("  视角可见性 + 朝向权重取色")
     vcol = bake_colors(views, p_hull)
     vcol = smooth_on_mesh(V, F, vcol, iterations=6, keep=0.55)
+
+    # 法线 + 邻域 AO：把褶皱里的暗部烘进贴图，AR 里不会像一块塑料
+    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    vn = np.zeros_like(V)
+    for k in range(3):
+        np.add.at(vn, F[:, k], fn)
+    ln = np.linalg.norm(vn, axis=1)
+    ln[ln == 0] = 1.0
+    vn = vn / ln[:, None]
+    ao = vertex_ao(V, vn)
+    print(f"  AO：均值 {ao.mean():.3f}，最深 {ao.min():.3f}")
+    vcol = vcol * ao[:, None]
+
     img, covered = bake_uv_colors(V, F, uvs, vcol, args.tex)
     img = fill_holes(img, covered)
     img = despeckle(img, covered, size=3)
