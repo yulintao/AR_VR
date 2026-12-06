@@ -70,6 +70,8 @@ jobs:
           # 不再依赖构建时联网；裙子/长发/水袖仍由我们自己的脚本叠加
           ls -lh assets/mh_base.obj
           python tools/build_yinyue_hybrid.py --base assets/mh_base.obj --out build/yinyue_hull.ply
+          # Blender 步骤需要一个贴图占位（真正的贴图在后面 apply_uv_sidecar + 重烘焙时换掉）
+          python -c "from PIL import Image; Image.new('RGB', (1024, 1024), (222, 222, 226)).save('build/yinyue_skin_albedo.png')"
 
       - name: Install Blender
         run: |
