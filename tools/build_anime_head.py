@@ -35,6 +35,7 @@ R_HAIR = (1100, 3072, 2100, 4096)
 R_SKIN = (2150, 3072, 2200, 3122)
 R_EAR = (2250, 3072, 2400, 3200)
 R_CLOTH = (2450, 3072, 2650, 3272)
+R_LID = (2700, 3072, 2900, 3272)   # 眼皮片专用块：蒙皮脚本靠这块 UV 认出眼皮
 
 
 def smoothstep(e0, e1, x):
@@ -324,6 +325,117 @@ def build_back_hair():
     return np.array(V), np.array(F, dtype=np.int64), UV
 
 
+
+def fill_boundary_holes(V, F, UV):
+    """把切口留下的边界环用扇形补上，避免看到网格内壁。"""
+    from collections import defaultdict
+    cnt = defaultdict(int)
+    for tri in F:
+        for k in range(3):
+            a, b = int(tri[k]), int(tri[(k + 1) % 3])
+            cnt[(a, b)] += 1
+    boundary = [(a, b) for (a, b), c in cnt.items() if c == 1 and (b, a) not in cnt]
+    if not boundary:
+        return V, F, UV
+    nxt = defaultdict(list)
+    for a, b in boundary:
+        nxt[a].append(b)
+    used = set()
+    V2, UV2, F2 = list(V), list(UV), list(map(tuple, F))
+    for start in list(nxt.keys()):
+        if start in used:
+            continue
+        loop, cur = [start], start
+        used.add(start)
+        while True:
+            cand = [b for b in nxt[cur] if b not in used]
+            if not cand:
+                break
+            cur = cand[0]
+            used.add(cur)
+            loop.append(cur)
+        if len(loop) < 3:
+            continue
+        c = np.mean([V[i] for i in loop], axis=0)
+        cuv = np.mean([UV[i] for i in loop], axis=0)
+        ci = len(V2)
+        V2.append(tuple(c))
+        UV2.append(tuple(cuv))
+        for k in range(len(loop)):
+            a = loop[k]
+            b = loop[(k + 1) % len(loop)]
+            if (a, b) in cnt:
+                F2.append((b, a, ci))
+            else:
+                F2.append((a, b, ci))
+    return np.array(V2), np.array(F2, dtype=np.int64), np.array(UV2)
+
+
+def build_front_strands():
+    """表层细发丝：盖在后发帘外面，制造“一根根”的轮廓。"""
+    parts = []
+    rng = np.random.default_rng(11)
+    for k in range(20):
+        t = (k + 0.5) / 20 * 2 - 1
+        a0 = t * math.radians(74)
+        a1 = a0 + rng.uniform(-0.10, 0.10)
+        bot = 1.34 - 0.16 * (1 - abs(t)) + rng.uniform(-0.05, 0.05)
+        pts, wid = [], []
+        n = 9
+        for j in range(n):
+            u = j / (n - 1)
+            y = 1.655 - (1.655 - bot) * u
+            a = a0 + (a1 - a0) * u
+            r = 0.088 + 0.030 * u + rng.uniform(-0.002, 0.002)
+            x = math.sin(a) * r * (1 - 0.05 * math.cos(a))
+            z = -math.cos(a) * r - 0.012
+            pts.append((x, y, z))
+            wid.append(0.026 * (1 - 0.45 * u) + 0.004)
+        parts.append(slab(pts, wid, (math.sin(a0), 0.05, -math.cos(a0)), thick=0.006))
+    return parts
+
+
+
+def head_surface_z(x, y):
+    yy = (y - HEAD_CY) / RY
+    taper = 1.0 - 0.50 * float(smoothstep(0.05, 1.0, -yy))
+    k = 1.0 - (x / (RX * taper)) ** 2 - yy ** 2
+    return RZ * taper * math.sqrt(max(k, 0.0))
+
+
+def build_lids():
+    """眼皮片：贴在眼睛上的一小块曲面，闭眼时由 lidL/lidR 两根骨转下来。
+
+    睁开时绕上边缘往里转 85°，整片缩进颅骨内部看不见；闭合时正好盖住虹膜。
+    """
+    parts = []
+    for sgn in (-1, 1):
+        x0, x1 = sgn * 0.010, sgn * 0.048
+        y0, y1 = 1.585, 1.609
+        nu, nv = 6, 5
+        V, UV, F = [], [], []
+        for j in range(nv + 1):
+            for i in range(nu + 1):
+                x = x0 + (x1 - x0) * i / nu
+                y = y0 + (y1 - y0) * j / nv
+                z = head_surface_z(x, y) + 0.0015
+                # 直接建成“睁开”状态：绕上边缘往里转 85°，藏进额头
+                pivot = 1.609
+                th = math.radians(85.0)
+                dy, dz = y - pivot, z
+                y2 = pivot + dy * math.cos(th) - dz * math.sin(th)
+                z2 = dy * math.sin(th) + dz * math.cos(th)
+                V.append((x, y2, z2))
+                UV.append(rect_uv(i / nu, 1.0 - j / nv, R_LID))
+        for j in range(nv):
+            for i in range(nu):
+                a = j * (nu + 1) + i
+                b, c, d = a + 1, (j + 1) * (nu + 1) + i, (j + 1) * (nu + 1) + i + 1
+                F += [(a, b, c), (b, d, c)]
+        parts.append((np.array(V), np.array(F, dtype=np.int64), np.array(UV)))
+    return parts
+
+
 def build_ear(sgn):
     """狼耳：轴向锥体，正面（内耳）用粉色块，外侧用发丝图。"""
     base_c = np.array([sgn * 0.047, 1.658, -0.004])
@@ -420,6 +532,7 @@ def main() -> int:
         V, uv, F = V[used], uv[used], remap[F]
         uv = np.stack([uv[:, 0] * 0.75 + 0.125,
                        uv[:, 1] * BODY_BAND + (1.0 - BODY_BAND)], axis=1)
+        V, F, uv = fill_boundary_holes(V, F, uv)
         parts.append((V, F, uv))
         print(f"身体：切到颈口，剩 {len(V)} 顶点 / {len(F)} 面")
 
@@ -431,6 +544,10 @@ def main() -> int:
     for p in build_bangs() + build_side_locks():
         parts.append(p)
     parts.append(build_back_hair())
+    for p in build_front_strands():
+        parts.append(p)
+    for p_ in build_lids():
+        parts.append(p_)
     parts.append(build_ear(-1))
     parts.append(build_ear(1))
 
@@ -456,6 +573,12 @@ def main() -> int:
     atlas.paste(face, (R_FACE[0], R_FACE[1]))
     atlas.paste(Image.fromarray(hair_texture()), (R_HAIR[0], R_HAIR[1]))
     atlas.paste(Image.new("RGB", (50, 50), (240, 220, 212)), (R_SKIN[0], R_SKIN[1]))
+    lw, lh = R_LID[2] - R_LID[0], R_LID[3] - R_LID[1]
+    lid = np.zeros((lh, lw, 3))
+    lid[:, :, 0], lid[:, :, 1], lid[:, :, 2] = 238, 214, 206
+    lid[int(lh * 0.72):, :, :] *= 0.86          # 下缘压暗，当睫毛投影
+    lid[int(lh * 0.86):, :, :] *= 0.62          # 睫毛线
+    atlas.paste(Image.fromarray(np.clip(lid, 0, 255).astype(np.uint8)), (R_LID[0], R_LID[1]))
     atlas.paste(Image.fromarray(ear_texture()), (R_EAR[0], R_EAR[1]))
     w, h = R_CLOTH[2] - R_CLOTH[0], R_CLOTH[3] - R_CLOTH[1]
     cloth = np.zeros((h, w, 3))

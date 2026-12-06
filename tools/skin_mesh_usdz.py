@@ -47,6 +47,9 @@ def bone_table(h: float):
         ("neck", "chest", p(0, 0.80, 0), p(0, 0.855, 0)),
         ("head", "neck", p(0, 0.855, 0), p(0, 0.985, 0)),
         ("hair", "head", p(0, 0.86, -0.05), p(0, 0.62, -0.075)),
+        # 眼皮：绕上边缘往里转，闭眼时盖住虹膜
+        ("lidL", "head", p(-0.0175, 0.9350, 0.0465), p(-0.0175, 0.9180, 0.0465)),
+        ("lidR", "head", p(0.0175, 0.9350, 0.0465), p(0.0175, 0.9180, 0.0465)),
         ("shoulderL", "chest", p(-0.035, 0.785, 0), p(-0.085, 0.78, 0)),
         ("upperArmL", "shoulderL", p(-0.085, 0.78, 0), p(-0.115, 0.64, 0.005)),
         ("foreArmL", "upperArmL", p(-0.115, 0.64, 0.005), p(-0.135, 0.50, 0.02)),
@@ -76,7 +79,7 @@ def seg_distance(V, a, b):
     return np.linalg.norm(V - proj, axis=1)
 
 
-def skin_weights(V, bones, h, max_influences=4):
+def skin_weights(V, bones, h, uv=None, max_influences=4):
     """按部位筛选候选骨骼，再用距离反比给权重。"""
     n = len(V)
     J = len(bones)
@@ -131,6 +134,15 @@ def skin_weights(V, bones, h, max_influences=4):
     w_sum = w.sum(axis=1, keepdims=True)
     w_sum[w_sum == 0] = 1.0
     w = w / w_sum
+
+    # 眼皮片：靠图集里那块专用 UV 认出来，直接 100% 绑到 lidL/lidR
+    if uv is not None:
+        lid = ((uv[:, 0] > 0.655) & (uv[:, 0] < 0.712)
+               & (uv[:, 1] > 0.198) & (uv[:, 1] < 0.255))
+        if lid.any():
+            w[lid] = 0.0
+            w[lid, idx["lidL"]] = (V[lid, 0] < 0).astype(np.float64)
+            w[lid, idx["lidR"]] = (V[lid, 0] >= 0).astype(np.float64)
     return w
 
 
@@ -230,7 +242,7 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda):
 
     n_j = len(bone_names)
     h = float(np.max(V[:, 1])) or 1.0
-    times = list(range(0, FRAMES, 4))
+    times = sorted(set(list(range(0, FRAMES, 4)) + [38, 39, 40, 41, 42, 76, 77, 78, 79, 80]))
     rot_samples, trans_samples = [], []
     for f in times:
         t = f / FRAMES * 2.0 * math.pi
@@ -251,6 +263,11 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda):
             elif name == "head":
                 ang = 5.0 * math.sin(t * 0.5 + 0.9)
                 axis = Gf.Vec3f(0, 1, 0)
+            elif name in ("lidL", "lidR"):
+                # 85° = 收进额头（睁开），0° = 盖住眼睛；两次快速眨眼
+                # 静止 = 0（睁眼，眼皮藏在额头里）；眨眼时转到 -85° 盖住眼睛
+                d = min(abs(f - 41), abs(f - 79))
+                ang = -85.0 if d == 0 else -55.0 if d == 1 else -18.0 if d == 2 else 0.0
             elif name == "hair":
                 ang = 5.0 * math.sin(t + 1.3) + 1.6 * math.sin(t * 2.3)
             elif name == "skirt":
@@ -307,7 +324,7 @@ def main() -> int:
     names = [b[0] for b in _BONES]
     print(f"骨骼 {len(names)} 根")
 
-    w = skin_weights(V, _BONES, args.height, max_influences=4)
+    w = skin_weights(V, _BONES, args.height, uv=uv, max_influences=4)
     top = np.argsort(-w, axis=1)[:, :4]
     idx = np.zeros((len(V), 4), dtype=np.int32)
     val = np.zeros((len(V), 4), dtype=np.float32)
