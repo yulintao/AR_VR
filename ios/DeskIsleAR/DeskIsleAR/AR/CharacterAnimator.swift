@@ -149,7 +149,18 @@ final class CharacterAnimator: NSObject {
         updateGlanceTarget(dt: dt)
         applyHead(dt: dt)
         applyCloth()
+        applyRootWeightShift()
         applyPatrol()
+    }
+
+    /// 重心转移：这一层**不区分**有没有骨骼剪辑，因为它只动根节点的位移，
+    /// 不和剪辑抢关节。人在一个地方站着，重心会每隔几秒从一条腿挪到另一条腿，
+    /// 身体随之横向偏移 5–8 mm、轻微上下浮动——少了这个，角色就像被钉住。
+    private func applyRootWeightShift() {
+        guard let root, !isPatrolling else { return }
+        let lateral = sin(time * (2 * .pi / 9.0)) * 0.0055
+        let bob = sin(time * (2 * .pi / 4.2)) * 0.0011
+        root.position = baseRootPosition + SIMD3<Float>(lateral, bob, 0)
     }
 
     // MARK: - 各层动作

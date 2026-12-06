@@ -29,7 +29,7 @@ import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, UsdSkel, UsdUtils, Vt
 
 FPS = 24
-FRAMES = 96
+FRAMES = 288  # 12 秒一轮：慢到看得出呼吸和重心转移，又不会循环得太明显
 
 # ---------------------------------------------------------------- 骨架定义
 # 比例都相对身高 h；y 向上、脚底 y=0、面朝 +Z。
@@ -270,7 +270,8 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda,
 
     n_j = len(bone_names)
     h = float(np.max(V[:, 1])) or 1.0
-    times = sorted(set(list(range(0, FRAMES, 4)) + [38, 39, 40, 41, 42, 76, 77, 78, 79, 80]))
+    times = sorted(set(list(range(0, FRAMES, 6))
+                        + [56, 57, 58, 59, 60, 61, 62, 196, 197, 198, 199, 200, 201, 202]))
     rot_samples, trans_samples = [], []
     for f in times:
         t = f / FRAMES * 2.0 * math.pi
@@ -279,35 +280,42 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda,
             ang = 0.0
             axis = Gf.Vec3f(1, 0, 0)
             if name == "hips":
-                ang = 1.6 * math.sin(t + 0.2)
-                axis = Gf.Vec3f(0, 0, 1)
-                trans.append(Gf.Vec3f(0.004 * h * math.sin(t), 0.003 * h * math.sin(2 * t), 0))
-            elif name == "spine":
+                # 重心在两条腿之间缓慢转移，整轮只走一个来回
                 ang = 2.4 * math.sin(t)
+                axis = Gf.Vec3f(0, 0, 1)
+                trans.append(Gf.Vec3f(0.006 * h * math.sin(t),
+                                      0.0022 * h * math.sin(2 * t), 0))
+            elif name == "spine":
+                # 反向抵消：骨盆往左，腰椎往右，人才站得住
+                ang = -1.4 * math.sin(t)
+                axis = Gf.Vec3f(0, 0, 1)
             elif name == "chest":
-                ang = 3.0 * math.sin(t + 0.4)
+                # 呼吸，12 秒三口气
+                ang = 2.2 * math.sin(3 * t + 0.3)
             elif name == "neck":
-                ang = 1.2 * math.sin(t + 0.7)
+                ang = 1.0 * math.sin(t + 0.9)
+                axis = Gf.Vec3f(0, 1, 0)
             elif name == "head":
-                ang = 5.0 * math.sin(t * 0.5 + 0.9)
+                # 主视线漂移 + 一个更快的次谐波，避免匀速摆动的机械感
+                ang = 4.5 * math.sin(t + 0.4) + 1.6 * math.sin(2 * t + 2.0)
                 axis = Gf.Vec3f(0, 1, 0)
             elif name in ("lidL", "lidR"):
-                # 85° = 收进额头（睁开），0° = 盖住眼睛；两次快速眨眼
-                # 静止 = 0（睁眼，眼皮藏在额头里）；眨眼时转到 -85° 盖住眼睛
-                d = min(abs(f - 41), abs(f - 79))
+                # 静止 = 0（睁眼，眼皮藏在额头里）；眨眼时转到 -85 度盖住眼睛
+                d = min(abs(f - 60), abs(f - 200))
                 ang = -85.0 if d == 0 else -55.0 if d == 1 else -18.0 if d == 2 else 0.0
             elif name == "hair":
-                ang = 5.0 * math.sin(t + 1.3) + 1.6 * math.sin(t * 2.3)
+                ang = 4.0 * math.sin(t + 1.3) + 1.5 * math.sin(2 * t)
             elif name == "skirt":
-                ang = 2.6 * math.sin(t + 2.0)
+                ang = 2.4 * math.sin(t + 2.0)
             elif name == "skirtTip":
-                ang = 4.0 * math.sin(t * 0.8 + 2.4)
+                # 裙摆末端滞后半拍，形成从腰到下摆的波浪
+                ang = 3.5 * math.sin(2 * t + 2.4)
             elif name in ("upperArmL", "upperArmR"):
-                ang = 2.4 * math.sin(t + 0.2)
+                ang = 2.2 * math.sin(t + 0.2)
             q = Gf.Quatf(math.cos(math.radians(ang) / 2.0),
                          axis * math.sin(math.radians(ang) / 2.0))
             rots.append(q)
-            if not (name == "hips"):
+            if name != "hips":
                 trans.append(Gf.Vec3f(0, 0, 0))
         rot_samples.append((f, Vt.QuatfArray(rots)))
         trans_samples.append((f, Vt.Vec3fArray(trans)))
