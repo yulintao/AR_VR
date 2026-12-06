@@ -16,8 +16,10 @@ enum ImageTrackingManager {
     /// 参考图最长边。太大只是白白占内存和拖慢追踪，没有额外收益。
     static let maxPixelSide: CGFloat = 2048
 
+    /// ARKit 没有单独的"图片追踪能力"标志：能跑 world tracking 的机型都支持图片追踪，
+/// 所以判断设备能不能用 AR 就够了。
     static var isSupported: Bool {
-        ARWorldTrackingConfiguration.supportsImageTracking
+        ARWorldTrackingConfiguration.isSupported
     }
 
     /// 做一张 ARKit 用的参考图。

@@ -48,7 +48,9 @@ enum ARStageConfiguration {
         config.planeDetection = referenceImage == nil ? [.horizontal, .vertical] : []
 
         // 图片追踪：只追一张图，追得越久越稳；同时追多张会让每张的更新频率掉下来。
-        if let referenceImage, ARWorldTrackingConfiguration.supportsImageTracking {
+        // ARKit 没有"是否支持图片追踪"的能力位——所有支持 world tracking 的机型都支持，
+        // 所以这里不需要再判断能力。
+        if let referenceImage {
             config.detectionImages = [referenceImage]
             config.maximumNumberOfTrackedImages = 1
             // 图片不需要完全被看到才开始追，斜着扫也能出锚点
