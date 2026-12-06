@@ -64,8 +64,12 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --quiet numpy pillow
-          python tools/build_yinyue_character.py --out build/yinyue_hull.ply
-          python tools/build_yinyue_hull.py --out build/yinyue_hull_voxel.ply --no-preview || true
+          # 人体底座走 MakeHuman 的 CC0 base mesh（T/A-pose 全身网格），
+          # 裙子/长发/水袖仍由我们自己的脚本叠加
+          curl -fsSL -o build/mh_base.obj \
+            https://raw.githubusercontent.com/makehumancommunity/makehuman/master/makehuman/data/3dobjs/base.obj
+          ls -lh build/mh_base.obj
+          python tools/build_yinyue_hybrid.py --base build/mh_base.obj --out build/yinyue_hull.ply
 
       - name: Install Blender
         run: |
@@ -101,6 +105,25 @@ jobs:
           name: yinyue-skinned
           path: ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz
           if-no-files-found: error
+
+      # 用 Blender 出可信的四视角，别再拿自研光栅器的图判断"能不能看"
+      - name: Render turnaround with Blender
+        if: success()
+        run: |
+          set -euo pipefail
+          BLENDER="/Applications/Blender.app/Contents/MacOS/Blender"
+          mkdir -p build/views
+          "$BLENDER" -b --factory-startup --python tools/render_usdz_blender.py -- \
+            ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz build/views || true
+          ls -lh build/views || true
+
+      - name: Upload turnaround
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yinyue-views
+          path: build/views/*.png
+          if-no-files-found: warn
 
       - name: Generate Xcode project
         working-directory: ios/DeskIsleAR
