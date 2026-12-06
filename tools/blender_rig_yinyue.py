@@ -178,6 +178,58 @@ def apply_uv_and_texture(obj, tex_path: Path, height: float = HEIGHT,
     obj.data.materials.append(mat)
     log(f"贴图挂上：{tex_path.name}")
 
+def dump_uv_sidecar(obj, path: Path) -> None:
+    """把"面 → 三个顶点索引 + 三个 UV"落盘，导出后由 finalize_usdz.py 按规范写回。"""
+    layer = obj.data.uv_layers.active
+    if layer is None:
+        log("警告：网格没有 UV，跳过 sidecar")
+        return
+    rows = []
+    for poly in obj.data.polygons:
+        if len(poly.loop_indices) != 3:
+            continue
+        vi = [obj.data.loops[li].vertex_index for li in poly.loop_indices]
+        uv = [layer.data[li].uv for li in poly.loop_indices]
+        rows.append(f"{vi[0]} {vi[1]} {vi[2]} "
+                    f"{uv[0][0]:.6f} {uv[0][1]:.6f} "
+                    f"{uv[1][0]:.6f} {uv[1][1]:.6f} "
+                    f"{uv[2][0]:.6f} {uv[2][1]:.6f}")
+    path.write_text("\n".join(rows))
+    log(f"UV sidecar 写出 {path.name}（{len(rows)} 行）")
+
+
+def import_glb(path: Path):
+    """导入图生 3D 服务吐出来的 glb。它自带 UV 和 PBR 贴图，不要重投影、不要重展 UV。"""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(path))
+    new = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
+    if not new:
+        raise SystemExit(f"{path.name} 里没有网格")
+    obj = max(new, key=lambda o: len(o.data.vertices))
+    log(f"glb 导入：{obj.name} {len(obj.data.vertices)} 顶点 / {len(obj.data.polygons)} 面")
+
+    for other in new:
+        if other is not obj:
+            bpy.data.objects.remove(other, do_unlink=True)
+
+    # 三边面：导出与 sidecar 都按三角面走
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.quads_convert_to_tris(quad_method="BEAUTY", ngon_method="BEAUTY")
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    # glb 里的贴图是内存图像，不 pack 的话导 USDZ 会丢
+    for img in bpy.data.images:
+        if img.source in {"FILE", "GENERATED"} and not img.packed_file:
+            try:
+                img.pack()
+            except RuntimeError:
+                pass
+    return obj
+
+
 BONES = [
     # name, head, tail, parent
     ("root", (0.0, 0.0, 0.0), (0.0, 0.0, 0.10)),
@@ -347,19 +399,32 @@ def main() -> int:
     no_remesh = len(argv) > 4 and argv[4] == "noremesh"
 
     clear_scene()
-    obj = import_ply(src)
-    orient_and_scale(obj)
-    if no_remesh:
-        # 参数化生成的网格本来就没有体素台阶，重网格反而会把薄壳（裙摆、头发）揉成面团
-        log("跳过重网格：输入是参数化曲面")
+
+    if src.suffix.lower() in {".glb", ".gltf"}:
+        # 图生 3D 服务出的网格：自有 UV + PBR 贴图，跳过重网格和 Smart UV
+        obj = import_glb(src)
+        orient_and_scale(obj)
         bpy.ops.object.mode_set(mode="OBJECT")
         for poly in obj.data.polygons:
             poly.use_smooth = True
+        recalc_normals(obj)
+        dump_uv_sidecar(obj, uv_dump)
+        log("glb 自带材质与贴图，不替换")
     else:
-        remesh(obj)
-        smooth_mesh(obj)
-    recalc_normals(obj)
-    apply_uv_and_texture(obj, tex_path, uv_dump=uv_dump)
+        obj = import_ply(src)
+        orient_and_scale(obj)
+        if no_remesh:
+            # 参数化生成的网格本来就没有体素台阶，重网格反而会把薄壳（裙摆、头发）揉成面团
+            log("跳过重网格：输入是参数化曲面")
+            bpy.ops.object.mode_set(mode="OBJECT")
+            for poly in obj.data.polygons:
+                poly.use_smooth = True
+        else:
+            remesh(obj)
+            smooth_mesh(obj)
+        recalc_normals(obj)
+        apply_uv_and_texture(obj, tex_path, uv_dump=uv_dump)
+
     arm = build_armature()
     skin_by_distance(obj, arm)
     add_idle_animation(arm)
