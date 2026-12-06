@@ -334,16 +334,17 @@ def main() -> int:
     V, F, uvs = unwrap(V, F)
     print(f"  展开后顶点 {len(V)}  面 {len(F)}")
 
-    print("[5/5] 顶点取色 → 网格平滑 → UV 烘焙")
+    print("[5/5] 逐像素投影取色（细节优先）")
     views = rv.load_views()
-    p_hull = np.stack(
-        [V[:, 0] / args.height, V[:, 1] / args.height, V[:, 2] / args.height], axis=1
+    pos_map, covered = bake_uv_positions(V, F, uvs, args.tex)
+    p3 = pos_map[covered]
+    p_hull_px = np.stack(
+        [p3[:, 0] / args.height, p3[:, 1] / args.height, p3[:, 2] / args.height], axis=1
     )
-    print("  视角可见性 + 朝向权重取色")
-    vcol = bake_colors(views, p_hull)
-    vcol = smooth_on_mesh(V, F, vcol, iterations=6, keep=0.55)
+    print(f"  贴图像素 {len(p_hull_px)} 个参与取色")
+    colors = bake_colors(views, p_hull_px)
 
-    # 法线 + 邻域 AO：把褶皱里的暗部烘进贴图，AR 里不会像一块塑料
+    # 明暗（AO × 色阶）与边缘光仍按顶点算，再插值到像素——平滑的是阴影，不是花纹
     fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
     vn = np.zeros_like(V)
     for k in range(3):
@@ -352,12 +353,17 @@ def main() -> int:
     ln[ln == 0] = 1.0
     vn = vn / ln[:, None]
     ao = vertex_ao(V, vn)
-    print(f"  AO：均值 {ao.mean():.3f}，最深 {ao.min():.3f}")
     band, rim = cel_bands(vn)
-    print(f"  色阶：暗部占比 {(band < 0.8).mean():.2f}，边缘光峰值 {rim.max():.2f}")
-    vcol = vcol * (ao * band)[:, None] + rim[:, None] * np.array([0.9, 0.95, 1.0], dtype=np.float32)
+    print(f"  AO：均值 {ao.mean():.3f}  色阶暗部占比 {(band < 0.95).mean():.2f}")
+    shade = (ao * band)[:, None] * np.ones((1, 3), dtype=np.float32)
+    rim3 = rim[:, None] * np.array([[0.9, 0.95, 1.0]], dtype=np.float32)
 
-    img, covered = bake_uv_colors(V, F, uvs, vcol, args.tex)
+    shade_img, _ = bake_uv_colors(V, F, uvs, shade, args.tex)
+    rim_img, _ = bake_uv_colors(V, F, uvs, rim3, args.tex)
+
+    img = np.full((args.tex, args.tex, 3), 255.0, dtype=np.float64)
+    img[covered] = colors
+    img = img * shade_img + rim_img
     img = fill_holes(img, covered)
     img = despeckle(img, covered, size=3)
     tex = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
