@@ -1,0 +1,329 @@
+"""把 Meshy 生成的网格直接写成「带骨骼 + 蒙皮 + Idle 动画 + 贴图」的 USDZ。
+
+这一版不依赖 Blender：骨骼、权重、动画、打包全部用 pxr 写在脚本里，
+和项目里"自己写 USDA、自己封 USDZ"的路线一致，也能在没装 Blender 的机器上跑。
+
+结构（和 verify_skinned_usdz.py 的检查项对齐）：
+
+    /YinYue                SkelRoot
+      /YinYue/Skeleton     UsdSkel.Skeleton，22 根骨骼
+      /YinYue/Anim         UsdSkel.Animation，96 帧 @24fps
+      /YinYue/Mesh         Mesh，primvars:skel:jointIndices / skel:jointWeights
+      /YinYue/Materials/*  带 UsdUVTexture 的材质，贴图打进包里
+
+用法：
+  python tools/skin_mesh_usdz.py --glb assets/meshy/yinyue_textured.glb \
+      --tex build/meshy6/yinyue-albedo.png --out assets/meshy/yinyue_skinned.usdz
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+import numpy as np
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, UsdSkel, UsdUtils, Vt
+
+FPS = 24
+FRAMES = 96
+
+# ---------------------------------------------------------------- 骨架定义
+# 比例都相对身高 h；y 向上、脚底 y=0、面朝 +Z。
+
+
+def bone_table(h: float):
+    """返回 [(名字, 父级, 起点, 终点)]，顺序即 joint 索引顺序。"""
+    def p(x, y, z):
+        return np.array([x * h, y * h, z * h], dtype=np.float64)
+
+    T = [
+        ("hips", None, p(0, 0.52, 0), p(0, 0.60, 0)),
+        ("spine", "hips", p(0, 0.60, 0), p(0, 0.70, 0)),
+        ("chest", "spine", p(0, 0.70, 0), p(0, 0.80, 0)),
+        ("neck", "chest", p(0, 0.80, 0), p(0, 0.855, 0)),
+        ("head", "neck", p(0, 0.855, 0), p(0, 0.985, 0)),
+        ("hair", "head", p(0, 0.86, -0.05), p(0, 0.62, -0.075)),
+        ("shoulderL", "chest", p(-0.035, 0.785, 0), p(-0.085, 0.78, 0)),
+        ("upperArmL", "shoulderL", p(-0.085, 0.78, 0), p(-0.115, 0.64, 0.005)),
+        ("foreArmL", "upperArmL", p(-0.115, 0.64, 0.005), p(-0.135, 0.50, 0.02)),
+        ("handL", "foreArmL", p(-0.135, 0.50, 0.02), p(-0.14, 0.44, 0.025)),
+        ("shoulderR", "chest", p(0.035, 0.785, 0), p(0.085, 0.78, 0)),
+        ("upperArmR", "shoulderR", p(0.085, 0.78, 0), p(0.115, 0.64, 0.005)),
+        ("foreArmR", "upperArmR", p(0.115, 0.64, 0.005), p(0.135, 0.50, 0.02)),
+        ("handR", "foreArmR", p(0.135, 0.50, 0.02), p(0.14, 0.44, 0.025)),
+        ("skirt", "hips", p(0, 0.52, 0), p(0, 0.18, 0)),
+        ("skirtTip", "skirt", p(0, 0.18, 0), p(0, 0.02, 0.01)),
+        ("thighL", "hips", p(-0.035, 0.52, 0), p(-0.04, 0.28, 0.005)),
+        ("shinL", "thighL", p(-0.04, 0.28, 0.005), p(-0.042, 0.05, 0.01)),
+        ("footL", "shinL", p(-0.042, 0.05, 0.01), p(-0.042, 0.015, 0.06)),
+        ("thighR", "hips", p(0.035, 0.52, 0), p(0.04, 0.28, 0.005)),
+        ("shinR", "thighR", p(0.04, 0.28, 0.005), p(0.042, 0.05, 0.01)),
+        ("footR", "shinR", p(0.042, 0.05, 0.01), p(0.042, 0.015, 0.06)),
+    ]
+    return T
+
+
+def seg_distance(V, a, b):
+    """点到线段距离，全向量化。"""
+    ab = b - a
+    denom = float(ab @ ab) or 1e-9
+    t = np.clip(((V - a) @ ab) / denom, 0.0, 1.0)
+    proj = a + t[:, None] * ab
+    return np.linalg.norm(V - proj, axis=1)
+
+
+def skin_weights(V, bones, h, max_influences=4):
+    """按部位筛选候选骨骼，再用距离反比给权重。"""
+    n = len(V)
+    J = len(bones)
+    dist = np.full((n, J), np.inf)
+    for j, (_, _, a, b) in enumerate(bones):
+        dist[:, j] = seg_distance(V, a, b)
+
+    y = V[:, 1] / h
+    x = np.abs(V[:, 0]) / h
+    z = V[:, 2] / h
+
+    names = [b[0] for b in bones]
+    idx = {name: i for i, name in enumerate(names)}
+
+    allow = np.zeros((n, J), dtype=bool)
+    # 头 / 发 / 颈
+    up = y > 0.80
+    allow[up, idx["neck"]] = True
+    allow[up, idx["head"]] = True
+    allow[up, idx["chest"]] = True
+    allow[up & (z < -0.02), idx["hair"]] = True
+    # 躯干与手臂
+    mid = (y > 0.52) & (y <= 0.80)
+    for nm in ("chest", "spine", "shoulderL", "shoulderR", "upperArmL", "upperArmR",
+               "foreArmL", "foreArmR", "neck"):
+        allow[mid, idx[nm]] = True
+    # 手（垂在身体两侧、位置偏低）
+    hand = (x > 0.085) & (y <= 0.58) & (y > 0.30)
+    for nm in ("foreArmL", "foreArmR", "handL", "handR", "upperArmL", "upperArmR"):
+        allow[hand, idx[nm]] = True
+    # 下半身：裙摆为主，腿为辅
+    low = y <= 0.52
+    for nm in ("skirt", "skirtTip", "hips", "thighL", "thighR", "shinL", "shinR",
+               "footL", "footR"):
+        allow[low, idx[nm]] = True
+    # 贴身的下摆内侧让腿参与，看得出走动；外侧大裙摆只跟 skirt
+    allow[low & (x > 0.09), idx["thighL"]] = False
+    allow[low & (x > 0.09), idx["thighR"]] = False
+    allow[low & (x > 0.09), idx["shinL"]] = False
+    allow[low & (x > 0.09), idx["shinR"]] = False
+
+    empty = ~allow.any(axis=1)
+    allow[empty, :] = True  # 兜底：谁近跟谁
+
+    masked = np.where(allow, dist, np.inf)
+    w = 1.0 / np.power(masked + 1e-4, 3.0)
+    w[~np.isfinite(w)] = 0.0
+
+    if max_influences < J:
+        cut = np.partition(w, -max_influences, axis=1)[:, -max_influences][:, None]
+        w = np.where(w >= cut, w, 0.0)
+    w_sum = w.sum(axis=1, keepdims=True)
+    w_sum[w_sum == 0] = 1.0
+    w = w / w_sum
+    return w
+
+
+# ---------------------------------------------------------------- USD 写入
+
+
+def make_textured_material(stage, path, tex_name):
+    path = Sdf.Path(path)
+    mat = UsdShade.Material.Define(stage, path)
+    surface = UsdShade.Shader.Define(stage, path.AppendChild("PreviewSurface"))
+    surface.CreateIdAttr("UsdPreviewSurface")
+    surface.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.62)
+    surface.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.0)
+
+    reader = UsdShade.Shader.Define(stage, path.AppendChild("stReader"))
+    reader.CreateIdAttr("UsdPrimvarReader_float2")
+    reader.CreateInput("varname", Sdf.ValueTypeNames.Token).Set("st")
+
+    tex = UsdShade.Shader.Define(stage, path.AppendChild("diffuseTex"))
+    tex.CreateIdAttr("UsdUVTexture")
+    tex.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(tex_name)
+    tex.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(reader.ConnectableAPI(), "result")
+    tex.CreateInput("wrapS", Sdf.ValueTypeNames.Token).Set("repeat")
+    tex.CreateInput("wrapT", Sdf.ValueTypeNames.Token).Set("repeat")
+    tex.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
+    surface.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(
+        tex.ConnectableAPI(), "rgb"
+    )
+    mat.CreateSurfaceOutput().ConnectToSource(surface.ConnectableAPI(), "surface")
+    return mat
+
+
+def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda):
+    stage = Usd.Stage.CreateInMemory("yinyue.usda")
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
+    UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+
+    root = UsdSkel.Root.Define(stage, "/YinYue")
+    stage.SetDefaultPrim(root.GetPrim())
+
+    skel_path = "/YinYue/Skeleton"
+    skel = UsdSkel.Skeleton.Define(stage, skel_path)
+    skel.CreateJointsAttr(Vt.TokenArray([n for n in bone_names]))
+
+    head_of = {name: a for name, parent, a, b in _BONES}
+    rest, bind = [], []
+    for name, parent, a, b in _BONES:
+        local = Gf.Matrix4d(1.0)
+        base = head_of[parent] if parent else np.zeros(3)
+        local.SetTranslateOnly(Gf.Vec3d(float(a[0] - base[0]), float(a[1] - base[1]),
+                                        float(a[2] - base[2])))
+        rest.append(local)
+        world = Gf.Matrix4d(1.0)
+        world.SetTranslateOnly(Gf.Vec3d(float(a[0]), float(a[1]), float(a[2])))
+        bind.append(world)
+    skel.CreateRestTransformsAttr(Vt.Matrix4dArray(rest))
+    skel.CreateBindTransformsAttr(Vt.Matrix4dArray(bind))
+
+    mesh = UsdGeom.Mesh.Define(stage, "/YinYue/Mesh")
+    pts = Vt.Vec3fArray([Gf.Vec3f(float(x), float(y), float(z)) for x, y, z in V])
+    mesh.CreatePointsAttr(pts)
+    mesh.CreateFaceVertexCountsAttr(Vt.IntArray([3] * len(F)))
+    mesh.CreateFaceVertexIndicesAttr(Vt.IntArray(F.reshape(-1).tolist()))
+    mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
+    mesh.CreateExtentAttr(UsdGeom.PointBased.ComputeExtent(pts))
+    # 顶点法线：由面法线累加得到，平滑得比逐面硬边好看
+    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    vn = np.zeros_like(V)
+    for k in range(3):
+        np.add.at(vn, F[:, k], fn)
+    ln = np.linalg.norm(vn, axis=1)
+    ln[ln == 0] = 1.0
+    vn = vn / ln[:, None]
+    mesh.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
+    mesh.CreateNormalsAttr(Vt.Vec3fArray([Gf.Vec3f(float(x), float(y), float(z))
+                                          for x, y, z in vn]))
+
+    pv = UsdGeom.PrimvarsAPI(mesh.GetPrim())
+    st = pv.CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex)
+    st.Set(Vt.Vec2fArray([Gf.Vec2f(float(u), float(v)) for u, v in uv]))
+
+    ji = pv.CreatePrimvar("skel:jointIndices", Sdf.ValueTypeNames.Int4Array, UsdGeom.Tokens.vertex)
+    jw = pv.CreatePrimvar("skel:jointWeights", Sdf.ValueTypeNames.Float4Array, UsdGeom.Tokens.vertex)
+    ji.GetAttr().Set(Vt.Vec4iArray([tuple(int(k) for k in row) for row in weights[0]]))
+    jw.GetAttr().Set(Vt.Vec4fArray([tuple(float(k) for k in row) for row in weights[1]]))
+
+    binding = UsdSkel.BindingAPI.Apply(mesh.GetPrim())
+    binding.CreateSkeletonRel().SetTargets([skel_path])
+    binding.CreateAnimationSourceRel().SetTargets(["/YinYue/Anim"])
+
+    mat = make_textured_material(stage, "/YinYue/Materials/Body", tex_name)
+    UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(mat)
+
+    # ---- Idle 动画：呼吸 + 头发与裙摆轻摆
+    anim = UsdSkel.Animation.Define(stage, "/YinYue/Anim")
+    anim.CreateJointsAttr(Vt.TokenArray([n for n in bone_names]))
+
+    n_j = len(bone_names)
+    times = list(range(0, FRAMES, 4))
+    rot_samples, trans_samples = [], []
+    for f in times:
+        t = f / FRAMES * 2.0 * math.pi
+        rots, trans = [], []
+        for i, name in enumerate(bone_names):
+            ang = 0.0
+            axis = Gf.Vec3f(1, 0, 0)
+            if name == "spine":
+                ang = 1.2 * math.sin(t)
+            elif name == "chest":
+                ang = 1.6 * math.sin(t + 0.4)
+            elif name == "head":
+                ang = 1.8 * math.sin(t + 0.9)
+                axis = Gf.Vec3f(0, 1, 0)
+            elif name == "hair":
+                ang = 2.6 * math.sin(t + 1.3)
+            elif name == "skirt":
+                ang = 1.4 * math.sin(t + 2.0)
+            elif name == "skirtTip":
+                ang = 2.2 * math.sin(t + 2.4)
+            elif name in ("upperArmL", "upperArmR"):
+                ang = 1.0 * math.sin(t + 0.2)
+            q = Gf.Quatf(math.cos(math.radians(ang) / 2.0),
+                         axis * math.sin(math.radians(ang) / 2.0))
+            rots.append(q)
+            trans.append(Gf.Vec3f(0, 0, 0))
+        rot_samples.append((f, Vt.QuatfArray(rots)))
+        trans_samples.append((f, Vt.Vec3fArray(trans)))
+
+    anim.CreateRotationsAttr(Vt.QuatfArray(rot_samples[0][1]), writeSparsely=False)
+    rot_attr = anim.GetRotationsAttr()
+    trans_attr = anim.CreateTranslationsAttr(Vt.Vec3fArray(trans_samples[0][1]))
+    for f, v in rot_samples:
+        rot_attr.Set(v, Usd.TimeCode(f))
+    for f, v in trans_samples:
+        trans_attr.Set(v, Usd.TimeCode(f))
+
+    stage.SetStartTimeCode(0)
+    stage.SetEndTimeCode(FRAMES - 1)
+    stage.SetTimeCodesPerSecond(FPS)
+
+    stage.GetRootLayer().Export(out_usda)
+    return stage
+
+
+_BONES = []
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--glb", required=True)
+    ap.add_argument("--tex", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--height", type=float, default=1.72)
+    args = ap.parse_args()
+
+    import trimesh
+
+    mesh = trimesh.load(args.glb, force="mesh", process=False)
+    V = np.asarray(mesh.vertices, dtype=np.float64)
+    F = np.asarray(mesh.faces, dtype=np.int64)
+    uv = np.asarray(mesh.visual.uv, dtype=np.float64)
+    print(f"网格 {len(V)} 顶点 / {len(F)} 面")
+
+    global _BONES
+    _BONES = bone_table(args.height)
+    names = [b[0] for b in _BONES]
+    print(f"骨骼 {len(names)} 根")
+
+    w = skin_weights(V, _BONES, args.height, max_influences=4)
+    top = np.argsort(-w, axis=1)[:, :4]
+    idx = np.zeros((len(V), 4), dtype=np.int32)
+    val = np.zeros((len(V), 4), dtype=np.float32)
+    for r in range(len(V)):
+        order = top[r]
+        idx[r] = order
+        val[r] = w[r, order] / max(w[r, order].sum(), 1e-9)
+    print(f"权重：平均 {val.sum(1).mean():.3f}，无用顶点 {(val.sum(1) < 0.5).sum()}")
+
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        tex_name = Path(args.tex).name
+        shutil.copy(args.tex, tmp / tex_name)
+        usda_path = tmp / "yinyue.usda"
+        write_stage(V, F, uv, names, None, (idx, val), f"./{tex_name}", str(usda_path))
+        if out.exists():
+            out.unlink()
+        if not UsdUtils.CreateNewUsdzPackage(str(usda_path), str(out)):
+            raise RuntimeError("CreateNewUsdzPackage 失败")
+    print(f"写出 {out}  {out.stat().st_size / 1024 / 1024:.2f} MB")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
