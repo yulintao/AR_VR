@@ -143,7 +143,10 @@ enum DepthAssetPipeline {
         )
         try usdz.write(to: outputURL, options: .atomic)
 
-        print("[DepthMesh] 网格 \(mesh.width)×\(mesh.height)，三角面 \(mesh.quads.count / 4 * 2 + (rim?.quads.count ?? 0) / 4 * 2)，包体 \(usdz.count / 1024) KB")
+        let frontTriangles = mesh.quads.count / 4 * 2
+        let rimTriangles = (rim?.quads.count ?? 0) / 4 * 2
+        let kb = usdz.count / 1024
+        print("[DepthMesh] 网格 \(mesh.width)×\(mesh.height)，三角面 \(frontTriangles + rimTriangles)，封边 \(rimTriangles / 2)，包体 \(kb) KB")
         return outputURL
     }
 }
