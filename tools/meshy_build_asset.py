@@ -276,6 +276,29 @@ def vertex_ao(V, N, radius=0.055, strength=2.2):
     return np.clip(ao, 0.55, 1.0).astype(np.float32)
 
 
+def cel_bands(N, key=(0.30, 0.35, 0.90), view=(0.0, 0.0, 1.0)):
+    """把光照量化成三档 + 边缘光，烘进贴图，做出动漫赛璐璐的明暗块。
+
+    扫描体最大的问题是"哪都亮"，PBR 一打光就是灰塑料。真实光照是连续的，
+    动画角色是小明暗块，所以干脆把明暗在离线阶段就定死：等于给模型套了一层
+    不会随环境光漂移的 toon 底子，AR 里不管室内室外都是同一套色阶。
+
+    主光给正面偏上，别用侧后光——侧后光会让 70% 的表面掉进暗部，整个人发灰。
+    """
+    k = np.array(key, dtype=np.float64)
+    k /= np.linalg.norm(k)
+    v = np.array(view, dtype=np.float64)
+    v /= np.linalg.norm(v)
+
+    ndl = np.clip(N @ k, 0.0, 1.0)
+    band = np.where(ndl > 0.55, 1.0, np.where(ndl > 0.25, 0.93, 0.84))
+
+    # 边缘光：越接近轮廓法线越垂直于视线，加一点冷白，人物会从背景里跳出来
+    fres = np.clip(1.0 - np.abs(N @ v), 0.0, 1.0) ** 3.0
+    rim = fres * 0.18
+    return band.astype(np.float32), rim.astype(np.float32)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("src")
@@ -330,7 +353,9 @@ def main() -> int:
     vn = vn / ln[:, None]
     ao = vertex_ao(V, vn)
     print(f"  AO：均值 {ao.mean():.3f}，最深 {ao.min():.3f}")
-    vcol = vcol * ao[:, None]
+    band, rim = cel_bands(vn)
+    print(f"  色阶：暗部占比 {(band < 0.8).mean():.2f}，边缘光峰值 {rim.max():.2f}")
+    vcol = vcol * (ao * band)[:, None] + rim[:, None] * np.array([0.9, 0.95, 1.0], dtype=np.float32)
 
     img, covered = bake_uv_colors(V, F, uvs, vcol, args.tex)
     img = fill_holes(img, covered)
