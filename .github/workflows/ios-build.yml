@@ -59,40 +59,18 @@ jobs:
           python tools/gen_yinyue_volume.py --step 4
           ls -lh ios/DeskIsleAR/DeskIsleAR/Content/*.usdz
 
-      # 银月：按立绘正向建模（人形 + 长裙 + 长发）→ Blender 展开 UV / 绑定 / 投影烘焙
-      - name: Build Yinyue character mesh
+      # 银月：Meshy 图生 3D 的真网格（assets/meshy/yinyue_textured.glb，已减面 + 展 UV + 投影上色）
+      # → 本地纯 Python 生成 22 骨蒙皮 + Idle 动画 + 贴图打包的 USDZ，不再依赖 Blender
+      - name: Rig Yinyue into skinned USDZ (Python only)
         run: |
           set -euo pipefail
-          python -m pip install --quiet numpy pillow
-          # 人体底座走 MakeHuman 的 CC0 base mesh（T/A-pose 全身网格），
-          # 裙子/长发/水袖仍由我们自己的脚本叠加
-          # 人体底座走 MakeHuman 的 CC0 base mesh，已随仓库内置（assets/mh_base.obj），
-          # 不再依赖构建时联网；裙子/长发/水袖仍由我们自己的脚本叠加
-          ls -lh assets/mh_base.obj
-          python tools/build_yinyue_hybrid.py --base assets/mh_base.obj --out build/yinyue_hull.ply
-          # Blender 步骤需要一个贴图占位（真正的贴图在后面 apply_uv_sidecar + 重烘焙时换掉）
-          python -c "from PIL import Image; Image.new('RGB', (1024, 1024), (222, 222, 226)).save('build/yinyue_skin_albedo.png')"
-
-      - name: Install Blender
-        run: |
-          brew install --cask blender
-          ls -d "/Applications/Blender.app" || true
-
-      - name: Rig Yinyue into skinned USDZ
-        run: |
-          set -euo pipefail
-          BLENDER="/Applications/Blender.app/Contents/MacOS/Blender"
+          python -m pip install --quiet usd-core trimesh pillow numpy
           OUT="ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz"
-          RAW="build/yinyue_skinned_raw.usdz"
-          UVS="build/yinyue_uv_corners.txt"
-          "$BLENDER" -b --factory-startup --python tools/blender_rig_yinyue.py -- \
-            build/yinyue_hull.ply build/yinyue_skin_albedo.png "$RAW" "$UVS" noremesh
-          python -m pip install --quiet usd-core
-          # Blender 导出的 st 被去重且没带 indices（非法），按 sidecar 重写成逐面角 UV
-          python tools/finalize_usdz.py "$RAW" build/yinyue_stage1.usdz "" "$UVS"
-          # 六视角投影 + 网格扩散，按不重叠的展开 UV 烘一张贴图
-          python tools/retexture_usdz.py build/yinyue_stage1.usdz build/yinyue_skin_baked.png 12
-          python tools/finalize_usdz.py build/yinyue_stage1.usdz "$OUT" build/yinyue_skin_baked.png ""
+          ls -lh assets/meshy/yinyue_textured.glb assets/meshy/yinyue-albedo.png
+          python tools/skin_mesh_usdz.py \
+            --glb assets/meshy/yinyue_textured.glb \
+            --tex assets/meshy/yinyue-albedo.png \
+            --out "$OUT"
           ls -lh "$OUT"
 
       - name: Verify skinned USDZ
@@ -108,16 +86,17 @@ jobs:
           path: ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz
           if-no-files-found: error
 
-      # 用 Blender 出可信的四视角，别再拿自研光栅器的图判断"能不能看"
-      - name: Render turnaround with Blender
+      # 自研点泼溅转盘图，够判断"是不是真立体"，也不依赖 Blender 安装
+      - name: Render turnaround
         if: success()
         run: |
           set -euo pipefail
-          BLENDER="/Applications/Blender.app/Contents/MacOS/Blender"
           mkdir -p build/views
-          "$BLENDER" -b --factory-startup --python tools/render_usdz_blender.py -- \
-            ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz build/views || true
-          ls -lh build/views || true
+          python -m pip install --quiet numpy pillow trimesh
+          python tools/glb_pointsheet.py assets/meshy/yinyue_textured.glb \
+            build/views/turnaround.png --size 520 --cols 3 --angles 0,60,120,180,240,300 \
+            --tex assets/meshy/yinyue-albedo.png
+          ls -lh build/views
 
       - name: Upload turnaround
         if: success()
