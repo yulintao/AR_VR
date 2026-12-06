@@ -66,10 +66,10 @@ jobs:
           set -euo pipefail
           python -m pip install --quiet usd-core trimesh pillow numpy
           OUT="ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz"
-          ls -lh assets/meshy/yinyue_textured.glb assets/meshy/yinyue-albedo.png
+          ls -lh assets/meshy/yinyue_head.glb assets/meshy/yinyue-atlas.png
           python tools/skin_mesh_usdz.py \
-            --glb assets/meshy/yinyue_textured.glb \
-            --tex assets/meshy/yinyue-albedo.png \
+            --glb assets/meshy/yinyue_head.glb \
+            --tex assets/meshy/yinyue-atlas.png \
             --out "$OUT"
           ls -lh "$OUT"
 
@@ -93,9 +93,9 @@ jobs:
           set -euo pipefail
           mkdir -p build/views
           python -m pip install --quiet numpy pillow trimesh
-          python tools/glb_pointsheet.py assets/meshy/yinyue_textured.glb \
+          python tools/quick_render.py assets/meshy/yinyue_head.glb \
             build/views/turnaround.png --size 520 --cols 3 --angles 0,60,120,180,240,300 \
-            --tex assets/meshy/yinyue-albedo.png
+            --tex assets/meshy/yinyue-atlas.png
           ls -lh build/views
 
       - name: Upload turnaround
