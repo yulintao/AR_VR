@@ -27,6 +27,8 @@ final class ARStageController: NSObject, ObservableObject {
     @Published private(set) var isUsingPlaceholder: Bool = false
     /// 立牌多角度切换的实时诊断：当前视图 + 方位角。真机上用来核对阈值和左右映射。
     @Published private(set) var viewDebug: String = ""
+    /// 图片追踪模式：角色站在一张现实里的图上，而不是靠平面点击。
+    @Published private(set) var isImageTracking: Bool = false
     @Published var showsMesh: Bool = false {
         didSet { occlusion.showsWireframe = showsMesh }
     }
@@ -44,6 +46,8 @@ final class ARStageController: NSObject, ObservableObject {
     private var lineTask: Task<Void, Never>?
     private var lastDebugUpdate: CFTimeInterval = 0
     private var worldRoot: Entity?
+    private var activeReference: ARReferenceImage?
+    private var placedImageAnchors: Set<UUID> = []
 
     // MARK: - 建视图
 
@@ -126,8 +130,9 @@ final class ARStageController: NSObject, ObservableObject {
     private func runSession(restoring map: ARWorldMap? = nil) {
         guard let arView else { return }
         let config = map.map { ARStageConfiguration.make(restoring: $0) }
-            ?? ARStageConfiguration.make()
+            ?? ARStageConfiguration.make(tracking: activeReference)
         arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
+        placedImageAnchors.removeAll()
         occlusion.removeAll()
     }
 
@@ -149,6 +154,74 @@ final class ARStageController: NSObject, ObservableObject {
         hint = "重新扫描中，请对准桌面"
     }
 
+    // MARK: - 图片追踪
+
+    /// 拿一张图当锚点。用户指着打印出来的立绘、海报、甚至屏幕上的一张图，
+    /// 角色就站在那张图上——不需要找平面，也不怕桌面太空旷。
+    func startImageTracking(with image: UIImage, physicalWidth: CGFloat) {
+        guard ImageTrackingManager.isSupported else {
+            hint = "这台设备不支持图片追踪"
+            return
+        }
+        guard let reference = ImageTrackingManager.referenceImage(from: image, physicalWidth: physicalWidth) else {
+            hint = "这张图太小或太糊，换一张清晰的（边长 200pt 以上）"
+            return
+        }
+
+        activeReference = reference
+        isImageTracking = true
+        character.remove()
+        occlusion.removeAll()
+        placedImageAnchors.removeAll()
+
+        coaching?.goal = .tracking
+        coaching?.activatesAutomatically = true
+
+        runSession()
+        phase = .scanning
+        hint = "对准那张图，慢慢靠近"
+        surfaceText = "图片追踪 · \(Int(physicalWidth * 100)) cm"
+    }
+
+    func stopImageTracking() {
+        guard isImageTracking else { return }
+        activeReference = nil
+        isImageTracking = false
+        placedImageAnchors.removeAll()
+        character.remove()
+        coaching?.goal = .horizontalPlane
+        runSession()
+        phase = .scanning
+        hint = "对准桌面，点一下放置"
+        surfaceText = ""
+    }
+
+    /// 需要在 delegate 回调里把图锚点变成一个站着的人。
+    private func placeOnImage(_ anchor: ARImageAnchor) {
+        guard let arView else { return }
+        guard placedImageAnchors.insert(anchor.identifier).inserted else { return }
+
+        let world = ImageTrackingManager.standTransform(
+            imageTransform: anchor.transform,
+            cameraPosition: arView.cameraTransform.translation,
+            modelFacingOffset: YinYueProfile.modelFacingOffset
+        )
+        character.place(into: arView, worldTransform: world)
+        phase = .loading
+        hint = "她到了，绕一圈看看"
+    }
+
+    private func realignOnImage(_ anchor: ARImageAnchor) {
+        guard placedImageAnchors.contains(anchor.identifier) else { return }
+        guard let arView else { return }
+        let world = ImageTrackingManager.standTransform(
+            imageTransform: anchor.transform,
+            cameraPosition: arView.cameraTransform.translation,
+            modelFacingOffset: YinYueProfile.modelFacingOffset
+        )
+        character.align(to: world)
+    }
+
     // MARK: - 交互
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
@@ -166,7 +239,7 @@ final class ARStageController: NSObject, ObservableObject {
         }
 
         guard let result = placement.placement(at: point, in: arView) else {
-            hint = "没找到平面，慢一点移动手机再试"
+            hint = isImageTracking ? "扫图模式：把镜头对准那张图" : "没找到平面，慢一点移动手机再试"
             return
         }
 
@@ -280,7 +353,7 @@ extension ARStageController: ARSessionDelegate {
             switch trackingState {
             case .normal:
                 self.phase = .readyToPlace
-                self.hint = "对准桌面，点一下放置"
+                self.hint = self.isImageTracking ? "把镜头对准那张图" : "对准桌面，点一下放置"
             case .limited(let reason):
                 self.hint = reason == .initializing ? "正在建立空间，请缓慢移动" : "跟踪受限，找有纹理的地面"
             case .notAvailable:
@@ -291,19 +364,27 @@ extension ARStageController: ARSessionDelegate {
 
     nonisolated func session(_ session: ARSession, didAdd anchors: [ARAnchor]) {
         let meshes = anchors.compactMap { $0 as? ARMeshAnchor }
-        guard !meshes.isEmpty else { return }
+        let images = anchors.compactMap { $0 as? ARImageAnchor }
+        guard !meshes.isEmpty || !images.isEmpty else { return }
         Task { @MainActor [weak self] in
-            guard let self, let root = self.worldRoot else { return }
-            meshes.forEach { self.occlusion.upsert($0, in: root) }
+            guard let self else { return }
+            if let root = self.worldRoot {
+                meshes.forEach { self.occlusion.upsert($0, in: root) }
+            }
+            images.forEach { self.placeOnImage($0) }
         }
     }
 
     nonisolated func session(_ session: ARSession, didUpdate anchors: [ARAnchor]) {
         let meshes = anchors.compactMap { $0 as? ARMeshAnchor }
-        guard !meshes.isEmpty else { return }
+        let images = anchors.compactMap { $0 as? ARImageAnchor }
+        guard !meshes.isEmpty || !images.isEmpty else { return }
         Task { @MainActor [weak self] in
-            guard let self, let root = self.worldRoot else { return }
-            meshes.forEach { self.occlusion.upsert($0, in: root) }
+            guard let self else { return }
+            if let root = self.worldRoot {
+                meshes.forEach { self.occlusion.upsert($0, in: root) }
+            }
+            images.forEach { self.realignOnImage($0) }
         }
     }
 

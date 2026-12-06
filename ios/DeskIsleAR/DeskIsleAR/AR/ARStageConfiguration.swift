@@ -38,11 +38,22 @@ enum ARStageConfiguration {
 
     /// 桌面场景的基准配置。
     /// - 只保留必要的语义，帧语义越多 GPU/CPU 开销越大，桌面场景不需要 bodyTracking。
-    static func make() -> ARWorldTrackingConfiguration {
+    /// - Parameter tracking: 传入参考图时开启图片追踪，此时不用先找平面，
+    ///   角色直接站在那张图上。传 nil 就是常规的平面检测模式。
+    static func make(tracking referenceImage: ARReferenceImage? = nil) -> ARWorldTrackingConfiguration {
         let config = ARWorldTrackingConfiguration()
 
         // 桌面是水平面，墙面留一个是为了让用户在会议室也能立起来看。
-        config.planeDetection = [.horizontal, .vertical]
+        // 图片追踪模式下不需要平面，关掉能省一部分算力。
+        config.planeDetection = referenceImage == nil ? [.horizontal, .vertical] : []
+
+        // 图片追踪：只追一张图，追得越久越稳；同时追多张会让每张的更新频率掉下来。
+        if let referenceImage, ARWorldTrackingConfiguration.supportsImageTracking {
+            config.detectionImages = [referenceImage]
+            config.maximumNumberOfTrackedImages = 1
+            // 图片不需要完全被看到才开始追，斜着扫也能出锚点
+            config.automaticImageScaleEstimationEnabled = false
+        }
         config.worldAlignment = .gravity
         config.isAutoFocusEnabled = true
 

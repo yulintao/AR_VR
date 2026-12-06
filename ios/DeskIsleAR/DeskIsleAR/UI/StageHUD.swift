@@ -4,6 +4,7 @@ import SwiftUI
 struct StageHUD: View {
     @ObservedObject var stage: ARStageController
     @State private var showsStudio = false
+    @State private var showsMarker = false
 
     var body: some View {
         VStack {
@@ -21,6 +22,11 @@ struct StageHUD: View {
         .animation(.easeInOut(duration: 0.2), value: stage.phase)
         .sheet(isPresented: $showsStudio) {
             ModelStudioView()
+        }
+        .sheet(isPresented: $showsMarker) {
+            MarkerScanView { image, width in
+                stage.startImageTracking(with: image, physicalWidth: width)
+            }
         }
     }
 
@@ -93,7 +99,7 @@ struct StageHUD: View {
     // MARK: - 底部控制
 
     private var controls: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             actionButton(title: "说话", icon: "bubble.left") {
                 stage.poke()
             }
@@ -105,6 +111,16 @@ struct StageHUD: View {
                 stage.isPatrolling.toggle()
             }
             .disabled(stage.phase != .placed)
+
+            actionButton(title: "扫图",
+                         icon: "viewfinder",
+                         active: stage.isImageTracking) {
+                if stage.isImageTracking {
+                    stage.stopImageTracking()
+                } else {
+                    showsMarker = true
+                }
+            }
 
             actionButton(title: "网格",
                          icon: "square.grid.3x3",
@@ -130,12 +146,14 @@ struct StageHUD: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 12, weight: .semibold))
-                Text(title).font(.system(size: 12, weight: .medium))
+            HStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 11, weight: .semibold))
+                Text(title).font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             .foregroundStyle(active ? Color.black : Color.white)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 6)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity)
             .background(

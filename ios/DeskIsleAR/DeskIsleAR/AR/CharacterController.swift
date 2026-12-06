@@ -227,6 +227,13 @@ final class CharacterController {
         onStateChange?(state)
     }
 
+    /// 图片追踪时用：图在动，角色得跟着动。
+    /// 只改锚点变换，不重载模型，所以每帧调用也不会有明显开销。
+    func align(to worldTransform: simd_float4x4) {
+        guard let anchor = currentAnchor else { return }
+        anchor.setTransformMatrix(worldTransform, relativeTo: nil)
+    }
+
     /// 开/关「绕桌踱步」。走得太远会掉下桌子，半径在 animator 里收着。
     func setPatrolling(_ enabled: Bool) {
         animator.setPatrolling(enabled)
