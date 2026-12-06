@@ -142,7 +142,7 @@ def build_collar(seg=48, rows=6):
 
 def build_cap(seg=48):
     V, UV, F = [], [], []
-    r = 0.070
+    r = 0.105
     V.append((0.0, CUT, -0.004))
     UV.append(rect_uv(0.5, 0.5, R_SKIN))
     for i in range(seg):
@@ -276,25 +276,52 @@ def build_side_locks():
 
 
 def build_back_hair():
-    """后发：9 缕披在脑后的长发，长度交错，既有体积又不像一块板。"""
-    parts = []
-    for k in range(9):
-        t = (k + 0.5) / 9 * 2 - 1
-        ang = t * math.radians(78)
-        bot = 1.30 - 0.13 * (1 - abs(t)) + 0.05 * ((k * 7) % 3) / 2.0
-        pts, wid = [], []
-        n = 10
-        for j in range(n):
-            u = j / (n - 1)
-            y = 1.664 - (1.664 - bot) * u
-            r = 0.078 + 0.030 * u
-            x = math.sin(ang) * r * (1 - 0.05 * math.cos(ang))
-            z = -math.cos(ang) * r - 0.008 - 0.008 * u
-            pts.append((x, y, z))
-            wid.append(0.055 * (1 - 0.55 * u) + 0.008)
-        normal = (math.sin(ang), 0.05, -math.cos(ang))
-        parts.append(slab(pts, wid, normal, thick=0.012))
-    return parts
+    """后发：一整片带厚度的曲面，底边按列高低起伏，垂到腰。"""
+    nu, nv = 30, 18
+    top = 1.666
+    front, back = [], []
+    for j in range(nv + 1):
+        v = j / nv
+        for i in range(nu + 1):
+            u = i / nu * 2 - 1
+            a = u * math.radians(80)
+            bottom = 1.170 + 0.115 * abs(u) ** 1.4
+            y = top + (bottom - top) * v
+            r = 0.080 + (0.030 + 0.008 * math.cos(a * 1.5)) * v
+            wob = 0.010 * math.sin(u * 5.0 + v * 4.0) * v
+            x = math.sin(a) * r * (1 - 0.05 * math.cos(a))
+            z = -math.cos(a) * r - 0.008 + wob
+            front.append((x, y, z + 0.006))
+            back.append((x * 1.02, y, z - 0.010))
+    V, UV = [], []
+    for p_ in front:
+        V.append(p_); UV.append((0.0, 0.0))
+    base = len(V)
+    for p_ in back:
+        V.append(p_); UV.append((0.0, 0.0))
+    F = []
+    for j in range(nv):
+        for i in range(nu):
+            a = j * (nu + 1) + i
+            b, c, d = a + 1, (j + 1) * (nu + 1) + i, (j + 1) * (nu + 1) + i + 1
+            F += [(a, c, b), (b, c, d)]
+            F += [(base + a, base + b, base + c), (base + b, base + d, base + c)]
+    for j in range(nv):
+        for i in (0, nu):
+            a = j * (nu + 1) + i
+            c = (j + 1) * (nu + 1) + i
+            F += [(a, base + a, c), (c, base + a, base + c)]
+    for i in range(nu):
+        a = nv * (nu + 1) + i
+        F += [(a, a + 1, base + a), (a + 1, base + a + 1, base + a)]
+    UV = np.array(UV)
+    for j in range(nv + 1):
+        for i in range(nu + 1):
+            k = j * (nu + 1) + i
+            uv = rect_uv((i / nu) * 0.85 % 1.0, j / nv, R_HAIR)
+            UV[k] = uv
+            UV[base + k] = uv
+    return np.array(V), np.array(F, dtype=np.int64), UV
 
 
 def build_ear(sgn):
@@ -403,7 +430,7 @@ def main() -> int:
     parts.append(build_hair_cap())
     for p in build_bangs() + build_side_locks():
         parts.append(p)
-    parts.extend(build_back_hair())
+    parts.append(build_back_hair())
     parts.append(build_ear(-1))
     parts.append(build_ear(1))
 
