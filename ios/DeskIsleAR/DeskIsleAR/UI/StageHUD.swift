@@ -5,6 +5,7 @@ struct StageHUD: View {
     @ObservedObject var stage: ARStageController
     @State private var showsStudio = false
     @State private var showsMarker = false
+    @State private var showsPhoto = false
 
     var body: some View {
         VStack {
@@ -22,6 +23,11 @@ struct StageHUD: View {
         .animation(.easeInOut(duration: 0.2), value: stage.phase)
         .sheet(isPresented: $showsStudio) {
             ModelStudioView()
+        }
+        .sheet(isPresented: $showsPhoto) {
+            PhotoToCharacterSheet { url in
+                stage.applyGeneratedModel(url)
+            }
         }
         .sheet(isPresented: $showsMarker) {
             MarkerScanView { image, width in
@@ -130,6 +136,10 @@ struct StageHUD: View {
 
             actionButton(title: "重扫", icon: "arrow.triangle.2.circlepath") {
                 stage.resetScene()
+            }
+
+            actionButton(title: "拍照造", icon: "camera.badge.ellipsis") {
+                showsPhoto = true
             }
 
             actionButton(title: "转3D", icon: "square.and.arrow.up.on.square") {

@@ -95,7 +95,7 @@ final class CharacterController {
 
     // MARK: - 放置
 
-    func place(into arView: ARView, worldTransform: simd_float4x4) {
+    func place(into arView: ARView, worldTransform: simd_float4x4, assetURL: URL? = nil) {
         remove()
 
         // 用世界锚点而不是 ARAnchor：RealityKit 的 AnchorEntity(anchor:) 要求
@@ -112,7 +112,7 @@ final class CharacterController {
 
         // 真资产优先：只要 Bundle 里放了带骨骼的 yinyue_rigged.usdz，就直接用它，
         // 立牌自动退成兜底方案。这样美术交付了正式模型，代码一行都不用改。
-        if let rigged = Bundle.main.url(forResource: YinYueProfile.riggedModelName, withExtension: "usdz") {
+        if let rigged = assetURL ?? Bundle.main.url(forResource: YinYueProfile.riggedModelName, withExtension: "usdz") {
             isBillboard = false
             // 骨骼资产是实体：朝向锁死，绕桌一圈看到的是真侧面和真背面
             isVolume = true

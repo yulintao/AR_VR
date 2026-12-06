@@ -54,6 +54,11 @@ final class ARStageController: NSObject, ObservableObject {
     private var didAutoPlace = false
     private var autoPlaceTask: Task<Void, Never>?
 
+    /// 拍照生成回来的 USDZ。有它就用它，没有就用包里自带的银月。
+    private(set) var customModelURL: URL?
+    /// 上一次放置用的世界变换：换模型时原地替换，不用用户重新点。
+    private var lastPlacement: simd_float4x4?
+
     // MARK: - 建视图
 
     func makeARView() -> ARView {
@@ -214,7 +219,8 @@ final class ARStageController: NSObject, ObservableObject {
             cameraPosition: arView.cameraTransform.translation,
             modelFacingOffset: YinYueProfile.modelFacingOffset
         )
-        character.place(into: arView, worldTransform: world)
+        lastPlacement = world
+        character.place(into: arView, worldTransform: world, assetURL: customModelURL)
         phase = .loading
         hint = "她到了，绕一圈看看"
     }
@@ -256,7 +262,8 @@ final class ARStageController: NSObject, ObservableObject {
             camera: arView.cameraTransform.matrix,
             modelOffset: YinYueProfile.modelFacingOffset
         )
-        character.place(into: arView, worldTransform: facing)
+        lastPlacement = facing
+        character.place(into: arView, worldTransform: facing, assetURL: customModelURL)
         surfaceText = "\(result.surface.rawValue) · \(String(format: "%.2f", result.distance)) m"
         phase = .loading
         hint = "放置中"
@@ -264,6 +271,44 @@ final class ARStageController: NSObject, ObservableObject {
 
     @objc private func handleReset(_ recognizer: UITapGestureRecognizer) {
         resetScene()
+    }
+
+    // MARK: - 拍照生成的角色
+
+    /// 服务端把照片重建成 USDZ 后调这里：原地换人，保留当前站位与朝向。
+    func applyGeneratedModel(_ url: URL) {
+        guard let arView else { return }
+        customModelURL = url
+        let transform: simd_float4x4
+        if let last = lastPlacement {
+            transform = last
+        } else {
+            let camera = arView.cameraTransform.matrix
+            let eye = camera.translation
+            var forward = SIMD3<Float>(-camera.columns.2.x, 0, -camera.columns.2.z)
+            if simd_length(forward) < 0.01 { forward = SIMD3<Float>(0, 0, -1) }
+            forward = simd_normalize(forward)
+            var virtual = matrix_identity_float4x4
+            virtual.columns.3 = SIMD4<Float>(eye + forward * 0.5 - SIMD3<Float>(0, 0.22, 0), 1)
+            transform = PlacementController.facingCamera(
+                base: virtual,
+                camera: camera,
+                modelOffset: YinYueProfile.modelFacingOffset
+            )
+            lastPlacement = transform
+        }
+        character.place(into: arView, worldTransform: transform, assetURL: url)
+        didAutoPlace = true
+        phase = .loading
+        hint = "新人到了 · 绕一圈看看"
+    }
+
+    /// 回到包里自带的银月。
+    func clearGeneratedModel() {
+        guard customModelURL != nil, let arView, let last = lastPlacement else { return }
+        customModelURL = nil
+        character.place(into: arView, worldTransform: last, assetURL: nil)
+        phase = .loading
     }
 
     // MARK: - 自动放置
@@ -315,7 +360,8 @@ final class ARStageController: NSObject, ObservableObject {
             camera: camera,
             modelOffset: YinYueProfile.modelFacingOffset
         )
-        character.place(into: arView, worldTransform: facing)
+        lastPlacement = facing
+        character.place(into: arView, worldTransform: facing, assetURL: customModelURL)
         surfaceText = surfaceTextValue
         didAutoPlace = true
         phase = .loading
