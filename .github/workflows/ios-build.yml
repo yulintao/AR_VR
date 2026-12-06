@@ -66,8 +66,10 @@ jobs:
           python -m pip install --quiet numpy pillow
           # 人体底座走 MakeHuman 的 CC0 base mesh（T/A-pose 全身网格），
           # 裙子/长发/水袖仍由我们自己的脚本叠加
-          curl -fsSL -o build/mh_base.obj \
-            https://raw.githubusercontent.com/makehumancommunity/makehuman/master/makehuman/data/3dobjs/base.obj
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 -o build/mh_base.obj \
+            https://raw.githubusercontent.com/makehumancommunity/makehuman/master/makehuman/data/3dobjs/base.obj \
+            || curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 -o build/mh_base.obj \
+            https://cdn.jsdelivr.net/gh/makehumancommunity/makehuman@master/makehuman/data/3dobjs/base.obj
           ls -lh build/mh_base.obj
           python tools/build_yinyue_hybrid.py --base build/mh_base.obj --out build/yinyue_hull.ply
 
