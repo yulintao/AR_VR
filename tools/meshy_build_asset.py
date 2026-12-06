@@ -355,11 +355,22 @@ def main() -> int:
     ao = vertex_ao(V, vn)
     band, rim = cel_bands(vn)
     print(f"  AO：均值 {ao.mean():.3f}  色阶暗部占比 {(band < 0.95).mean():.2f}")
-    shade = (ao * band)[:, None] * np.ones((1, 3), dtype=np.float32)
+    # 阴影只保留相对明暗：整体均值归一到 1.0，避免整件衣服被压成灰色石膏
+    shade = ao * band
+    shade = shade / max(float(shade.mean()), 1e-6)
+    shade = np.clip(shade, 0.80, 1.12)
+    shade3 = shade[:, None] * np.ones((1, 3), dtype=np.float32)
     rim3 = rim[:, None] * np.array([[0.9, 0.95, 1.0]], dtype=np.float32)
 
-    shade_img, _ = bake_uv_colors(V, F, uvs, shade, args.tex)
+    shade_img, _ = bake_uv_colors(V, F, uvs, shade3, args.tex)
     rim_img, _ = bake_uv_colors(V, F, uvs, rim3, args.tex)
+
+    # 颜色回鲜：投影取色会被多视角平均拉灰，补回饱和度与对比
+    c = colors / 255.0
+    g = c.mean(axis=1, keepdims=True)
+    c = g + (c - g) * 1.35
+    c = (c - 0.5) * 1.08 + 0.5
+    colors = np.clip(c, 0, 1) * 255.0
 
     img = np.full((args.tex, args.tex, 3), 255.0, dtype=np.float64)
     img[covered] = colors
