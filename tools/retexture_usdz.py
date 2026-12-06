@@ -132,7 +132,8 @@ def bake(pts, tris, uvs, cols, size: int = SIZE) -> np.ndarray:
             filled[take] = ri[take]
             cov = cov | take
     print(f"  烘焙 {size}×{size}，覆盖 {covered.mean():.2f}")
-    return (np.clip(filled, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)
+    # 立绘取到的已经是 sRGB，这里再套一次 1/2.2 会把颜色洗成一片惨白（银发变白、薄绿水袖变白）
+    return (np.clip(filled, 0, 1) * 255).astype(np.uint8)
 
 
 def _row_extents(vals: np.ndarray, us: np.ndarray, rows: int):
