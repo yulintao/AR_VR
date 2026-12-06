@@ -229,6 +229,7 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda):
     anim.CreateJointsAttr(Vt.TokenArray([n for n in bone_names]))
 
     n_j = len(bone_names)
+    h = float(np.max(V[:, 1])) or 1.0
     times = list(range(0, FRAMES, 4))
     rot_samples, trans_samples = [], []
     for f in times:
@@ -237,25 +238,32 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda):
         for i, name in enumerate(bone_names):
             ang = 0.0
             axis = Gf.Vec3f(1, 0, 0)
-            if name == "spine":
-                ang = 1.2 * math.sin(t)
+            if name == "hips":
+                ang = 1.6 * math.sin(t + 0.2)
+                axis = Gf.Vec3f(0, 0, 1)
+                trans.append(Gf.Vec3f(0.004 * h * math.sin(t), 0.003 * h * math.sin(2 * t), 0))
+            elif name == "spine":
+                ang = 2.4 * math.sin(t)
             elif name == "chest":
-                ang = 1.6 * math.sin(t + 0.4)
+                ang = 3.0 * math.sin(t + 0.4)
+            elif name == "neck":
+                ang = 1.2 * math.sin(t + 0.7)
             elif name == "head":
-                ang = 1.8 * math.sin(t + 0.9)
+                ang = 5.0 * math.sin(t * 0.5 + 0.9)
                 axis = Gf.Vec3f(0, 1, 0)
             elif name == "hair":
-                ang = 2.6 * math.sin(t + 1.3)
+                ang = 5.0 * math.sin(t + 1.3) + 1.6 * math.sin(t * 2.3)
             elif name == "skirt":
-                ang = 1.4 * math.sin(t + 2.0)
+                ang = 2.6 * math.sin(t + 2.0)
             elif name == "skirtTip":
-                ang = 2.2 * math.sin(t + 2.4)
+                ang = 4.0 * math.sin(t * 0.8 + 2.4)
             elif name in ("upperArmL", "upperArmR"):
-                ang = 1.0 * math.sin(t + 0.2)
+                ang = 2.4 * math.sin(t + 0.2)
             q = Gf.Quatf(math.cos(math.radians(ang) / 2.0),
                          axis * math.sin(math.radians(ang) / 2.0))
             rots.append(q)
-            trans.append(Gf.Vec3f(0, 0, 0))
+            if not (name == "hips"):
+                trans.append(Gf.Vec3f(0, 0, 0))
         rot_samples.append((f, Vt.QuatfArray(rots)))
         trans_samples.append((f, Vt.Vec3fArray(trans)))
 

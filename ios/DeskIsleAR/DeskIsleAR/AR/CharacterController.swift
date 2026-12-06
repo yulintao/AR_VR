@@ -49,6 +49,14 @@ final class CharacterController {
     /// 体积模型：真实网格，朝向固定，绕过去看的是它的侧面而不是换一张图。
     private var isVolume = false
     private var volumeBaseScale: Float = 1
+    /// 骨骼资产没有动画可播时的兜底呼吸驱动，保证她不会像石膏一样钉在原地。
+    private var breathTimer: Timer?
+    private var breathTime: Float = 0
+    private var breathBaseScale: SIMD3<Float> = SIMD3<Float>(repeating: 1)
+    private var breathBasePosition: SIMD3<Float> = .zero
+
+    /// 当前桌前是否已经站着人。自动放置逻辑靠它判断要不要再放一次。
+    var isPlaced: Bool { root != nil }
     /// 深度建模任务，换放置位置时取消上一次，避免旧结果盖到新锚点上。
     private var depthBuildTask: Task<Void, Never>?
     private var billboardStartedAt: CFTimeInterval = 0
@@ -217,6 +225,7 @@ final class CharacterController {
 
     func remove() {
         animator.stop()
+        stopBreathFallback()
         currentAnchor?.removeFromParent()
         currentAnchor = nil
         root = nil
@@ -597,8 +606,48 @@ final class CharacterController {
         } else {
             animator.play(.idle)
         }
+        // 有骨骼剪辑就让 RealityKit 播；万一这份 USDZ 的 UsdSkel 没被解析成剪辑，
+        // 至少还能靠整体呼吸动起来，不至于站着像一尊石膏。
+        if !isPlaceholder, entity.availableAnimations.isEmpty {
+            startBreathFallback(entity)
+        }
         state = .ready(usedPlaceholder: isPlaceholder)
         onStateChange?(state)
+    }
+
+    /// 兜底的"活着"：整体极轻微的纵向呼吸与起伏。幅度 0.6%，肉眼是气息不是抖动。
+    private func startBreathFallback(_ entity: Entity) {
+        stopBreathFallback()
+        breathBaseScale = entity.scale
+        breathBasePosition = entity.position
+        breathTime = 0
+        print("[Character] 资产没有可播剪辑，启用兜底呼吸")
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tickBreath() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        breathTimer = timer
+    }
+
+    private func stopBreathFallback() {
+        breathTimer?.invalidate()
+        breathTimer = nil
+        if let root, breathBaseScale != SIMD3<Float>(repeating: 1) {
+            root.scale = breathBaseScale
+            root.position = breathBasePosition
+        }
+    }
+
+    private func tickBreath() {
+        guard let root else { return }
+        breathTime += 0.05
+        let breath = sin(breathTime * (2 * .pi / 4.6))
+        root.scale = SIMD3<Float>(
+            breathBaseScale.x,
+            breathBaseScale.y * (1 + breath * 0.006),
+            breathBaseScale.z
+        )
+        root.position = breathBasePosition + SIMD3<Float>(0, sin(breathTime * 0.9) * 0.0015, 0)
     }
 
     /// 假阴影：一张贴地的半透明椭圆。比实时阴影便宜得多，桌面场景完全够用。

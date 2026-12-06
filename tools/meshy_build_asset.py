@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from pathlib import Path
 
@@ -112,6 +113,141 @@ def bake_uv_positions(V, F, uvs, size):
     return pos, covered
 
 
+def view_depth_buffer(pts, angle, res=512):
+    """以 angle 视角把点云压成一张深度图，返回 (查询函数用的网格参数)。"""
+    a = math.radians(angle)
+    u = pts[:, 0] * math.cos(a) + pts[:, 2] * math.sin(a)
+    w = -pts[:, 0] * math.sin(a) + pts[:, 2] * math.cos(a)
+
+    umin, umax = float(u.min()) - 0.01, float(u.max()) + 0.01
+    vmin, vmax = float(pts[:, 1].min()) - 0.01, float(pts[:, 1].max()) + 0.01
+    us = (u - umin) / max(umax - umin, 1e-6) * (res - 1)
+    vs = (pts[:, 1] - vmin) / max(vmax - vmin, 1e-6) * (res - 1)
+    ci = np.clip(us.astype(np.int32), 0, res - 1)
+    cj = np.clip(vs.astype(np.int32), 0, res - 1)
+
+    depth = np.full(res * res, np.inf, dtype=np.float64)
+    np.minimum.at(depth, cj * res + ci, w)
+    depth = depth.reshape(res, res)
+    # 稀疏点云留下的空洞用邻域最小值补上（往外扩，不会让背面点误判可见）
+    from scipy.ndimage import minimum_filter
+
+    for _ in range(3):
+        filled = minimum_filter(np.where(np.isfinite(depth), depth, np.inf), size=3)
+        hole = ~np.isfinite(depth) & np.isfinite(filled)
+        depth[hole] = filled[hole]
+    return (u, w, umin, umax, vmin, vmax, res, depth)
+
+
+def visibility(pts, buf, tol=0.02):
+    """每个点在该视角下是否是最前面那一层。"""
+    u, w, umin, umax, vmin, vmax, res, depth = buf
+    us = np.clip(((u - umin) / max(umax - umin, 1e-6) * (res - 1)).astype(np.int32), 0, res - 1)
+    vs = np.clip(((pts[:, 1] - vmin) / max(vmax - vmin, 1e-6) * (res - 1)).astype(np.int32), 0, res - 1)
+    front = depth[vs, us]
+    return w <= front + tol
+
+
+def bake_colors(views, p_hull, sharpness=6.0):
+    """带可见性剔除的多视角取色：每个点只信"真的能看到它"的那个视角。
+
+    这里的取舍是"锐利优先"：一旦两个视角混起来，深色线稿和白裙会被平均成灰泥，
+    所以对每个点直接选得分最高的单一视角，接缝交给贴图空间的中值滤波处理。
+    """
+    angles = np.array([v[0] for v in views], dtype=np.float64)
+    az = np.degrees(np.arctan2(p_hull[:, 0], p_hull[:, 2]))
+    diff = np.abs((angles[None, :] - az[:, None] + 180.0) % 360.0 - 180.0)
+
+    buf = [view_depth_buffer(p_hull, a) for a in angles]
+    vis = np.stack([visibility(p_hull, b, tol=0.03) for b in buf], axis=1)
+
+    facing = np.clip(np.cos(np.radians(np.minimum(diff, 90.0))), 0.05, 1.0) ** sharpness
+    score = np.where(vis, facing, 0.0)
+    dead = score.max(axis=1) <= 0
+    if dead.any():
+        # 六个视角都判成被遮挡（衣褶深处、模型内壁）：退回角度最近的那一版
+        score[dead] = facing[dead]
+    pick = np.argmax(score, axis=1)
+    print(f"  可见性剔除：平均 {vis.sum(1).mean():.2f} 个视角可见，退回 {int(dead.sum())} 点")
+
+    out = np.zeros((len(p_hull), 3), dtype=np.float32)
+    for k, (angle, mask, rgb) in enumerate(views):
+        sel = pick == k
+        if not sel.any():
+            continue
+        col, _ = rv.sample_view(angle, mask, rgb, p_hull[sel])
+        out[sel] = col
+    return out
+
+
+def despeckle(img, covered, size=3):
+    """贴图内做一次中值滤波，压掉投影取色在 UV 岛边缘产生的椒盐点。"""
+    from scipy.ndimage import median_filter
+
+    out = img.copy()
+    m = median_filter(img, size=(size, size, 1), mode="nearest")
+    out[covered] = m[covered]
+    return out
+
+
+def bake_uv_colors(V, F, uvs, vcol, size):
+    """把逐顶点颜色按 UV 光栅化成贴图。比逐像素投影取色稳得多：
+    颜色先在整个网格上平滑过，贴图里不会留下椒盐噪点。"""
+    acc = np.zeros((size, size, 3), dtype=np.float64)
+    wsum = np.zeros((size, size), dtype=np.float64)
+
+    for t in range(len(F)):
+        tri_uv = uvs[F[t]]
+        tri_c = vcol[F[t]]
+        u = tri_uv[:, 0].copy()
+        v = tri_uv[:, 1]
+        if u.max() - u.min() > 0.5:
+            u = np.where(u < 0.5, u + 1.0, u)
+        shifts = [0.0, -1.0] if u.max() > 1.0 else [0.0]
+        for shift in shifts:
+            xs = (u + shift) * (size - 1)
+            ys = (1.0 - v) * (size - 1)
+            x0, x1 = int(max(0, np.floor(xs.min()))), int(min(size - 1, np.ceil(xs.max())))
+            y0, y1 = int(max(0, np.floor(ys.min()))), int(min(size - 1, np.ceil(ys.max())))
+            if x1 < x0 or y1 < y0:
+                continue
+            d = (ys[1] - ys[2]) * (xs[0] - xs[2]) + (xs[2] - xs[1]) * (ys[0] - ys[2])
+            if abs(d) < 1e-9:
+                continue
+            xg, yg = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+            w0 = ((ys[1] - ys[2]) * (xg - xs[2]) + (xs[2] - xs[1]) * (yg - ys[2])) / d
+            w1 = ((ys[2] - ys[0]) * (xg - xs[2]) + (xs[0] - xs[2]) * (yg - ys[2])) / d
+            w2 = 1.0 - w0 - w1
+            m = (w0 >= -0.02) & (w1 >= -0.02) & (w2 >= -0.02)
+            if not m.any():
+                continue
+            c = (w0[m][:, None] * tri_c[0] + w1[m][:, None] * tri_c[1]
+                 + w2[m][:, None] * tri_c[2])
+            acc[y0:y1 + 1, x0:x1 + 1][m] += c
+            wsum[y0:y1 + 1, x0:x1 + 1][m] += 1.0
+
+    covered = wsum > 0
+    acc[covered] /= wsum[covered][:, None]
+    return acc, covered
+
+
+def smooth_on_mesh(V, F, colors, iterations=6, keep=0.55):
+    """沿网格邻接做拉普拉斯平滑：同一片布上的颜色连成一片，接缝自然过渡。"""
+    from scipy.sparse import coo_matrix
+
+    e = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    e = np.vstack([e, e[:, ::-1]])
+    n = len(V)
+    a = coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)).tocsr()
+    deg = np.maximum(np.asarray(a.sum(axis=1)).ravel(), 1.0)
+
+    c = colors.astype(np.float64).copy()
+    for _ in range(iterations):
+        avg = a @ c / deg[:, None]
+        c = c * keep + avg * (1.0 - keep)
+    return c.astype(np.float32)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("src")
@@ -147,17 +283,17 @@ def main() -> int:
     V, F, uvs = unwrap(V, F)
     print(f"  展开后顶点 {len(V)}  面 {len(F)}")
 
-    print("[5/5] 六视角投影烘焙")
-    pos_map, covered = bake_uv_positions(V, F, uvs, args.tex)
-    p3 = pos_map[covered]
-    h = args.height
-    p_hull = np.stack([p3[:, 0] / h, p3[:, 1] / h, p3[:, 2] / h], axis=1)
+    print("[5/5] 顶点取色 → 网格平滑 → UV 烘焙")
     views = rv.load_views()
-    colors = rv.blend_views(views, p_hull)
-
-    img = np.full((args.tex, args.tex, 3), 255.0, dtype=np.float32)
-    img[covered] = colors
+    p_hull = np.stack(
+        [V[:, 0] / args.height, V[:, 1] / args.height, V[:, 2] / args.height], axis=1
+    )
+    print("  视角可见性 + 朝向权重取色")
+    vcol = bake_colors(views, p_hull)
+    vcol = smooth_on_mesh(V, F, vcol, iterations=6, keep=0.55)
+    img, covered = bake_uv_colors(V, F, uvs, vcol, args.tex)
     img = fill_holes(img, covered)
+    img = despeckle(img, covered, size=3)
     tex = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
     if args.tex_out:
         Path(args.tex_out).parent.mkdir(parents=True, exist_ok=True)

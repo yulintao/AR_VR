@@ -49,6 +49,11 @@ final class ARStageController: NSObject, ObservableObject {
     private var activeReference: ARReferenceImage?
     private var placedImageAnchors: Set<UUID> = []
 
+    /// 打开摄像头后自动把角色放到桌上，用户不必先点一下屏幕。
+    var autoPlacement: Bool = true
+    private var didAutoPlace = false
+    private var autoPlaceTask: Task<Void, Never>?
+
     // MARK: - 建视图
 
     func makeARView() -> ARView {
@@ -144,6 +149,9 @@ final class ARStageController: NSObject, ObservableObject {
 
     func resetScene() {
         lineTask?.cancel()
+        autoPlaceTask?.cancel()
+        autoPlaceTask = nil
+        didAutoPlace = false
         spokenLine = nil
         isPatrolling = false
         character.remove()
@@ -258,6 +266,62 @@ final class ARStageController: NSObject, ObservableObject {
         resetScene()
     }
 
+    // MARK: - 自动放置
+
+    /// 跟踪稳定后等一小会儿再放：一进 App 立刻放会在平面还没探到时放到半空。
+    private func scheduleAutoPlace(delay: Double = 1.4) {
+        guard autoPlacement, !didAutoPlace, !isImageTracking, autoPlaceTask == nil else { return }
+        autoPlaceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            guard let self else { return }
+            self.autoPlaceTask = nil
+            self.attemptAutoPlace()
+        }
+    }
+
+    private func attemptAutoPlace() {
+        guard autoPlacement, !didAutoPlace, !isImageTracking, let arView else { return }
+        guard !character.isPlaced, phase != .loading else { return }
+        guard arView.session.currentFrame?.camera.trackingState == .normal else {
+            // 还没稳定，等下一次 didUpdate 再排一次
+            return
+        }
+
+        let center = CGPoint(x: arView.bounds.midX, y: arView.bounds.midY)
+        let camera = arView.cameraTransform.matrix
+        var base: simd_float4x4
+        var surfaceTextValue: String
+
+        if let hit = placement.placement(at: center, in: arView) {
+            base = hit.transform
+            surfaceTextValue = "\(hit.surface.rawValue) · \(String(format: "%.2f", hit.distance)) m"
+        } else {
+            // 平面还没探到：先按"正前方半米、桌面高度"虚拟放一个，
+            // 之后用户点桌面会重新放到真实平面上。
+            let eye = camera.translation
+            var forward = SIMD3<Float>(-camera.columns.2.x, 0, -camera.columns.2.z)
+            if simd_length(forward) < 0.01 { forward = SIMD3<Float>(0, 0, -1) }
+            forward = simd_normalize(forward)
+            let target = eye + forward * 0.5 - SIMD3<Float>(0, 0.22, 0)
+            var virtual = matrix_identity_float4x4
+            virtual.columns.3 = SIMD4<Float>(target, 1)
+            base = virtual
+            surfaceTextValue = "屏幕前方兜底 · 0.50 m"
+        }
+
+        let facing = PlacementController.facingCamera(
+            base: base,
+            camera: camera,
+            modelOffset: YinYueProfile.modelFacingOffset
+        )
+        character.place(into: arView, worldTransform: facing)
+        surfaceText = surfaceTextValue
+        didAutoPlace = true
+        phase = .loading
+        hint = "她来了 · 绕一圈看看"
+    }
+
     private func isCharacterHit(_ entity: Entity) -> Bool {
         var node: Entity? = entity
         while let current = node {
@@ -353,7 +417,8 @@ extension ARStageController: ARSessionDelegate {
             switch trackingState {
             case .normal:
                 self.phase = .readyToPlace
-                self.hint = self.isImageTracking ? "把镜头对准那张图" : "对准桌面，点一下放置"
+                self.hint = self.isImageTracking ? "把镜头对准那张图" : "正在把银月放到桌上"
+                self.scheduleAutoPlace()
             case .limited(let reason):
                 self.hint = reason == .initializing ? "正在建立空间，请缓慢移动" : "跟踪受限，找有纹理的地面"
             case .notAvailable:

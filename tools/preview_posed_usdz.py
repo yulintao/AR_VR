@@ -29,20 +29,24 @@ def bone_angles(frame, names):
     out = {}
     for name in names:
         ang, axis = 0.0, (1.0, 0.0, 0.0)
-        if name == "spine":
-            ang = 1.2 * math.sin(t)
+        if name == "hips":
+            ang, axis = 1.6 * math.sin(t + 0.2), (0.0, 0.0, 1.0)
+        elif name == "spine":
+            ang = 2.4 * math.sin(t)
         elif name == "chest":
-            ang = 1.6 * math.sin(t + 0.4)
+            ang = 3.0 * math.sin(t + 0.4)
+        elif name == "neck":
+            ang = 1.2 * math.sin(t + 0.7)
         elif name == "head":
-            ang, axis = 1.8 * math.sin(t + 0.9), (0.0, 1.0, 0.0)
+            ang, axis = 5.0 * math.sin(t * 0.5 + 0.9), (0.0, 1.0, 0.0)
         elif name == "hair":
-            ang = 2.6 * math.sin(t + 1.3)
+            ang = 5.0 * math.sin(t + 1.3) + 1.6 * math.sin(t * 2.3)
         elif name == "skirt":
-            ang = 1.4 * math.sin(t + 2.0)
+            ang = 2.6 * math.sin(t + 2.0)
         elif name == "skirtTip":
-            ang = 2.2 * math.sin(t + 2.4)
+            ang = 4.0 * math.sin(t * 0.8 + 2.4)
         elif name in ("upperArmL", "upperArmR"):
-            ang = 1.0 * math.sin(t + 0.2)
+            ang = 2.4 * math.sin(t + 0.2)
         out[name] = (ang, axis)
     return out
 
