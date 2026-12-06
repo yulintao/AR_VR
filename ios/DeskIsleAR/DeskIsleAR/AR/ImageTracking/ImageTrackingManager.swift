@@ -49,22 +49,17 @@ enum ImageTrackingManager {
         let targetH = Int((height * ratio).rounded())
         guard targetW > 0, targetH > 0 else { return nil }
 
-        let space = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
-            data: nil,
-            width: targetW,
-            height: targetH,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: space,
-            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
-        ) else { return nil }
-
-        ctx.setFillColor(UIColor.white.cgColor)
-        ctx.fill(CGRect(x: 0, y: 0, width: targetW, height: targetH))
-        ctx.interpolationQuality = .high
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
-        return ctx.makeImage()
+        let size = CGSize(width: targetW, height: targetH)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.opaque = true          // 去掉 alpha：ARKit 提特征点不吃透明通道
+        format.scale = 1              // 像素就是像素，不要再乘屏幕倍数
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let flat = renderer.image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        return flat.cgImage
     }
 
     /// 把图片锚点的变换转成"角色站着"的世界变换。
