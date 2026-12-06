@@ -149,13 +149,14 @@ def skin_weights(V, bones, h, uv=None, max_influences=4):
 # ---------------------------------------------------------------- USD 写入
 
 
-def make_textured_material(stage, path, tex_name):
+def make_textured_material(stage, path, tex_name, normal_name=None, rough_name=None):
     path = Sdf.Path(path)
     mat = UsdShade.Material.Define(stage, path)
     surface = UsdShade.Shader.Define(stage, path.AppendChild("PreviewSurface"))
     surface.CreateIdAttr("UsdPreviewSurface")
     surface.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.62)
     surface.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.0)
+    surface.CreateInput("useSpecularWorkflow", Sdf.ValueTypeNames.Int).Set(0)
 
     reader = UsdShade.Shader.Define(stage, path.AppendChild("stReader"))
     reader.CreateIdAttr("UsdPrimvarReader_float2")
@@ -171,11 +172,37 @@ def make_textured_material(stage, path, tex_name):
     surface.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(
         tex.ConnectableAPI(), "rgb"
     )
+
+    if normal_name:
+        nt = UsdShade.Shader.Define(stage, path.AppendChild("normalTex"))
+        nt.CreateIdAttr("UsdUVTexture")
+        nt.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(normal_name)
+        nt.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(reader.ConnectableAPI(), "result")
+        nt.CreateInput("sourceColorSpace", Sdf.ValueTypeNames.Token).Set("raw")
+        nt.CreateInput("scale", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(2.0, 2.0, 2.0))
+        nt.CreateInput("bias", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(-1.0, -1.0, -1.0))
+        nt.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
+        surface.CreateInput("normal", Sdf.ValueTypeNames.Normal3f).ConnectToSource(
+            nt.ConnectableAPI(), "rgb"
+        )
+
+    if rough_name:
+        rt = UsdShade.Shader.Define(stage, path.AppendChild("roughTex"))
+        rt.CreateIdAttr("UsdUVTexture")
+        rt.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(rough_name)
+        rt.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(reader.ConnectableAPI(), "result")
+        rt.CreateInput("sourceColorSpace", Sdf.ValueTypeNames.Token).Set("raw")
+        rt.CreateOutput("r", Sdf.ValueTypeNames.Float)
+        surface.CreateInput("roughness", Sdf.ValueTypeNames.Float).ConnectToSource(
+            rt.ConnectableAPI(), "r"
+        )
+
     mat.CreateSurfaceOutput().ConnectToSource(surface.ConnectableAPI(), "surface")
     return mat
 
 
-def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda):
+def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda,
+                normal_name=None, rough_name=None):
     stage = Usd.Stage.CreateInMemory("yinyue.usda")
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
@@ -233,7 +260,8 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda):
     binding.CreateSkeletonRel().SetTargets([skel_path])
     binding.CreateAnimationSourceRel().SetTargets(["/YinYue/Anim"])
 
-    mat = make_textured_material(stage, "/YinYue/Materials/Body", tex_name)
+    mat = make_textured_material(stage, "/YinYue/Materials/Body", tex_name,
+                                 normal_name, rough_name)
     UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(mat)
 
     # ---- Idle 动画：呼吸 + 头发与裙摆轻摆
@@ -309,6 +337,8 @@ def main() -> int:
     ap.add_argument("--tex", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--height", type=float, default=1.72)
+    ap.add_argument("--normal", default=None)
+    ap.add_argument("--rough", default=None)
     args = ap.parse_args()
 
     import trimesh
@@ -340,8 +370,16 @@ def main() -> int:
         tmp = Path(tmp)
         tex_name = Path(args.tex).name
         shutil.copy(args.tex, tmp / tex_name)
+        n_name = r_name = None
+        if args.normal:
+            n_name = Path(args.normal).name
+            shutil.copy(args.normal, tmp / n_name)
+        if args.rough:
+            r_name = Path(args.rough).name
+            shutil.copy(args.rough, tmp / r_name)
         usda_path = tmp / "yinyue.usda"
-        write_stage(V, F, uv, names, None, (idx, val), f"./{tex_name}", str(usda_path))
+        write_stage(V, F, uv, names, None, (idx, val), f"./{tex_name}", str(usda_path),
+                    (f"./{n_name}" if n_name else None), (f"./{r_name}" if r_name else None))
         if out.exists():
             out.unlink()
         if not UsdUtils.CreateNewUsdzPackage(str(usda_path), str(out)):

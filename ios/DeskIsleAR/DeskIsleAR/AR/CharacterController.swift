@@ -650,23 +650,42 @@ final class CharacterController {
         root.position = breathBasePosition + SIMD3<Float>(0, sin(breathTime * 0.9) * 0.0015, 0)
     }
 
-    /// 假阴影：一张贴地的半透明椭圆。比实时阴影便宜得多，桌面场景完全够用。
+    /// 接地阴影。
+    ///
+    /// 优先用 iOS 18 的 `GroundingShadowComponent`：它按真实网格投软阴影，
+    /// 光从哪来影子就往哪歪，角色的“重量感”几乎全靠这一下。
+    /// 老系统退回叠层假阴影——单层半透明椭圆边缘是刀切的，一眼假，
+    /// 所以拆成四层不同半径、不同透明度，用同心衰减做出软边。
     private func addGroundingShadow(to entity: Entity, height: Float) {
+        if #available(iOS 18.0, *) {
+            entity.components.set(GroundingShadowComponent(castsShadow: true))
+            return
+        }
+
         let radius = max(height * 0.55, 0.06)
-        let material = SimpleMaterial(
-            color: UIColor(white: 0, alpha: 0.28),
-            roughness: 1.0,
-            isMetallic: false
-        )
-        let shadow = ModelEntity(
-            mesh: .generatePlane(width: radius, depth: radius * 0.7),
-            materials: [material]
-        )
-        shadow.name = "grounding.shadow"
-        shadow.position = [0, 0.002, 0]
-        shadow.transform.rotation = simd_quatf(angle: -.pi / 2, axis: [1, 0, 0])
-        shadow.scale = [1, 1, 1]
-        // 关闭深度写入，避免阴影和桌面 z-fighting。
-        entity.addChild(shadow)
+        let layers: [(scale: Float, alpha: CGFloat)] = [
+            (1.00, 0.05),
+            (0.82, 0.06),
+            (0.62, 0.08),
+            (0.42, 0.11)
+        ]
+        let group = Entity()
+        group.name = "grounding.shadow"
+        for (i, layer) in layers.enumerated() {
+            let material = SimpleMaterial(
+                color: UIColor(white: 0, alpha: layer.alpha),
+                roughness: 1.0,
+                isMetallic: false
+            )
+            let disc = ModelEntity(
+                mesh: .generatePlane(width: radius * layer.scale, depth: radius * 0.7 * layer.scale),
+                materials: [material]
+            )
+            // 每层抬 0.3 mm，避免四层互相 z-fighting
+            disc.position = [0, 0.002 + Float(i) * 0.0003, 0]
+            disc.transform.rotation = simd_quatf(angle: -.pi / 2, axis: [1, 0, 0])
+            group.addChild(disc)
+        }
+        entity.addChild(group)
     }
 }
