@@ -85,6 +85,19 @@ final class CharacterController {
     private var vmdMotion: VmdMotion?
     private var isUsingVmdMotion = false
 
+    /// MMD 原始动作含大量 180° 躯干/肩部旋转，刚体分部件直接跟随会挤成一团。
+    /// 这里按关节限制角度，保留舞感但让人体结构不散。
+    private let vmdJointLimits: [String: Float] = [
+        "hips": 14, "spine": 18, "chest": 24, "neck": 20, "head": 28,
+        "shoulderL": 35, "shoulderR": 35,
+        "upperArmL": 95, "upperArmR": 95,
+        "foreArmL": 100, "foreArmR": 100,
+        "handL": 55, "handR": 55,
+        "thighL": 50, "thighR": 50,
+        "shinL": 70, "shinR": 70,
+        "footL": 40, "footR": 40
+    ]
+
     private var jointEntities: [String: Entity] = [:]
     private var jointBaseTransforms: [String: Transform] = [:]
     private let partsJointNames = [
@@ -679,6 +692,12 @@ final class CharacterController {
         let time = danceTime.truncatingRemainder(dividingBy: duration)
         let frame = time * motion.fps
 
+        func clamped(_ q: simd_quatf, for name: String) -> simd_quatf {
+            let limit = (vmdJointLimits[name] ?? 90) * Float.pi / 180
+            guard q.angle > limit else { return q }
+            return simd_quatf(angle: limit, axis: q.axis)
+        }
+
         for (name, samples) in motion.joints {
             guard samples.count >= 2,
                   let entity = jointEntities[name],
@@ -696,7 +715,7 @@ final class CharacterController {
             let q0 = simd_quatf(ix: s0[1], iy: s0[2], iz: s0[3], r: s0[4])
             let q1 = simd_quatf(ix: s1[1], iy: s1[2], iz: s1[3], r: s1[4])
             // Blender 已按 MMD 原生骨骼轴重定向并换算到 RealityKit 坐标，这里直接用。
-            let q = simd_slerp(q0, q1, alpha)
+            let q = clamped(simd_slerp(q0, q1, alpha), for: name)
 
             var transform = base
             transform.rotation = base.rotation * q
