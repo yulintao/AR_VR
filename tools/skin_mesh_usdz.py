@@ -212,6 +212,11 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda,
     stage.SetDefaultPrim(root.GetPrim())
 
     skel_path = "/YinYue/Skeleton"
+    # RealityKit 也会从 SkelRoot 上的 skel:animationSource 收集剪辑；
+    # 只绑在 Mesh 上时，额外的 SkelAnimation 可能被当成孤立 prim 忽略。
+    root_binding = UsdSkel.BindingAPI.Apply(root.GetPrim())
+    root_binding.CreateSkeletonRel().SetTargets([skel_path])
+    root_binding.CreateAnimationSourceRel().SetTargets(["/YinYue/Anim"])
     skel = UsdSkel.Skeleton.Define(stage, skel_path)
     skel.CreateJointsAttr(Vt.TokenArray([n for n in bone_names]))
 
@@ -414,6 +419,12 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda,
 
     add_clip("/YinYue/Dance", "dance")
     add_clip("/YinYue/Wave", "wave")
+
+    # 让额外剪辑也通过 skel:animationSource 被引用，防止 RealityKit 忽略。
+    for clip_name in ("Dance", "Wave"):
+        holder = UsdGeom.Scope.Define(stage, f"/YinYue/Clips/{clip_name}").GetPrim()
+        UsdSkel.BindingAPI.Apply(holder).CreateAnimationSourceRel().SetTargets(
+            [f"/YinYue/{clip_name}"])
 
     stage.SetStartTimeCode(0)
     stage.SetEndTimeCode(FRAMES - 1)
