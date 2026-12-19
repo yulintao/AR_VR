@@ -81,7 +81,7 @@ final class CharacterController {
     /// 分部件实体：RealityKit 不暴露骨骼剪辑时的最终兜底，按实体名逐关节驱动。
     private var partsEntity: Entity?
     private var isUsingPartsEntity = false
-    /// 从 getcha_motion.json 加载的 VMD 舞蹈数据，优先级高于手工关键姿态。
+    /// 从烘焙 JSON（当前为 IRIS OUT）加载的 VMD 舞蹈数据，优先级高于手工关键姿态。
     private var vmdMotion: VmdMotion?
     private var isUsingVmdMotion = false
 
@@ -1121,7 +1121,9 @@ final class CharacterController {
             }
 
             // 真正的舞蹈数据：从 VMD 烘焙出的逐关节关键帧。
-            if let motionURL = Bundle.main.url(forResource: "getcha_motion", withExtension: "json") {
+            let motionURL = Bundle.main.url(forResource: "iris_out_motion", withExtension: "json")
+                ?? Bundle.main.url(forResource: "getcha_motion", withExtension: "json")
+            if let motionURL {
                 Task { @MainActor [weak self] in
                     guard let self, self.root === entity else { return }
                     guard let data = try? Data(contentsOf: motionURL),

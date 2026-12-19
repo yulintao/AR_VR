@@ -11,10 +11,10 @@ from mathutils import Quaternion
 
 ROOT = Path(r"e:/code/AR_VR")
 PMX = ROOT / "assets/mmd/GirlsFrontline LisbethSSR01 No Cape.pmx"
-VMD = ROOT / "assets/mmd/【琳奈用】Catch Me If You Can.vmd"
+VMD = ROOT / "assets/mmd/IRIS OUT.vmd"
 AURORA = ROOT / "assets/dcc/aurora-rigged-70k.glb"
-OUT = ROOT / "ios/DeskIsleAR/DeskIsleAR/Content/getcha_motion.json"
-RENDER_OUT = ROOT / "build/views/aurora_retarget.png"
+OUT = ROOT / "ios/DeskIsleAR/DeskIsleAR/Content/iris_out_motion.json"
+RENDER_OUT = ROOT / "build/views/iris_out_retarget.png"
 
 # 逻辑关节 -> (MMD/PMX 骨名, Aurora 骨名)
 BONE_MAP = {
@@ -121,7 +121,7 @@ def main():
             ])
 
     payload = {
-        "sourceModel": "MMD proxied -> Aurora",
+        "sourceModel": "IRIS OUT -> YinYue",
         "fps": 30.0,
         "sampleStep": float(STEP),
         "maxFrame": float(max_frame),
