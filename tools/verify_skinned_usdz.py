@@ -175,6 +175,26 @@ def main(path_str: str) -> int:
                     print(f"  独立舞蹈资源动画数组不合法：{issue}")
                     ok = False
 
+    # 分部件资源是最终关节兜底：必须能按骨骼名找到独立实体。
+    parts_path = path.with_name("yinyue_parts.usdz")
+    if path.name != "yinyue_parts.usdz":
+        if not parts_path.exists():
+            print("缺少分部件资源 yinyue_parts.usdz")
+            ok = False
+        else:
+            pstage = Usd.Stage.Open(str(parts_path))
+            prims = list(pstage.Traverse())
+            meshes = [p for p in prims if p.GetTypeName() == "Mesh"]
+            names = {p.GetPath().name for p in prims}
+            print(f"分部件资源：网格 {len(meshes)}，关节实体 {len([p for p in prims if p.IsA(UsdGeom.Xform)])}")
+            if len(meshes) < 12:
+                print("分部件资源网格太少，无法逐关节驱动")
+                ok = False
+            for joint in ("head", "upperArmL", "upperArmR", "thighL", "thighR", "skirt"):
+                if joint not in names:
+                    print(f"分部件资源缺少关节实体 {joint}")
+                    ok = False
+
     print("结论：", "通过" if ok else "不通过")
     return 0 if ok else 1
 

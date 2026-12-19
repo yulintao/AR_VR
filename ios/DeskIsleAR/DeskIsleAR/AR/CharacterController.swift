@@ -66,6 +66,20 @@ final class CharacterController {
     private var danceEntity: Entity?
     private var isUsingDanceEntity = false
     private var danceClip: AnimationResource?
+
+    /// 分部件实体：RealityKit 不暴露骨骼剪辑时的最终兜底，按实体名逐关节驱动。
+    private var partsEntity: Entity?
+    private var isUsingPartsEntity = false
+    private var jointEntities: [String: Entity] = [:]
+    private var jointBaseTransforms: [String: Transform] = [:]
+    private let partsJointNames = [
+        "hips", "spine", "chest", "neck", "head", "hair", "lidL", "lidR",
+        "shoulderL", "upperArmL", "foreArmL", "handL",
+        "shoulderR", "upperArmR", "foreArmR", "handR",
+        "skirt", "skirtTip", "thighL", "shinL", "footL",
+        "thighR", "shinR", "footR"
+    ]
+
     /// 诊断用：当前实际会用的舞蹈剪辑来源。
     private var danceClipSource: String = "程序化"
 
@@ -266,6 +280,11 @@ final class CharacterController {
         danceEntity?.removeFromParent()
         danceEntity = nil
         isUsingDanceEntity = false
+        partsEntity?.removeFromParent()
+        partsEntity = nil
+        isUsingPartsEntity = false
+        jointEntities.removeAll()
+        jointBaseTransforms.removeAll()
         danceClip = nil
         danceClipSource = "程序化"
         animator.stop()
@@ -360,28 +379,42 @@ final class CharacterController {
         if let mainClip {
             // 主资产剪辑和当前实体同骨架，直接用它。
             isUsingDanceEntity = false
+            isUsingPartsEntity = false
             danceClipSource = "包内"
             dancePlayback = root.playAnimation(mainClip.repeat(), transitionDuration: 0.15)
             print("[Character] 播放舞蹈剪辑（包内）：\(mainClip.name ?? "(unnamed)")")
+        } else if let partsEntity, !jointEntities.isEmpty {
+            // 骨骼剪辑完全不可用：显示分部件实体，直接逐关节写变换。
+            root.isEnabled = false
+            partsEntity.isEnabled = true
+            partsEntity.scale = root.scale
+            partsEntity.position = root.position
+            partsEntity.transform.rotation = root.transform.rotation
+            isUsingDanceEntity = false
+            isUsingPartsEntity = true
+            danceClipSource = "部件"
+            print("[Character] 使用分部件关节舞（GETCHA 风格），关节数 \(jointEntities.count)")
         } else if let danceEntity,
                   let ownClip = danceEntity.availableAnimations.first(where: {
                       $0.name?.lowercased().contains("dance") == true
                   }) ?? danceEntity.availableAnimations.first {
-            // 主资产没暴露 Dance：直接显示舞蹈实体，动画目标路径与它完全同源。
+            // 分部件资源也没加载出来时，退回同源舞蹈实体。
             root.isEnabled = false
             danceEntity.isEnabled = true
             danceEntity.scale = root.scale
             danceEntity.position = root.position
             danceEntity.transform.rotation = root.transform.rotation
             isUsingDanceEntity = true
+            isUsingPartsEntity = false
             danceClipSource = "独立"
             dancePlayback = danceEntity.playAnimation(ownClip.repeat(), transitionDuration: 0.15)
             print("[Character] 显示舞蹈实体并播放：\(ownClip.name ?? "(unnamed)")")
         } else {
-            // 两条骨骼路径都没有剪辑，只剩根变换舞步兜底。
+            // 所有骨骼路径都不可用，只剩根变换舞步兜底。
             isUsingDanceEntity = false
+            isUsingPartsEntity = false
             danceClipSource = "程序化"
-            print("[Character] 没有舞蹈剪辑，只使用根变换舞步")
+            print("[Character] 没有可用关节路径，只使用根变换舞步")
         }
 
         let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
@@ -399,6 +432,16 @@ final class CharacterController {
         danceTimer = nil
         dancePlayback?.stop()
         dancePlayback = nil
+        if isUsingPartsEntity {
+            partsEntity?.isEnabled = false
+            partsEntity?.position = danceBasePosition
+            partsEntity?.transform.rotation = danceBaseRotation
+            partsEntity?.scale = danceBaseScale
+            for (name, base) in jointBaseTransforms {
+                jointEntities[name]?.transform = base
+            }
+            isUsingPartsEntity = false
+        }
         if isUsingDanceEntity {
             danceEntity?.isEnabled = false
             danceEntity?.position = danceBasePosition
@@ -439,8 +482,15 @@ final class CharacterController {
         let roll = sin(danceTime * (2 * .pi / 2.0)) * 0.04
         let pump = 1.0 + abs(sin(beat)) * 0.012
 
-        // 显示舞蹈实体时，重心打拍要作用在可见实体上，不能作用在隐藏的原实体上。
-        let target: Entity = (isUsingDanceEntity ? danceEntity : nil) ?? root
+        // 重心打拍作用在真正可见的实体上。
+        let target: Entity
+        if isUsingPartsEntity {
+            target = partsEntity ?? root
+        } else if isUsingDanceEntity {
+            target = danceEntity ?? root
+        } else {
+            target = root
+        }
         target.position = danceBasePosition + SIMD3<Float>(lateral, bob, 0)
         target.transform.rotation = danceBaseRotation
             * simd_quatf(angle: yaw, axis: [0, 1, 0])
@@ -450,6 +500,54 @@ final class CharacterController {
             danceBaseScale.y * pump,
             danceBaseScale.z * pump
         )
+
+        if isUsingPartsEntity {
+            applyPartsJointDance()
+        }
+    }
+
+    /// 对标「MikuのGETCHA」的能量：手臂交替前点/上挥、侧步顶胯、头部打拍，
+    /// 直接写分部件实体的关节变换，不依赖 RealityKit 是否暴露动画剪辑。
+    private func applyPartsJointDance() {
+        let beat = danceTime * (2 * .pi / 0.5)
+        let side = sin(beat)
+        let h: Float = 1.72
+        let rad = Float.pi / 180
+
+        func set(_ name: String, _ degrees: Float, _ axis: SIMD3<Float>,
+                 _ translation: SIMD3<Float> = .zero) {
+            guard let entity = jointEntities[name], var base = jointBaseTransforms[name] else { return }
+            base.rotation = base.rotation * simd_quatf(angle: degrees * rad, axis: axis)
+            base.translation += translation
+            entity.transform = base
+        }
+
+        let zAxis = SIMD3<Float>(0, 0, 1)
+        let yAxis = SIMD3<Float>(0, 1, 0)
+        let xAxis = SIMD3<Float>(1, 0, 0)
+
+        set("hips", 8 * side, zAxis, SIMD3<Float>(0.015 * h * side, 0.004 * h * (1 - cos(2 * beat)), 0))
+        set("spine", -5 * side, zAxis)
+        set("chest", 7 * sin(beat + 1), yAxis)
+        set("neck", 4 * side, zAxis)
+        set("head", 8 * sin(beat + 0.6), yAxis)
+        set("shoulderL", 3 * sin(beat + 0.4), zAxis)
+        set("shoulderR", -3 * sin(beat + 0.4), zAxis)
+        set("upperArmL", 17.5 + 87.5 * side, zAxis)
+        set("upperArmR", -17.5 - 87.5 * side, zAxis)
+        set("foreArmL", 25 + 15 * sin(beat + 0.7), zAxis)
+        set("foreArmR", -25 - 15 * sin(beat + 0.7), zAxis)
+        set("handL", 12 * sin(beat + 1.2), zAxis)
+        set("handR", -12 * sin(beat + 1.2), zAxis)
+        set("hair", 12 * sin(beat + 1.0), xAxis)
+        set("skirt", 10 * sin(beat + 1.3), xAxis)
+        set("skirtTip", 16 * sin(beat + 1.8), xAxis)
+        set("thighL", 14 * sin(beat), xAxis)
+        set("thighR", 14 * sin(beat + .pi), xAxis)
+        set("shinL", 10 * sin(beat + 0.5), xAxis)
+        set("shinR", 10 * sin(beat + .pi + 0.5), xAxis)
+        set("footL", 6 * sin(beat + 0.8), xAxis)
+        set("footR", 6 * sin(beat + .pi + 0.8), xAxis)
     }
 
     /// 让角色转向相机。
@@ -784,6 +882,11 @@ final class CharacterController {
         danceEntity?.removeFromParent()
         danceEntity = nil
         isUsingDanceEntity = false
+        partsEntity?.removeFromParent()
+        partsEntity = nil
+        isUsingPartsEntity = false
+        jointEntities.removeAll()
+        jointBaseTransforms.removeAll()
         danceClip = nil
         danceClipSource = "程序化"
 
@@ -840,6 +943,37 @@ final class CharacterController {
                         self.danceClipSource = "独立"
                     }
                     print("[Character] 独立舞蹈实体就绪：\(clip?.name ?? "无")")
+                }
+            }
+
+            // 最终兜底：分部件实体。无骨骼剪辑时直接逐关节写变换。
+            if let partsURL = Bundle.main.url(forResource: "yinyue_parts", withExtension: "usdz") {
+                Task { @MainActor [weak self] in
+                    guard let self, self.root === entity else { return }
+                    guard let loaded = try? await Entity.load(contentsOf: partsURL) else {
+                        print("[Character] 分部件资源加载失败")
+                        return
+                    }
+                    loaded.name = "character.parts"
+                    loaded.scale = entity.scale
+                    loaded.position = entity.position
+                    loaded.transform.rotation = entity.transform.rotation
+                    if #available(iOS 18.0, *) {
+                        loaded.components.set(GroundingShadowComponent(castsShadow: true))
+                    }
+                    loaded.isEnabled = false
+                    anchor.addChild(loaded)
+                    self.partsEntity = loaded
+
+                    self.jointEntities.removeAll()
+                    self.jointBaseTransforms.removeAll()
+                    for name in self.partsJointNames {
+                        if let joint = loaded.findEntity(named: name) {
+                            self.jointEntities[name] = joint
+                            self.jointBaseTransforms[name] = joint.transform
+                        }
+                    }
+                    print("[Character] 分部件关节就绪：\(self.jointEntities.count)/\(self.partsJointNames.count)")
                 }
             }
         }

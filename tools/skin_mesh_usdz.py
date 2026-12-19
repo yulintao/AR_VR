@@ -473,6 +473,70 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda,
     return stage
 
 
+def write_parts_stage(V, F, uv, weights, tex_name, out_usda, bones):
+    """把蒙皮网格拆成按骨骼父子关系组织的实体层级。
+
+    RealityKit 不暴露我们写入的 UsdSkel 剪辑时，这份 USDZ 可直接按实体名逐关节驱动：
+    每个关节是一个 Xform，网格顶点以关节为原点，旋转 Xform 就是真正的关节运动。
+    """
+    stage = Usd.Stage.CreateInMemory("yinyue_parts.usda")
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
+    UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+
+    root = UsdGeom.Xform.Define(stage, "/YinYue")
+    stage.SetDefaultPrim(root.GetPrim())
+
+    head_of = {name: a for name, parent, a, b in bones}
+    parent_of = {name: parent for name, parent, a, b in bones}
+
+    # 每个面归到权重最大的骨骼，避免同一张面在两个关节里各画一次。
+    face_bone = np.argmax(weights[F].sum(axis=1), axis=1)
+
+    mat = make_textured_material(stage, "/YinYue/Materials/Body", tex_name)
+
+    for j, (name, parent, a, b) in enumerate(bones):
+        xform = UsdGeom.Xform.Define(stage, f"/YinYue/{name}")
+        local_head = a - (head_of[parent] if parent else np.zeros(3))
+        xform.AddTranslateOp().Set(Gf.Vec3d(*[float(x) for x in local_head]))
+
+        selected = np.flatnonzero(face_bone == j)
+        if selected.size == 0:
+            continue
+        faces = F[selected]
+        vids, inverse = np.unique(faces.reshape(-1), return_inverse=True)
+        local_faces = inverse.reshape(-1, 3)
+        local_pts = V[vids] - a
+
+        fn = np.cross(V[faces[:, 1]] - V[faces[:, 0]], V[faces[:, 2]] - V[faces[:, 0]])
+        vn = np.zeros((len(vids), 3), dtype=np.float64)
+        for k in range(3):
+            np.add.at(vn, local_faces[:, k], fn)
+        ln = np.linalg.norm(vn, axis=1)
+        ln[ln == 0] = 1.0
+        vn = vn / ln[:, None]
+
+        pts = Vt.Vec3fArray([Gf.Vec3f(*[float(x) for x in p]) for p in local_pts])
+        mesh = UsdGeom.Mesh.Define(stage, f"/YinYue/{name}/Mesh")
+        mesh.CreatePointsAttr(pts)
+        mesh.CreateFaceVertexCountsAttr(Vt.IntArray([3] * len(local_faces)))
+        mesh.CreateFaceVertexIndicesAttr(Vt.IntArray(local_faces.reshape(-1).tolist()))
+        mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
+        mesh.CreateExtentAttr(UsdGeom.PointBased.ComputeExtent(pts))
+        mesh.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
+        mesh.CreateNormalsAttr(Vt.Vec3fArray([Gf.Vec3f(*[float(x) for x in n]) for n in vn]))
+
+        st = UsdGeom.PrimvarsAPI(mesh.GetPrim()).CreatePrimvar(
+            "st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex)
+        st.Set(Vt.Vec2fArray([Gf.Vec2f(float(u), float(v)) for u, v in uv[vids]]))
+        UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(mat)
+
+    stage.SetStartTimeCode(0)
+    stage.SetEndTimeCode(FRAMES - 1)
+    stage.SetTimeCodesPerSecond(FPS)
+    stage.GetRootLayer().Export(out_usda)
+    return stage
+
+
 _BONES = []
 
 
@@ -558,8 +622,19 @@ def main() -> int:
             dance_out.unlink()
         if not UsdUtils.CreateNewUsdzPackage(str(dance_usda), str(dance_out)):
             raise RuntimeError("CreateNewUsdzPackage 失败")
+
+        # 最终兜底：分部件实体。即使 RealityKit 完全不暴露骨骼剪辑，
+        # Swift 也能按实体名逐关节旋转，关节运动不再依赖动画系统。
+        parts_usda = tmp / "yinyue_parts.usda"
+        write_parts_stage(V, F, uv, w, f"./{tex_name}", str(parts_usda), _BONES)
+        parts_out = out.with_name("yinyue_parts.usdz")
+        if parts_out.exists():
+            parts_out.unlink()
+        if not UsdUtils.CreateNewUsdzPackage(str(parts_usda), str(parts_out)):
+            raise RuntimeError("CreateNewUsdzPackage 失败")
     print(f"写出 {out}  {out.stat().st_size / 1024 / 1024:.2f} MB")
     print(f"写出 {dance_out}  {dance_out.stat().st_size / 1024 / 1024:.2f} MB")
+    print(f"写出 {parts_out}  {parts_out.stat().st_size / 1024 / 1024:.2f} MB")
     return 0
 
 
