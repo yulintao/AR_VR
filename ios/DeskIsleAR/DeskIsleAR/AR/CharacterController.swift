@@ -80,6 +80,75 @@ final class CharacterController {
         "thighR", "shinR", "footR"
     ]
 
+    private struct DanceKeyframe {
+        let time: Float
+        let rotations: [String: Float]
+        let hip: SIMD3<Float>
+    }
+
+    /// 照 GETCHA 视频逐秒抽帧重编的 8 个关键姿态，4 秒一轮。
+    /// 角度单位：度；左侧手臂绕 Z 正向为下压，右侧相反。
+    private let danceKeyframes: [DanceKeyframe] = [
+        DanceKeyframe(time: 0.0, rotations: [
+            "hips": 0, "spine": 0, "chest": 0, "neck": 0, "head": 0,
+            "shoulderL": 0, "shoulderR": 0,
+            "upperArmL": 95, "upperArmR": -95, "foreArmL": 20, "foreArmR": -20,
+            "handL": 5, "handR": -5, "thighL": 8, "thighR": -8,
+            "shinL": 5, "shinR": 5, "footL": 0, "footR": 0
+        ], hip: .zero),
+        DanceKeyframe(time: 0.5, rotations: [
+            "hips": 8, "spine": -5, "chest": -10, "neck": 6, "head": 12,
+            "shoulderL": 4, "shoulderR": -2,
+            "upperArmL": -45, "upperArmR": -60, "foreArmL": 50, "foreArmR": -30,
+            "handL": 12, "handR": -10, "thighL": 25, "thighR": -10,
+            "shinL": 12, "shinR": 5, "footL": 6, "footR": 0
+        ], hip: SIMD3<Float>(0.017, 0.007, 0)),
+        DanceKeyframe(time: 1.0, rotations: [
+            "hips": -8, "spine": 5, "chest": 10, "neck": -6, "head": -12,
+            "shoulderL": -2, "shoulderR": 4,
+            "upperArmL": 70, "upperArmR": 40, "foreArmL": 45, "foreArmR": 40,
+            "handL": -8, "handR": 10, "thighL": -10, "thighR": 20,
+            "shinL": 5, "shinR": 12, "footL": 0, "footR": 6
+        ], hip: SIMD3<Float>(-0.017, 0, 0)),
+        DanceKeyframe(time: 1.5, rotations: [
+            "hips": 5, "spine": -3, "chest": 5, "neck": 4, "head": 8,
+            "shoulderL": 3, "shoulderR": -3,
+            "upperArmL": 20, "upperArmR": -20, "foreArmL": 60, "foreArmR": -60,
+            "handL": 15, "handR": -15, "thighL": 5, "thighR": -25,
+            "shinL": 5, "shinR": 18, "footL": 0, "footR": 8
+        ], hip: SIMD3<Float>(0.014, 0.010, 0)),
+        DanceKeyframe(time: 2.0, rotations: [
+            "hips": 0, "spine": 0, "chest": 0, "neck": 0, "head": 0,
+            "shoulderL": 0, "shoulderR": 0,
+            "upperArmL": 105, "upperArmR": -105, "foreArmL": 15, "foreArmR": -15,
+            "handL": 0, "handR": 0, "thighL": 20, "thighR": 20,
+            "shinL": 25, "shinR": 25, "footL": 5, "footR": 5
+        ], hip: SIMD3<Float>(0, -0.007, 0)),
+        DanceKeyframe(time: 2.5, rotations: [
+            "hips": -10, "spine": 6, "chest": 15, "neck": -4, "head": -8,
+            "shoulderL": -3, "shoulderR": 3,
+            "upperArmL": -55, "upperArmR": 55, "foreArmL": 35, "foreArmR": -35,
+            "handL": 10, "handR": -10, "thighL": -20, "thighR": 10,
+            "shinL": 14, "shinR": 6, "footL": 6, "footR": 0
+        ], hip: SIMD3<Float>(-0.021, 0.009, 0)),
+        DanceKeyframe(time: 3.0, rotations: [
+            "hips": 8, "spine": -5, "chest": -12, "neck": 7, "head": 15,
+            "shoulderL": 4, "shoulderR": -2,
+            "upperArmL": 60, "upperArmR": -35, "foreArmL": 70, "foreArmR": -20,
+            "handL": 18, "handR": -8, "thighL": 10, "thighR": -20,
+            "shinL": 8, "shinR": 16, "footL": 3, "footR": 8
+        ], hip: SIMD3<Float>(0.021, 0, 0)),
+        DanceKeyframe(time: 3.5, rotations: [
+            "hips": 0, "spine": 0, "chest": 0, "neck": 0, "head": 0,
+            "shoulderL": 0, "shoulderR": 0,
+            "upperArmL": 10, "upperArmR": -10, "foreArmL": 10, "foreArmR": -10,
+            "handL": 0, "handR": 0, "thighL": -5, "thighR": 5,
+            "shinL": 5, "shinR": 5, "footL": 0, "footR": 0
+        ], hip: SIMD3<Float>(0, 0.003, 0))
+    ]
+
+    private let danceLoopDuration: Float = 4.0
+
     /// 诊断用：当前实际会用的舞蹈剪辑来源。
     private var danceClipSource: String = "程序化"
 
@@ -507,8 +576,7 @@ final class CharacterController {
     /// 对标「MikuのGETCHA」的能量：150 BPM、不对称交替点手、屈膝侧步、
     /// 转头看手、身体起伏。直接写分部件实体的关节变换，不依赖动画剪辑暴露。
     private func applyPartsJointDance() {
-        let beat = danceTime * (2 * .pi / 0.4)
-        let h: Float = 1.72
+        let phase = danceTime.truncatingRemainder(dividingBy: danceLoopDuration)
         let rad = Float.pi / 180
         let z = SIMD3<Float>(0, 0, 1)
         let y = SIMD3<Float>(0, 1, 0)
@@ -524,44 +592,46 @@ final class CharacterController {
             base.translation += translation
             entity.transform = base
         }
-        // 比正弦更"脆"的重音曲线，避免全身像钟摆一样齐刷刷摆。
-        func accent(_ v: Float) -> Float { v * abs(v) }
 
-        let s = accent(sin(beat))
-        let phrase = sin(beat * 0.5)
-        let bounce = abs(sin(beat * 2))
-        let liftL = max(0, s)
-        let liftR = max(0, -s)
+        let axes: [String: SIMD3<Float>] = [
+            "hips": z, "spine": z, "chest": y, "neck": y, "head": y,
+            "shoulderL": z, "shoulderR": z,
+            "upperArmL": z, "upperArmR": z, "foreArmL": z, "foreArmR": z,
+            "handL": z, "handR": z,
+            "thighL": x, "thighR": x, "shinL": x, "shinR": x,
+            "footL": x, "footR": x
+        ]
 
-        set("hips",
-            rot(10 * s, z) * rot(8 * phrase, y),
-            SIMD3<Float>(0.018 * h * s, 0.006 * h * bounce, 0))
-        set("spine", rot(-7 * s, z) * rot(-5 * phrase, y))
-        set("chest", rot(14 * sin(beat + 0.5), y) * rot(5 * bounce, x))
-        set("neck", rot(6 * sin(beat + 0.8), y) * rot(5 * sin(beat * 2), x))
-        set("head", rot(14 * sin(beat + 0.8), y) * rot(6 * s, z))
+        var i = 0
+        while i < danceKeyframes.count - 1 && danceKeyframes[i + 1].time <= phase {
+            i += 1
+        }
+        let a = danceKeyframes[i]
+        let b = danceKeyframes[(i + 1) % danceKeyframes.count]
+        let span = b.time > a.time
+            ? b.time - a.time
+            : danceLoopDuration - a.time + b.time
+        let raw = b.time > a.time
+            ? (phase - a.time) / span
+            : (phase - a.time + danceLoopDuration) / span
+        let t = min(max(raw, 0), 1)
+        let eased = t * t * (3 - 2 * t)
 
-        set("shoulderL", rot(5 * sin(beat + 0.3), z))
-        set("shoulderR", rot(-5 * sin(beat + 0.3), z))
-        // 左右反相：一只手点下去时另一只手抬起来，不再两边同时上举。
-        set("upperArmL", rot(20 + 80 * s, z))
-        set("upperArmR", rot(-20 + 80 * s, z))
-        set("foreArmL", rot(30 + 25 * sin(beat + 0.7), z))
-        set("foreArmR", rot(-30 - 25 * sin(beat + 0.7), z))
-        set("handL", rot(18 * sin(beat + 1.2), z))
-        set("handR", rot(-18 * sin(beat + 1.2), z))
+        for (name, axis) in axes {
+            let r0 = a.rotations[name] ?? 0
+            let r1 = b.rotations[name] ?? 0
+            let angle = r0 + (r1 - r0) * eased
+            let translation = name == "hips"
+                ? a.hip + (b.hip - a.hip) * eased
+                : .zero
+            set(name, rot(angle, axis), translation)
+        }
 
-        // 头发跟着身体滞后一点点即可，幅度太大会像被风吹散。
-        set("hair", rot(5 * sin(beat + 1.0), x))
-        set("skirt", rot(8 * sin(beat + 1.3), x))
-        set("skirtTip", rot(12 * sin(beat + 1.8), x))
-
-        set("thighL", rot(24 * s + 10 * liftL, x))
-        set("thighR", rot(-24 * s + 10 * liftR, x))
-        set("shinL", rot(8 + 22 * liftL, x))
-        set("shinR", rot(8 + 22 * liftR, x))
-        set("footL", rot(6 * sin(beat + 0.8) + 8 * liftL, x))
-        set("footR", rot(6 * sin(beat + .pi + 0.8) + 8 * liftR, x))
+        // 头发和裙摆滞后半拍，避免跟身体像一块板子。
+        let secondary = phase / danceLoopDuration * 2 * .pi
+        set("hair", rot(5 * sin(secondary + 1.0), x))
+        set("skirt", rot(8 * sin(secondary + 1.3), x))
+        set("skirtTip", rot(12 * sin(secondary + 1.8), x))
     }
 
     /// 让角色转向相机。
