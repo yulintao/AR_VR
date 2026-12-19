@@ -78,34 +78,6 @@ jobs:
           python -m pip install --quiet usd-core
           python tools/verify_skinned_usdz.py ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz
 
-      - name: Upload skinned asset
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: yinyue-skinned
-          path: ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz
-          if-no-files-found: error
-
-      # 自研点泼溅转盘图，够判断"是不是真立体"，也不依赖 Blender 安装
-      - name: Render turnaround
-        if: success()
-        run: |
-          set -euo pipefail
-          mkdir -p build/views
-          python -m pip install --quiet numpy pillow trimesh
-          python tools/quick_render.py assets/meshy/yinyue_head.glb \
-            build/views/turnaround.png --size 520 --cols 3 --angles 0,60,120,180,240,300 \
-            --tex assets/meshy/yinyue-atlas.png
-          ls -lh build/views
-
-      - name: Upload turnaround
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: yinyue-views
-          path: build/views/*.png
-          if-no-files-found: warn
-
       - name: Generate Xcode project
         working-directory: ios/DeskIsleAR
         run: |
@@ -154,46 +126,24 @@ jobs:
           ls -lh "$APP/yinyue.usdz" "$APP/yinyue_volume.usdz" "$APP/yinyue_billboard.png"
           du -sh "$APP"
 
-      - name: Package Simulator .app
-        if: success()
-        working-directory: ios/DeskIsleAR
-        run: |
-          set -euo pipefail
-          APP=$(find build/Build/Products/Debug-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
-          echo "simulator app: $APP"
-          ditto -c -k --sequesterRsrc --keepParent "$APP" DeskIsleAR-simulator.app.zip
-
-      - name: Package unsigned device .app and .ipa
+      - name: Package unsigned device IPA
         if: success()
         working-directory: ios/DeskIsleAR
         run: |
           set -euo pipefail
           APP=$(find build-device/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
           echo "device app: $APP"
-          ditto -c -k --sequesterRsrc --keepParent "$APP" DeskIsleAR-device-unsigned.app.zip
           rm -rf Payload
           mkdir -p Payload
           cp -R "$APP" Payload/
-          zip -qry DeskIsleAR-device-unsigned.ipa Payload
-          ls -lh DeskIsleAR-device-unsigned.*
+          zip -qry DeskIsleAR.ipa Payload
+          ls -lh DeskIsleAR.ipa
+          du -sh "$APP"
 
-      - name: Upload app artifacts
+      - name: Upload IPA
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: DeskIsleAR-apps
-          path: |
-            ios/DeskIsleAR/DeskIsleAR-simulator.app.zip
-            ios/DeskIsleAR/DeskIsleAR-device-unsigned.app.zip
-            ios/DeskIsleAR/DeskIsleAR-device-unsigned.ipa
+          name: DeskIsleAR-ipa
+          path: ios/DeskIsleAR/DeskIsleAR.ipa
           if-no-files-found: error
-
-      - name: Upload build logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-logs
-          path: |
-            ios/DeskIsleAR/build-simulator.log
-            ios/DeskIsleAR/build-device.log
-          if-no-files-found: ignore
