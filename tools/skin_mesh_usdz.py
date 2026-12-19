@@ -384,7 +384,9 @@ def main() -> int:
             from build_clean_yinyue_texture import clean_atlas
             tex_src = clean_atlas(tex_src, tmp / "yinyue-clean-atlas.png")
         tex_name = tex_src.name
-        shutil.copy(tex_src, tmp / tex_name)
+        tex_dst = tmp / tex_name
+        if tex_src.resolve() != tex_dst.resolve():
+            shutil.copy(tex_src, tex_dst)
         n_name = r_name = None
         if args.normal:
             n_name = Path(args.normal).name
