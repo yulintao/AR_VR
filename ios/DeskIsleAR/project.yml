@@ -18,7 +18,8 @@ targets:
     info:
       path: DeskIsleAR/Info.plist
       properties:
-        CFBundleDisplayName: 工位小岛
+        CFBundleDisplayName: 初心小岛
+        CFBundleName: 初心小岛
         NSCameraUsageDescription: 用于在相机画面中叠加 3D 角色，以及拍一张照片生成新角色。照片只会发到你配置的自建服务。
         NSPhotoLibraryUsageDescription: 选择一张照片用来生成 3D 角色。
         NSAppTransportSecurity:
