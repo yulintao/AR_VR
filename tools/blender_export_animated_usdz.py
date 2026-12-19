@@ -82,6 +82,9 @@ def main():
 
     stage = Usd.Stage.Open(str(OUT))
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
+    root_prim = stage.GetDefaultPrim() or next(iter(stage.GetPseudoRoot().GetChildren()))
+    xform = UsdGeom.Xformable(root_prim)
+    xform.AddRotateXOp().Set(-90)
     with tempfile.TemporaryDirectory() as td:
         usda = Path(td) / "yinyue_animated.usda"
         stage.GetRootLayer().Export(str(usda))
