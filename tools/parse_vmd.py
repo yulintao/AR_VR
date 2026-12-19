@@ -68,10 +68,12 @@ def read_vmd(path: Path) -> tuple[str, dict[str, list[dict]]]:
         frame = struct.unpack_from("<I", data, offset + 15)[0]
         pos = struct.unpack_from("<3f", data, offset + 19)
         quat = struct.unpack_from("<4f", data, offset + 31)  # x, y, z, w
+        # MMD 是左手系；翻 Z 轴换取右手系时，位置 z 取反，
+        # 四元数变为 (-x, -y, z, w)，否则关节会拧成一团。
         bones[name].append({
             "frame": frame,
-            "pos": [float(v) for v in pos],
-            "quat": [float(v) for v in quat],
+            "pos": [float(pos[0]), float(pos[1]), -float(pos[2])],
+            "quat": [-float(quat[0]), -float(quat[1]), float(quat[2]), float(quat[3])],
         })
         offset += 111
 
