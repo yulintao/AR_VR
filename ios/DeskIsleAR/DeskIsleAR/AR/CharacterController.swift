@@ -368,8 +368,8 @@ final class CharacterController {
                       $0.name?.lowercased().contains("dance") == true
                   }) ?? danceEntity.availableAnimations.first {
             // 主资产没暴露 Dance：直接显示舞蹈实体，动画目标路径与它完全同源。
-            root.isHidden = true
-            danceEntity.isHidden = false
+            root.isEnabled = false
+            danceEntity.isEnabled = true
             danceEntity.scale = root.scale
             danceEntity.position = root.position
             danceEntity.transform.rotation = root.transform.rotation
@@ -400,13 +400,13 @@ final class CharacterController {
         dancePlayback?.stop()
         dancePlayback = nil
         if isUsingDanceEntity {
-            danceEntity?.isHidden = true
+            danceEntity?.isEnabled = false
             danceEntity?.position = danceBasePosition
             danceEntity?.transform.rotation = danceBaseRotation
             danceEntity?.scale = danceBaseScale
             isUsingDanceEntity = false
         }
-        root?.isHidden = false
+        root?.isEnabled = true
         root?.position = danceBasePosition
         root?.transform.rotation = danceBaseRotation
         root?.scale = danceBaseScale
@@ -828,7 +828,7 @@ final class CharacterController {
                     if #available(iOS 18.0, *) {
                         loaded.components.set(GroundingShadowComponent(castsShadow: true))
                     }
-                    loaded.isHidden = true
+                    loaded.isEnabled = false
                     anchor.addChild(loaded)
                     self.danceEntity = loaded
 
