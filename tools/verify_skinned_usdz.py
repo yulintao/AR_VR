@@ -197,8 +197,8 @@ def main(path_str: str) -> int:
 
             # 关节必须嵌套；平级节点会让子部件整体偏移一个父关节头，跳舞时散架。
             paths = {p.GetPath().pathString for p in prims}
-            for nested in ("/YinYue/shoulderL/upperArmL",
-                           "/YinYue/chest/neck/head",
+            for nested in ("/YinYue/hips/spine/chest/shoulderL/upperArmL",
+                           "/YinYue/hips/spine/chest/neck/head",
                            "/YinYue/hips/thighL"):
                 if nested not in paths:
                     print(f"分部件资源关节层级错误：缺少 {nested}")
