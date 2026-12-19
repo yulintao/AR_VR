@@ -84,6 +84,8 @@ final class CharacterController {
     /// 从烘焙 JSON（当前为 IRIS OUT）加载的 VMD 舞蹈数据，优先级高于手工关键姿态。
     private var vmdMotion: VmdMotion?
     private var isUsingVmdMotion = false
+    /// 刚体分部件无法稳定承载 VMD 骨骼旋转；默认关闭，改用根变换舞蹈。
+    private let useVmdJointMotion = false
 
     /// MMD 原始动作含大量 180° 躯干/肩部旋转，刚体分部件直接跟随会挤成一团。
     /// 这里按关节限制角度，保留舞感但让人体结构不散。
@@ -475,7 +477,14 @@ final class CharacterController {
         let mainClip = root.availableAnimations.first {
             $0.name?.lowercased().contains("dance") == true
         }
-        if let mainClip {
+        if !useVmdJointMotion {
+            // 稳定模式：只驱动整个实体的重心，完全不碰分部件关节。
+            isUsingDanceEntity = false
+            isUsingPartsEntity = false
+            isUsingVmdMotion = false
+            danceClipSource = "根舞"
+            print("[Character] 使用稳定根变换舞蹈（刚体关节驱动已关闭）")
+        } else if let mainClip {
             // 主资产剪辑和当前实体同骨架，直接用它。
             isUsingDanceEntity = false
             isUsingPartsEntity = false
