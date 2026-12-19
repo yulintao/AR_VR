@@ -50,14 +50,15 @@ def bone_table(h: float):
         # 眼皮：绕上边缘往里转，闭眼时盖住虹膜
         ("lidL", "head", p(-0.0175, 0.9350, 0.0465), p(-0.0175, 0.9180, 0.0465)),
         ("lidR", "head", p(0.0175, 0.9350, 0.0465), p(0.0175, 0.9180, 0.0465)),
+        # DCC 角色是 T-pose：手臂沿 X 轴水平伸展，绑定姿态必须和网格一致。
         ("shoulderL", "chest", p(-0.035, 0.785, 0), p(-0.085, 0.78, 0)),
-        ("upperArmL", "shoulderL", p(-0.085, 0.78, 0), p(-0.115, 0.64, 0.005)),
-        ("foreArmL", "upperArmL", p(-0.115, 0.64, 0.005), p(-0.135, 0.50, 0.02)),
-        ("handL", "foreArmL", p(-0.135, 0.50, 0.02), p(-0.14, 0.44, 0.025)),
+        ("upperArmL", "shoulderL", p(-0.085, 0.78, 0), p(-0.26, 0.78, 0)),
+        ("foreArmL", "upperArmL", p(-0.26, 0.78, 0), p(-0.42, 0.78, 0)),
+        ("handL", "foreArmL", p(-0.42, 0.78, 0), p(-0.48, 0.78, 0)),
         ("shoulderR", "chest", p(0.035, 0.785, 0), p(0.085, 0.78, 0)),
-        ("upperArmR", "shoulderR", p(0.085, 0.78, 0), p(0.115, 0.64, 0.005)),
-        ("foreArmR", "upperArmR", p(0.115, 0.64, 0.005), p(0.135, 0.50, 0.02)),
-        ("handR", "foreArmR", p(0.135, 0.50, 0.02), p(0.14, 0.44, 0.025)),
+        ("upperArmR", "shoulderR", p(0.085, 0.78, 0), p(0.26, 0.78, 0)),
+        ("foreArmR", "upperArmR", p(0.26, 0.78, 0), p(0.42, 0.78, 0)),
+        ("handR", "foreArmR", p(0.42, 0.78, 0), p(0.48, 0.78, 0)),
         ("skirt", "hips", p(0, 0.52, 0), p(0, 0.18, 0)),
         ("skirtTip", "skirt", p(0, 0.18, 0), p(0, 0.02, 0.01)),
         ("thighL", "hips", p(-0.035, 0.52, 0), p(-0.04, 0.28, 0.005)),
@@ -310,10 +311,19 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda,
             elif name == "skirtTip":
                 # 裙摆末端滞后半拍，形成从腰到下摆的波浪
                 ang = 7.0 * math.sin(2 * t + 2.4)
-            elif name in ("upperArmL", "upperArmR"):
-                ang = 7.0 * math.sin(t + 0.2)
-            elif name in ("foreArmL", "foreArmR"):
-                ang = 4.0 * math.sin(t + 0.8)
+            elif name == "upperArmL":
+                # T-pose 绑定 → 绕 Z 转 +62° 到自然下垂，再叠小幅摆动
+                ang = 62.0 + 7.0 * math.sin(t + 0.2)
+                axis = Gf.Vec3f(0, 0, 1)
+            elif name == "upperArmR":
+                ang = -62.0 + 7.0 * math.sin(t + 0.2)
+                axis = Gf.Vec3f(0, 0, 1)
+            elif name == "foreArmL":
+                ang = 8.0 + 4.0 * math.sin(t + 0.8)
+                axis = Gf.Vec3f(0, 0, 1)
+            elif name == "foreArmR":
+                ang = -8.0 + 4.0 * math.sin(t + 0.8)
+                axis = Gf.Vec3f(0, 0, 1)
             q = Gf.Quatf(math.cos(math.radians(ang) / 2.0),
                          axis * math.sin(math.radians(ang) / 2.0))
             rots.append(q)
