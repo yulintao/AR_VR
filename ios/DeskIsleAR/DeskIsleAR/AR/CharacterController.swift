@@ -49,6 +49,8 @@ final class CharacterController {
     /// 体积模型：真实网格，朝向固定，绕过去看的是它的侧面而不是换一张图。
     private var isVolume = false
     private var volumeBaseScale: Float = 1
+    /// 用户拖拽产生的额外偏航角，叠加在放置时的正面朝向上。
+    private var manualYaw: Float = 0
     /// 骨骼资产没有动画可播时的兜底呼吸驱动，保证她不会像石膏一样钉在原地。
     private var breathTimer: Timer?
     private var breathTime: Float = 0
@@ -97,6 +99,7 @@ final class CharacterController {
 
     func place(into arView: ARView, worldTransform: simd_float4x4, assetURL: URL? = nil) {
         remove()
+        manualYaw = 0
 
         // 用世界锚点而不是 ARAnchor：RealityKit 的 AnchorEntity(anchor:) 要求
         // ARAnchor & HasAnchoring，裸 ARAnchor 不满足，编译期就会报没有匹配的初始化器。
@@ -273,6 +276,20 @@ final class CharacterController {
         speakUntil = CACurrentMediaTime() + Double(duration)
     }
 
+    /// 手指横向拖拽：绕 Y 轴自由转动角色。立牌模式下没有真侧面，仍然允许转，
+    /// 但画面会按视角切换贴图；骨骼模型下是真正的 360° 旋转。
+    func rotate(by deltaYaw: Float) {
+        guard root != nil else { return }
+        manualYaw += deltaYaw
+    }
+
+    /// 播放舞蹈剪辑。USDZ 里没有 dance 剪辑时静默退回程序化摆动。
+    func playDance() {
+        guard root != nil else { return }
+        animator.play(.reacting, duration: 4.0)
+        playClip(matching: ["dance"], loop: true)
+    }
+
     /// 让角色转向相机。
     /// 立牌走"只看 Y 轴"的版本：像一张立在桌上的卡纸，不会跟着俯仰角翻倒；
     /// 体块模型则按 `followsCameraYaw` 决定要不要转。
@@ -298,7 +315,7 @@ final class CharacterController {
             let t = Float(now - billboardStartedAt)
             let nod = now < speakUntil ? sin(Float(now) * 6.0) * 0.010 : 0
             root.transform.rotation = simd_quatf(
-                angle: (frontYaw ?? cameraYaw) + sin(t * 0.5) * 0.045 + nod,
+                angle: (frontYaw ?? cameraYaw) + manualYaw + sin(t * 0.5) * 0.045 + nod,
                 axis: [0, 1, 0]
             )
             return

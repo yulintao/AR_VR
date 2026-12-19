@@ -138,6 +138,11 @@ struct StageHUD: View {
                 stage.resetScene()
             }
 
+            actionButton(title: "跳舞", icon: "music.note") {
+                stage.dance()
+            }
+            .disabled(stage.phase != .placed)
+
             actionButton(title: "拍照造", icon: "camera.badge.ellipsis") {
                 showsPhoto = true
             }

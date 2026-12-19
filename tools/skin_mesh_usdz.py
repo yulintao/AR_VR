@@ -340,6 +340,81 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda,
     for f, v in trans_samples:
         trans_attr.Set(v, Usd.TimeCode(f))
 
+    # ---- 额外剪辑：dance / wave。RealityKit 会把每个 UsdSkel.Animation 暴露成可播放剪辑。
+    def add_clip(path: str, mode: str) -> None:
+        extra = UsdSkel.Animation.Define(stage, path)
+        extra.CreateJointsAttr(Vt.TokenArray([n for n in bone_names]))
+        clip_times = list(range(0, FRAMES, 4))
+        rots_all, trans_all = [], []
+        for f in clip_times:
+            t = f / FRAMES * 2.0 * math.pi
+            rots, trans = [], []
+            for name in bone_names:
+                ang = 0.0
+                axis = Gf.Vec3f(1, 0, 0)
+                if mode == "dance":
+                    if name == "hips":
+                        ang = 9.0 * math.sin(2 * t)
+                        axis = Gf.Vec3f(0, 0, 1)
+                        trans.append(Gf.Vec3f(0.012 * h * math.sin(2 * t),
+                                              0.006 * h * math.sin(4 * t), 0))
+                    elif name == "spine":
+                        ang = -5.0 * math.sin(2 * t)
+                        axis = Gf.Vec3f(0, 0, 1)
+                    elif name == "chest":
+                        ang = 6.0 * math.sin(2 * t + 0.6)
+                        axis = Gf.Vec3f(0, 1, 0)
+                    elif name == "head":
+                        ang = 7.0 * math.sin(2 * t + 1.0)
+                        axis = Gf.Vec3f(0, 1, 0)
+                    elif name == "upperArmL":
+                        ang = 105.0 + 18.0 * math.sin(2 * t)
+                        axis = Gf.Vec3f(0, 0, 1)
+                    elif name == "upperArmR":
+                        ang = -105.0 + 18.0 * math.sin(2 * t + math.pi)
+                        axis = Gf.Vec3f(0, 0, 1)
+                    elif name == "foreArmL":
+                        ang = 15.0 + 12.0 * math.sin(2 * t + 0.5)
+                        axis = Gf.Vec3f(0, 0, 1)
+                    elif name == "foreArmR":
+                        ang = -15.0 + 12.0 * math.sin(2 * t + math.pi + 0.5)
+                        axis = Gf.Vec3f(0, 0, 1)
+                    elif name in ("skirt", "hair"):
+                        ang = 9.0 * math.sin(2 * t + 1.2)
+                    elif name == "skirtTip":
+                        ang = 14.0 * math.sin(2 * t + 1.8)
+                    elif name in ("thighL", "thighR"):
+                        phase = 0.0 if name == "thighL" else math.pi
+                        ang = 10.0 * math.sin(2 * t + phase)
+                    elif name in ("shinL", "shinR"):
+                        phase = 0.0 if name == "shinL" else math.pi
+                        ang = 8.0 * math.sin(2 * t + phase + 0.4)
+                elif mode == "wave":
+                    if name == "upperArmR":
+                        ang = 125.0 + 8.0 * math.sin(4 * t)
+                        axis = Gf.Vec3f(0, 0, 1)
+                    elif name == "foreArmR":
+                        ang = 20.0 + 14.0 * math.sin(4 * t + 0.6)
+                        axis = Gf.Vec3f(0, 0, 1)
+                    elif name == "head":
+                        ang = 5.0 * math.sin(2 * t)
+                        axis = Gf.Vec3f(0, 1, 0)
+                q = Gf.Quatf(math.cos(math.radians(ang) / 2.0),
+                             axis * math.sin(math.radians(ang) / 2.0))
+                rots.append(q)
+                trans.append(Gf.Vec3f(0, 0, 0))
+            rots_all.append(Vt.QuatfArray(rots))
+            trans_all.append(Vt.Vec3fArray(trans))
+        extra.CreateRotationsAttr(rots_all[0])
+        extra.CreateTranslationsAttr(trans_all[0])
+        ra, ta = extra.GetRotationsAttr(), extra.GetTranslationsAttr()
+        for f, rv, tv in zip(clip_times, rots_all, trans_all):
+            ra.Set(rv, Usd.TimeCode(f))
+            ta.Set(tv, Usd.TimeCode(f))
+
+    add_clip("/YinYue/Dance", "dance")
+    add_clip("/YinYue/Wave", "wave")
+
     stage.SetStartTimeCode(0)
     stage.SetEndTimeCode(FRAMES - 1)
     stage.SetTimeCodesPerSecond(FPS)

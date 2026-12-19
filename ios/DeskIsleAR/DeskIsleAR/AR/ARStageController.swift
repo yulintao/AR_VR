@@ -48,6 +48,9 @@ final class ARStageController: NSObject, ObservableObject {
     private var worldRoot: Entity?
     private var activeReference: ARReferenceImage?
     private var placedImageAnchors: Set<UUID> = []
+    /// 手指拖拽旋转角色的状态。只在起点命中角色时接管手势。
+    private var isRotatingCharacter = false
+    private var lastPanX: CGFloat = 0
 
     /// 打开摄像头后自动把角色放到桌上，用户不必先点一下屏幕。
     var autoPlacement: Bool = true
@@ -112,6 +115,12 @@ final class ARStageController: NSObject, ObservableObject {
         twoFingerReset.numberOfTouchesRequired = 2
         view.addGestureRecognizer(twoFingerReset)
         tap.require(toFail: twoFingerReset)
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        pan.minimumNumberOfTouches = 1
+        view.addGestureRecognizer(pan)
+        // 在角色身上横滑是旋转；点按仍然触发说话，两者不冲突。
+        tap.require(toFail: pan)
     }
 
     private func setupCharacterCallbacks() {
@@ -125,7 +134,7 @@ final class ARStageController: NSObject, ObservableObject {
                 self.phase = .placed
                 self.hint = usedPlaceholder
                     ? "灰模占位：放入 yinyue.usdz 后自动替换"
-                    : "点一下她，会说话"
+                    : "点她说话 · 左右拖动转她 · 跳舞按钮"
             case .failed(let message):
                 self.hint = "角色加载失败：\(message)"
             case .idle:
@@ -267,6 +276,37 @@ final class ARStageController: NSObject, ObservableObject {
         surfaceText = "\(result.surface.rawValue) · \(String(format: "%.2f", result.distance)) m"
         phase = .loading
         hint = "放置中"
+    }
+
+    @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
+        guard let arView else { return }
+        let point = recognizer.location(in: arView)
+
+        if recognizer.state == .began {
+            let hit = arView.entity(at: point)
+            isRotatingCharacter = (hit.map(isCharacterHit) ?? false)
+                || character.isTapOnCharacter(at: point, in: arView)
+            lastPanX = recognizer.translation(in: arView).x
+        }
+        guard isRotatingCharacter else { return }
+
+        let x = recognizer.translation(in: arView).x
+        character.rotate(by: Float(x - lastPanX) * 0.012)
+        lastPanX = x
+
+        switch recognizer.state {
+        case .ended, .cancelled, .failed:
+            isRotatingCharacter = false
+            lastPanX = 0
+        default:
+            break
+        }
+    }
+
+    /// HUD「跳舞」按钮：播放 USDZ 里的 dance 剪辑。
+    func dance() {
+        character.playDance()
+        speak("看好了。只跳这一次。")
     }
 
     @objc private func handleReset(_ recognizer: UITapGestureRecognizer) {
