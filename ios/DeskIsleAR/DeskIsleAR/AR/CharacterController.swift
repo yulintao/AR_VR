@@ -4,6 +4,17 @@ import ARKit
 import UIKit
 import QuartzCore
 
+/// 从 VMD 烘焙出的逐关节动画数据。每条采样是 8 个 Float：
+/// frame, qx, qy, qz, qw, tx, ty, tz。
+private struct VmdMotion: Decodable {
+    let sourceModel: String
+    let fps: Float
+    let sampleStep: Float
+    let maxFrame: Float
+    let durationSeconds: Float
+    let joints: [String: [[Float]]]
+}
+
 /// 角色实体的加载、缩放、动画与生命周期。
 ///
 /// 缩放的逻辑不是“拍一个数字”，而是读取模型包围盒后按目标身高换算，
@@ -70,6 +81,9 @@ final class CharacterController {
     /// 分部件实体：RealityKit 不暴露骨骼剪辑时的最终兜底，按实体名逐关节驱动。
     private var partsEntity: Entity?
     private var isUsingPartsEntity = false
+    /// 从 getcha_motion.json 加载的 VMD 舞蹈数据，优先级高于手工关键姿态。
+    private var vmdMotion: VmdMotion?
+    private var isUsingVmdMotion = false
     private var jointEntities: [String: Entity] = [:]
     private var jointBaseTransforms: [String: Transform] = [:]
     private let partsJointNames = [
@@ -354,6 +368,8 @@ final class CharacterController {
         isUsingPartsEntity = false
         jointEntities.removeAll()
         jointBaseTransforms.removeAll()
+        vmdMotion = nil
+        isUsingVmdMotion = false
         danceClip = nil
         danceClipSource = "程序化"
         animator.stop()
@@ -449,11 +465,12 @@ final class CharacterController {
             // 主资产剪辑和当前实体同骨架，直接用它。
             isUsingDanceEntity = false
             isUsingPartsEntity = false
+            isUsingVmdMotion = false
             danceClipSource = "包内"
             dancePlayback = root.playAnimation(mainClip.repeat(), transitionDuration: 0.15)
             print("[Character] 播放舞蹈剪辑（包内）：\(mainClip.name ?? "(unnamed)")")
-        } else if let partsEntity, !jointEntities.isEmpty {
-            // 骨骼剪辑完全不可用：显示分部件实体，直接逐关节写变换。
+        } else if let vmdMotion, let partsEntity, !jointEntities.isEmpty {
+            // 已烘焙的 VMD 关节数据优先于手工关键姿态。
             root.isEnabled = false
             partsEntity.isEnabled = true
             partsEntity.scale = root.scale
@@ -461,6 +478,19 @@ final class CharacterController {
             partsEntity.transform.rotation = root.transform.rotation
             isUsingDanceEntity = false
             isUsingPartsEntity = true
+            isUsingVmdMotion = true
+            danceClipSource = "VMD"
+            print("[Character] 使用 VMD 舞蹈：\(vmdMotion.sourceModel)，\(vmdMotion.joints.count) 关节")
+        } else if let partsEntity, !jointEntities.isEmpty {
+            // 骨骼剪辑和 VMD 都不可用：显示分部件实体，用手写关键姿态。
+            root.isEnabled = false
+            partsEntity.isEnabled = true
+            partsEntity.scale = root.scale
+            partsEntity.position = root.position
+            partsEntity.transform.rotation = root.transform.rotation
+            isUsingDanceEntity = false
+            isUsingPartsEntity = true
+            isUsingVmdMotion = false
             danceClipSource = "部件"
             print("[Character] 使用分部件关节舞（GETCHA 风格），关节数 \(jointEntities.count)")
         } else if let danceEntity,
@@ -475,6 +505,7 @@ final class CharacterController {
             danceEntity.transform.rotation = root.transform.rotation
             isUsingDanceEntity = true
             isUsingPartsEntity = false
+            isUsingVmdMotion = false
             danceClipSource = "独立"
             dancePlayback = danceEntity.playAnimation(ownClip.repeat(), transitionDuration: 0.15)
             print("[Character] 显示舞蹈实体并播放：\(ownClip.name ?? "(unnamed)")")
@@ -482,6 +513,7 @@ final class CharacterController {
             // 所有骨骼路径都不可用，只剩根变换舞步兜底。
             isUsingDanceEntity = false
             isUsingPartsEntity = false
+            isUsingVmdMotion = false
             danceClipSource = "程序化"
             print("[Character] 没有可用关节路径，只使用根变换舞步")
         }
@@ -576,6 +608,10 @@ final class CharacterController {
     /// 对标「MikuのGETCHA」的能量：150 BPM、不对称交替点手、屈膝侧步、
     /// 转头看手、身体起伏。直接写分部件实体的关节变换，不依赖动画剪辑暴露。
     private func applyPartsJointDance() {
+        if isUsingVmdMotion {
+            applyVmdJointDance()
+            return
+        }
         let phase = danceTime.truncatingRemainder(dividingBy: danceLoopDuration)
         let rad = Float.pi / 180
         let z = SIMD3<Float>(0, 0, 1)
@@ -633,6 +669,55 @@ final class CharacterController {
         set("hair", rot(5 * sin(secondary + 1.0), x))
         set("skirt", rot(8 * sin(secondary + 1.3), x))
         set("skirtTip", rot(12 * sin(secondary + 1.8), x))
+    }
+
+    /// 用 VMD 烘焙数据逐关节回放，取代手写关键姿态。
+    private func applyVmdJointDance() {
+        guard let motion = vmdMotion else { return }
+        let duration = max(motion.durationSeconds, 0.001)
+        let time = danceTime.truncatingRemainder(dividingBy: duration)
+        let frame = time * motion.fps
+
+        for (name, samples) in motion.joints {
+            guard samples.count >= 2,
+                  let entity = jointEntities[name],
+                  let base = jointBaseTransforms[name] else { continue }
+
+            let rawIndex = frame / motion.sampleStep
+            let i0 = max(0, min(Int(rawIndex), samples.count - 1))
+            let i1 = min(i0 + 1, samples.count - 1)
+            let s0 = samples[i0]
+            let s1 = samples[i1]
+            let f0 = s0[0]
+            let f1 = s1[0]
+            let alpha = f1 > f0 ? min(max((frame - f0) / (f1 - f0), 0), 1) : 0
+
+            let q0 = simd_quatf(ix: s0[1], iy: s0[2], iz: s0[3], r: s0[4])
+            let q1 = simd_quatf(ix: s1[1], iy: s1[2], iz: s1[3], r: s1[4])
+            let q = simd_slerp(q0, q1, alpha)
+
+            var transform = base
+            transform.rotation = base.rotation * q
+            transform.translation = base.translation + SIMD3<Float>(
+                s0[5] + (s1[5] - s0[5]) * alpha,
+                s0[6] + (s1[6] - s0[6]) * alpha,
+                s0[7] + (s1[7] - s0[7]) * alpha
+            )
+            entity.transform = transform
+        }
+
+        // 头发和裙摆沿用滞后摆动，VMD 里没有这些物理骨。
+        let secondary = time / duration * 2 * .pi
+        let rad = Float.pi / 180
+        let xAxis = SIMD3<Float>(1, 0, 0)
+        func sway(_ name: String, _ degrees: Float) {
+            guard let entity = jointEntities[name], var base = jointBaseTransforms[name] else { return }
+            base.rotation = base.rotation * simd_quatf(angle: degrees * rad, axis: xAxis)
+            entity.transform = base
+        }
+        sway("hair", 5 * sin(secondary + 1.0))
+        sway("skirt", 8 * sin(secondary + 1.3))
+        sway("skirtTip", 12 * sin(secondary + 1.8))
     }
 
     /// 让角色转向相机。
@@ -972,6 +1057,8 @@ final class CharacterController {
         isUsingPartsEntity = false
         jointEntities.removeAll()
         jointBaseTransforms.removeAll()
+        vmdMotion = nil
+        isUsingVmdMotion = false
         danceClip = nil
         danceClipSource = "程序化"
 
@@ -1028,6 +1115,23 @@ final class CharacterController {
                         self.danceClipSource = "独立"
                     }
                     print("[Character] 独立舞蹈实体就绪：\(clip?.name ?? "无")")
+                }
+            }
+
+            // 真正的舞蹈数据：从 VMD 烘焙出的逐关节关键帧。
+            if let motionURL = Bundle.main.url(forResource: "getcha_motion", withExtension: "json") {
+                Task { @MainActor [weak self] in
+                    guard let self, self.root === entity else { return }
+                    guard let data = try? Data(contentsOf: motionURL),
+                          let motion = try? JSONDecoder().decode(VmdMotion.self, from: data) else {
+                        print("[Character] VMD 舞蹈数据加载失败")
+                        return
+                    }
+                    self.vmdMotion = motion
+                    if self.danceClipSource == "程序化" {
+                        self.danceClipSource = "VMD"
+                    }
+                    print("[Character] VMD 舞蹈就绪：\(motion.joints.count) 关节，\(motion.maxFrame) 帧，\(motion.sourceModel)")
                 }
             }
 
