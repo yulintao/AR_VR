@@ -355,6 +355,9 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda,
         rots_all, trans_all = [], []
         for f in clip_times:
             t = f / FRAMES * 2.0 * math.pi
+            # 12 秒 6 拍循环：120 BPM，接近初音未来系偶像曲的节奏感。
+            beat = 6.0 * t
+            side = math.sin(beat)
             rots, trans = [], []
             for name in bone_names:
                 ang = 0.0
@@ -363,42 +366,68 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda,
                 # 24 骨的剪辑变成 25 个平移值，RealityKit 会直接丢弃整段动画。
                 translation = Gf.Vec3f(0, 0, 0)
                 if mode == "dance":
+                    # 初音未来风格偶像舞：左右交替抬臂、侧步点地、头部打拍，
+                    # 头发和裙摆滞后半拍跟随，不是整体一块儿晃。
                     if name == "hips":
-                        ang = 9.0 * math.sin(2 * t)
+                        ang = 8.0 * side
                         axis = Gf.Vec3f(0, 0, 1)
-                        translation = Gf.Vec3f(0.012 * h * math.sin(2 * t),
-                                               0.006 * h * math.sin(4 * t), 0)
+                        translation = Gf.Vec3f(
+                            0.015 * h * side,
+                            0.004 * h * (1.0 - math.cos(2.0 * beat)),
+                            0,
+                        )
                     elif name == "spine":
-                        ang = -5.0 * math.sin(2 * t)
+                        ang = -5.0 * side
                         axis = Gf.Vec3f(0, 0, 1)
                     elif name == "chest":
-                        ang = 6.0 * math.sin(2 * t + 0.6)
+                        ang = 7.0 * math.sin(beat + 1.0)
                         axis = Gf.Vec3f(0, 1, 0)
+                    elif name == "neck":
+                        ang = 4.0 * side
+                        axis = Gf.Vec3f(0, 0, 1)
                     elif name == "head":
-                        ang = 7.0 * math.sin(2 * t + 1.0)
+                        ang = 8.0 * math.sin(beat + 0.6)
                         axis = Gf.Vec3f(0, 1, 0)
+                    elif name == "shoulderL":
+                        ang = 3.0 * math.sin(beat + 0.4)
+                        axis = Gf.Vec3f(0, 0, 1)
+                    elif name == "shoulderR":
+                        ang = -3.0 * math.sin(beat + 0.4)
+                        axis = Gf.Vec3f(0, 0, 1)
                     elif name == "upperArmL":
-                        ang = 105.0 + 18.0 * math.sin(2 * t)
+                        # side=+1 手臂下压，side=-1 抬到斜上方，左右反相。
+                        ang = 17.5 + 87.5 * side
                         axis = Gf.Vec3f(0, 0, 1)
                     elif name == "upperArmR":
-                        ang = -105.0 + 18.0 * math.sin(2 * t + math.pi)
+                        ang = -17.5 - 87.5 * side
                         axis = Gf.Vec3f(0, 0, 1)
                     elif name == "foreArmL":
-                        ang = 15.0 + 12.0 * math.sin(2 * t + 0.5)
+                        ang = 25.0 + 15.0 * math.sin(beat + 0.7)
                         axis = Gf.Vec3f(0, 0, 1)
                     elif name == "foreArmR":
-                        ang = -15.0 + 12.0 * math.sin(2 * t + math.pi + 0.5)
+                        ang = -25.0 - 15.0 * math.sin(beat + 0.7)
                         axis = Gf.Vec3f(0, 0, 1)
-                    elif name in ("skirt", "hair"):
-                        ang = 9.0 * math.sin(2 * t + 1.2)
+                    elif name == "handL":
+                        ang = 12.0 * math.sin(beat + 1.2)
+                        axis = Gf.Vec3f(0, 0, 1)
+                    elif name == "handR":
+                        ang = -12.0 * math.sin(beat + 1.2)
+                        axis = Gf.Vec3f(0, 0, 1)
+                    elif name == "hair":
+                        ang = 12.0 * math.sin(beat + 1.0)
+                    elif name == "skirt":
+                        ang = 10.0 * math.sin(beat + 1.3)
                     elif name == "skirtTip":
-                        ang = 14.0 * math.sin(2 * t + 1.8)
+                        ang = 16.0 * math.sin(beat + 1.8)
                     elif name in ("thighL", "thighR"):
                         phase = 0.0 if name == "thighL" else math.pi
-                        ang = 10.0 * math.sin(2 * t + phase)
+                        ang = 14.0 * math.sin(beat + phase)
                     elif name in ("shinL", "shinR"):
                         phase = 0.0 if name == "shinL" else math.pi
-                        ang = 8.0 * math.sin(2 * t + phase + 0.4)
+                        ang = 10.0 * math.sin(beat + phase + 0.5)
+                    elif name in ("footL", "footR"):
+                        phase = 0.0 if name == "footL" else math.pi
+                        ang = 6.0 * math.sin(beat + phase + 0.8)
                 elif mode == "wave":
                     if name == "upperArmR":
                         ang = 125.0 + 8.0 * math.sin(4 * t)

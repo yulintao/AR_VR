@@ -392,13 +392,14 @@ final class CharacterController {
     private func tickDance() {
         guard isDancing, let root else { return }
         danceTime += 1.0 / 30.0
-        let beat = danceTime * (2 * .pi / 0.6)          // 100 BPM 两拍
-        let sway = sin(danceTime * (2 * .pi / 1.2))
-        let lateral = sway * 0.012
-        let bob = abs(sin(beat)) * 0.006
-        let yaw = sway * 0.22
-        let roll = sin(danceTime * (2 * .pi / 2.4)) * 0.08
-        let pump = 1.0 + abs(sin(beat)) * 0.02
+        // 与 USDZ 骨骼剪辑对齐：120 BPM、两拍一个左右往返。
+        let beat = danceTime * (2 * .pi / 0.5)
+        let sway = sin(danceTime * (2 * .pi / 1.0))
+        let lateral = sway * 0.016
+        let bob = abs(sin(beat)) * 0.008
+        let yaw = sway * 0.26
+        let roll = sin(danceTime * (2 * .pi / 2.0)) * 0.10
+        let pump = 1.0 + abs(sin(beat)) * 0.025
 
         root.position = danceBasePosition + SIMD3<Float>(lateral, bob, 0)
         root.transform.rotation = danceBaseRotation
