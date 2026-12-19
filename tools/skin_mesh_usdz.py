@@ -489,13 +489,25 @@ def write_parts_stage(V, F, uv, weights, tex_name, out_usda, bones):
     head_of = {name: a for name, parent, a, b in bones}
     parent_of = {name: parent for name, parent, a, b in bones}
 
+    # 关键：关节必须按父子骨骼嵌套。之前全部建成 /YinYue/xxx 的平级节点，
+    # 子部件会被平移掉一个父关节头的偏移，跳舞时整个人就散架了。
+    path_cache = {}
+
+    def joint_path(name):
+        if name not in path_cache:
+            parent = parent_of[name]
+            path_cache[name] = (f"{joint_path(parent)}/{name}" if parent
+                                else f"/YinYue/{name}")
+        return path_cache[name]
+
     # 每个面归到权重最大的骨骼，避免同一张面在两个关节里各画一次。
     face_bone = np.argmax(weights[F].sum(axis=1), axis=1)
 
     mat = make_textured_material(stage, "/YinYue/Materials/Body", tex_name)
 
     for j, (name, parent, a, b) in enumerate(bones):
-        xform = UsdGeom.Xform.Define(stage, f"/YinYue/{name}")
+        bone_path = joint_path(name)
+        xform = UsdGeom.Xform.Define(stage, bone_path)
         local_head = a - (head_of[parent] if parent else np.zeros(3))
         xform.AddTranslateOp().Set(Gf.Vec3d(*[float(x) for x in local_head]))
 
@@ -516,7 +528,7 @@ def write_parts_stage(V, F, uv, weights, tex_name, out_usda, bones):
         vn = vn / ln[:, None]
 
         pts = Vt.Vec3fArray([Gf.Vec3f(*[float(x) for x in p]) for p in local_pts])
-        mesh = UsdGeom.Mesh.Define(stage, f"/YinYue/{name}/Mesh")
+        mesh = UsdGeom.Mesh.Define(stage, f"{bone_path}/Mesh")
         mesh.CreatePointsAttr(pts)
         mesh.CreateFaceVertexCountsAttr(Vt.IntArray([3] * len(local_faces)))
         mesh.CreateFaceVertexIndicesAttr(Vt.IntArray(local_faces.reshape(-1).tolist()))
