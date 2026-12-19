@@ -85,17 +85,6 @@ final class CharacterController {
     private var vmdMotion: VmdMotion?
     private var isUsingVmdMotion = false
 
-    /// 每根骨骼静止时的方向。VMD 旋转在骨骼局部空间，先用它换算到世界轴。
-    private let vmdRestAxes: [String: SIMD3<Float>] = [
-        "hips": [0, 1, 0], "spine": [0, 1, 0], "chest": [0, 1, 0],
-        "neck": [0, 1, 0], "head": [0, 1, 0],
-        "shoulderL": [-1, 0, 0], "upperArmL": [-1, 0, 0],
-        "foreArmL": [-1, 0, 0], "handL": [-1, 0, 0],
-        "shoulderR": [1, 0, 0], "upperArmR": [1, 0, 0],
-        "foreArmR": [1, 0, 0], "handR": [1, 0, 0],
-        "thighL": [-0.04, -1, 0], "shinL": [-0.04, -1, 0], "footL": [0, 0, 1],
-        "thighR": [0.04, -1, 0], "shinR": [0.04, -1, 0], "footR": [0, 0, 1]
-    ]
     private var jointEntities: [String: Entity] = [:]
     private var jointBaseTransforms: [String: Transform] = [:]
     private let partsJointNames = [
@@ -706,12 +695,8 @@ final class CharacterController {
 
             let q0 = simd_quatf(ix: s0[1], iy: s0[2], iz: s0[3], r: s0[4])
             let q1 = simd_quatf(ix: s1[1], iy: s1[2], iz: s1[3], r: s1[4])
-            let qLocal = simd_slerp(q0, q1, alpha)
-
-            // VMD 旋转在骨骼局部空间（局部 Y 沿骨方向），换算成世界轴旋转。
-            let restAxis = simd_normalize(vmdRestAxes[name] ?? SIMD3<Float>(0, 1, 0))
-            let rest = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: restAxis)
-            let q = rest * qLocal * rest.inverse
+            // Blender 已按 MMD 原生骨骼轴重定向并换算到 RealityKit 坐标，这里直接用。
+            let q = simd_slerp(q0, q1, alpha)
 
             var transform = base
             transform.rotation = base.rotation * q
