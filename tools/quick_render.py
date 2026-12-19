@@ -97,10 +97,12 @@ def main() -> int:
     ap.add_argument("--cols", type=int, default=4)
     args = ap.parse_args()
 
-    # 与 skin_mesh_usdz.py 保持一致：预览也用仓库银月体积模型。
+    # 与 skin_mesh_usdz.py 保持一致：预览也用正式 DCC 角色资产。
     if Path(args.src).name == "yinyue_head.glb":
-        args.src = "assets/yinyue/yinyue_volume.glb"
-        args.tex = "assets/yinyue/yinyue_atlas.png"
+        from prepare_dcc_asset import prepare
+        dcc_glb, dcc_tex = prepare()
+        args.src = str(dcc_glb)
+        args.tex = str(dcc_tex)
 
     import trimesh
 

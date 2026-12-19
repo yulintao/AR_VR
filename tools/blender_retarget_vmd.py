@@ -134,7 +134,7 @@ def main():
             ])
 
     payload = {
-        "sourceModel": "IRIS OUT -> YinYue",
+        "sourceModel": "IRIS OUT -> Aurora",
         "fps": 30.0,
         "sampleStep": float(STEP),
         "maxFrame": float(max_frame),
