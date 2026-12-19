@@ -67,12 +67,36 @@ def main():
         export_animation=True,
         export_materials=True,
         export_uvmaps=True,
+        export_global_up_selection="Y",
     )
     try:
         bpy.ops.wm.usd_export(export_textures=True, **kwargs)
     except TypeError:
         bpy.ops.wm.usd_export(**kwargs)
-    print("EXPORTED", OUT, OUT.stat().st_size, "bytes", "action", action.name)
+
+    # Blender 的 USDZ 导出器仍写 Z-up，RealityKit 会把它当 Y-up 导致角色趴着。
+    # 用 pxr 改写 stage 的 upAxis 后重新打包，贴图从原包里取出。
+    import tempfile
+    import zipfile
+    from pxr import Usd, UsdGeom, UsdUtils
+
+    stage = Usd.Stage.Open(str(OUT))
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
+    with tempfile.TemporaryDirectory() as td:
+        usda = Path(td) / "yinyue_animated.usda"
+        stage.GetRootLayer().Export(str(usda))
+        del stage
+        with zipfile.ZipFile(OUT) as z:
+            for item in z.namelist():
+                if item.lower().endswith((".png", ".jpg", ".jpeg")):
+                    target = Path(td) / item
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(z.read(item))
+        OUT.unlink()
+        if not UsdUtils.CreateNewUsdzPackage(str(usda), str(OUT)):
+            raise RuntimeError("USdz repackage failed")
+    print("EXPORTED", OUT, OUT.stat().st_size, "bytes", "action", action.name,
+          "upAxis", UsdGeom.GetStageUpAxis(Usd.Stage.Open(str(OUT))))
 
 
 if __name__ == "__main__":
