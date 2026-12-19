@@ -9,12 +9,10 @@ enum YinYueProfile {
 
     static let displayName = "银月"
     static let modelName = "yinyue"
-    /// 银月的真骨骼资产：CI 里用六视角剪影重建体积网格，再绑定骨骼、
-    /// 烘焙贴图、打一段待机动画，导出带 UsdSkel 的 USDZ。
-    /// 当前 Meshy 产出的图集质量不达标（灰绿碎片、只有脸部可用），默认关闭，
-    /// 改用精绘立牌。等正式美术资产到位再打开。
+    /// 银月的真骨骼资产：CI 里用 Meshy 真网格 + 重做后的干净贴图，
+    /// 生成带 UsdSkel 骨骼与待机动画的 USDZ。这是默认的 3D 角色。
     static let riggedModelName = "yinyue_skinned"
-    static let useRiggedAsset = false
+    static let useRiggedAsset = true
 
     /// 体积模型：从正/侧/背三张立绘反推厚度生成的封闭网格。
     /// 它是有真实厚度的实体，绕过去看到的是侧面而不是换贴图。
@@ -23,8 +21,7 @@ enum YinYueProfile {
     /// 骨骼资产的兜底名。留一个常量是为了资产换名时不用改加载顺序。
     static let riggedBaseModelName = "yinyue_skinned"
     /// 打开时优先加载骨骼资产（有体积、会动、可 360° 看）。
-    /// 当前骨骼资产的贴图观感不过关，默认关闭，回到精绘立牌。
-    static let preferRiggedBase = false
+    static let preferRiggedBase = true
     /// 精绘立绘（透明底），立牌模式用；找不到时退回 USDZ 体块模型。
     static let billboardName = "yinyue_billboard"
     /// 备选立绘：保留狼耳设定的版本，改 `billboardName` 指向它即可切换。

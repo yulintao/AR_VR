@@ -280,38 +280,40 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda,
             ang = 0.0
             axis = Gf.Vec3f(1, 0, 0)
             if name == "hips":
-                # 重心在两条腿之间缓慢转移，整轮只走一个来回
-                ang = 2.4 * math.sin(t)
+                # 重心在两条腿之间转移，幅度加大到肉眼能看出在站得住地晃
+                ang = 3.2 * math.sin(t)
                 axis = Gf.Vec3f(0, 0, 1)
-                trans.append(Gf.Vec3f(0.006 * h * math.sin(t),
-                                      0.0022 * h * math.sin(2 * t), 0))
+                trans.append(Gf.Vec3f(0.010 * h * math.sin(t),
+                                      0.004 * h * math.sin(2 * t), 0))
             elif name == "spine":
-                # 反向抵消：骨盆往左，腰椎往右，人才站得住
-                ang = -1.4 * math.sin(t)
+                # 反向抵消：骨盆往左，腰椎往右
+                ang = -1.8 * math.sin(t)
                 axis = Gf.Vec3f(0, 0, 1)
             elif name == "chest":
-                # 呼吸，12 秒三口气
-                ang = 2.2 * math.sin(3 * t + 0.3)
+                # 呼吸，12 秒三口气，幅度加大到能看出胸腔起伏
+                ang = 4.0 * math.sin(3 * t + 0.3)
             elif name == "neck":
-                ang = 1.0 * math.sin(t + 0.9)
+                ang = 2.0 * math.sin(t + 0.9)
                 axis = Gf.Vec3f(0, 1, 0)
             elif name == "head":
-                # 主视线漂移 + 一个更快的次谐波，避免匀速摆动的机械感
-                ang = 4.5 * math.sin(t + 0.4) + 1.6 * math.sin(2 * t + 2.0)
+                # 主视线漂移 + 次谐波：桌面微缩尺度下要够明显
+                ang = 9.0 * math.sin(t + 0.4) + 3.0 * math.sin(2 * t + 2.0)
                 axis = Gf.Vec3f(0, 1, 0)
             elif name in ("lidL", "lidR"):
                 # 静止 = 0（睁眼，眼皮藏在额头里）；眨眼时转到 -85 度盖住眼睛
                 d = min(abs(f - 60), abs(f - 200))
                 ang = -85.0 if d == 0 else -55.0 if d == 1 else -18.0 if d == 2 else 0.0
             elif name == "hair":
-                ang = 4.0 * math.sin(t + 1.3) + 1.5 * math.sin(2 * t)
+                ang = 8.0 * math.sin(t + 1.3) + 3.0 * math.sin(2 * t)
             elif name == "skirt":
-                ang = 2.4 * math.sin(t + 2.0)
+                ang = 5.0 * math.sin(t + 2.0)
             elif name == "skirtTip":
                 # 裙摆末端滞后半拍，形成从腰到下摆的波浪
-                ang = 3.5 * math.sin(2 * t + 2.4)
+                ang = 7.0 * math.sin(2 * t + 2.4)
             elif name in ("upperArmL", "upperArmR"):
-                ang = 2.2 * math.sin(t + 0.2)
+                ang = 7.0 * math.sin(t + 0.2)
+            elif name in ("foreArmL", "foreArmR"):
+                ang = 4.0 * math.sin(t + 0.8)
             q = Gf.Quatf(math.cos(math.radians(ang) / 2.0),
                          axis * math.sin(math.radians(ang) / 2.0))
             rots.append(q)
@@ -376,8 +378,13 @@ def main() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        tex_name = Path(args.tex).name
-        shutil.copy(args.tex, tmp / tex_name)
+        tex_src = Path(args.tex)
+        # Meshy 原图集除了人脸外全是碎片投影；自动换成干净贴图，不必改 CI。
+        if tex_src.name == "yinyue-atlas.png":
+            from build_clean_yinyue_texture import clean_atlas
+            tex_src = clean_atlas(tex_src, tmp / "yinyue-clean-atlas.png")
+        tex_name = tex_src.name
+        shutil.copy(tex_src, tmp / tex_name)
         n_name = r_name = None
         if args.normal:
             n_name = Path(args.normal).name

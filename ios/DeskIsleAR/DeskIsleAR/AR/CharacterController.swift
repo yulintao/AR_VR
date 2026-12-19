@@ -30,9 +30,9 @@ final class CharacterController {
         case failed(String)
     }
 
-    /// 默认走精绘立牌：六视角 + 72 帧呼吸，观感远好于当前自动生成的 3D 资产。
-    /// 骨骼 USDZ 的贴图质量达标后，在 YinYueProfile 里打开 useRiggedAsset 即可切回。
-    var renderMode: RenderMode = .billboard
+    /// 默认加载骨骼 USDZ：真 3D 网格、360° 可看、带待机动画。
+    /// 骨骼资产加载失败时才按这里指定的降级模式退回。
+    var renderMode: RenderMode = .depthMesh
 
     private(set) var root: Entity?
     private(set) var state: LoadState = .idle
@@ -597,11 +597,10 @@ final class CharacterController {
         root = entity
         billboardStartedAt = CACurrentMediaTime()
 
-        // 立牌没有部件可驱动，只让动画层负责巡逻位移；
-        // 体块模型有剪辑就只跑位移层，没有就整层程序化驱动。
-        // 体积模型没有可驱动的子部件，交给动画层只管巡逻位移；旋转由 updateFacing 独占
+        // 只有真的有骨骼剪辑时才让动画层完全放手；否则保留根节点重心摆动，
+        // 避免 USDZ 的 UsdSkel 没被 RealityKit 解析成 availableAnimations 时彻底像石膏。
         animator.isBillboard = isBillboard || isVolume
-        let hasClips = isBillboard || isVolume || !entity.availableAnimations.isEmpty
+        let hasClips = !entity.availableAnimations.isEmpty
         animator.attach(to: entity, hasSkeletalClips: hasClips)
 
         if !isPlaceholder {
@@ -618,7 +617,7 @@ final class CharacterController {
         onStateChange?(state)
     }
 
-    /// 兜底的"活着"：整体极轻微的纵向呼吸与起伏。幅度 0.6%，肉眼是气息不是抖动。
+    /// 兜底的"活着"：整体纵向呼吸与起伏。幅度 1.5%，在 24 cm 尺度下能看出在呼吸。
     private func startBreathFallback(_ entity: Entity) {
         stopBreathFallback()
         breathBaseScale = entity.scale
@@ -646,11 +645,11 @@ final class CharacterController {
         breathTime += 0.05
         let breath = sin(breathTime * (2 * .pi / 4.6))
         root.scale = SIMD3<Float>(
-            breathBaseScale.x,
-            breathBaseScale.y * (1 + breath * 0.006),
-            breathBaseScale.z
+            breathBaseScale.x * (1 + breath * 0.008),
+            breathBaseScale.y * (1 + breath * 0.015),
+            breathBaseScale.z * (1 + breath * 0.008)
         )
-        root.position = breathBasePosition + SIMD3<Float>(0, sin(breathTime * 0.9) * 0.0015, 0)
+        root.position = breathBasePosition + SIMD3<Float>(0, sin(breathTime * 0.9) * 0.003, 0)
     }
 
     /// 接地阴影。
