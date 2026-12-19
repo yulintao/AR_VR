@@ -54,8 +54,8 @@ final class ARStageController: NSObject, ObservableObject {
     private var isRotatingCharacter = false
     private var lastPanX: CGFloat = 0
 
-    /// 打开摄像头后自动把角色放到桌上，用户不必先点一下屏幕。
-    var autoPlacement: Bool = true
+    /// 不再自动放置：启动后直接点屏幕，点哪里角色站哪里。
+    var autoPlacement: Bool = false
     private var didAutoPlace = false
     private var autoPlaceTask: Task<Void, Never>?
 
@@ -95,7 +95,9 @@ final class ARStageController: NSObject, ObservableObject {
         let overlay = ARCoachingOverlayView()
         overlay.session = view.session
         overlay.goal = .horizontalPlane
-        overlay.activatesAutomatically = true
+        // 不需要用户举着手机找平面：点击屏幕时由 PlacementController 直接算虚拟桌面。
+        overlay.activatesAutomatically = false
+        overlay.isHidden = true
         overlay.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(overlay)
         NSLayoutConstraint.activate([
@@ -141,7 +143,7 @@ final class ARStageController: NSObject, ObservableObject {
                 self.hint = "角色加载失败：\(message)"
             case .idle:
                 self.phase = .readyToPlace
-                self.hint = "点桌面放置"
+                self.hint = "点屏幕放置"
             }
         }
     }
@@ -175,7 +177,7 @@ final class ARStageController: NSObject, ObservableObject {
         runSession()
         surfaceText = ""
         phase = .scanning
-        hint = "重新扫描中，请对准桌面"
+        hint = "点屏幕放置银月"
     }
 
     // MARK: - 图片追踪
@@ -264,7 +266,7 @@ final class ARStageController: NSObject, ObservableObject {
         }
 
         guard let result = placement.placement(at: point, in: arView) else {
-            hint = isImageTracking ? "扫图模式：把镜头对准那张图" : "没找到平面，慢一点移动手机再试"
+            hint = isImageTracking ? "扫图模式：把镜头对准那张图" : "点屏幕上你想放的位置"
             return
         }
 
@@ -512,7 +514,7 @@ extension ARStageController: ARSessionDelegate {
             switch trackingState {
             case .normal:
                 self.phase = .readyToPlace
-                self.hint = self.isImageTracking ? "把镜头对准那张图" : "正在把银月放到桌上"
+                self.hint = self.isImageTracking ? "把镜头对准那张图" : "点屏幕放置银月"
                 self.scheduleAutoPlace()
             case .limited(let reason):
                 self.hint = reason == .initializing ? "正在建立空间，请缓慢移动" : "跟踪受限，找有纹理的地面"

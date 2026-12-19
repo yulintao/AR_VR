@@ -52,14 +52,60 @@ struct PlacementController {
         }
 
         guard let frame = arView.session.currentFrame else { return nil }
+        return virtualPlacement(at: point, in: arView, frame: frame)
+    }
+
+    /// 没有识别到平面时，依然按手指点位放人：
+    /// 从屏幕点反投影一条射线，与"相机下方 25 cm 的虚拟桌面"求交。
+    /// 这样无需举着手机扫来扫去，点哪儿角色就站哪儿。
+    private func virtualPlacement(at point: CGPoint, in arView: ARView, frame: ARFrame) -> Placement {
         let camera = frame.camera.transform
-        let forward = -SIMD3<Float>(camera.columns.2.x, camera.columns.2.y, camera.columns.2.z)
-        var flat = SIMD3<Float>(forward.x, 0, forward.z)
-        if simd_length(flat) < 0.001 { flat = SIMD3<Float>(0, 0, -1) }
-        let position = camera.translation + normalize(flat) * 0.4
+        let size = arView.bounds.size
+        let w = max(size.width, 1)
+        let h = max(size.height, 1)
+        let ndc = SIMD4<Float>(
+            Float(point.x / w) * 2 - 1,
+            1 - Float(point.y / h) * 2,
+            -1,
+            1
+        )
+        let inverseProjection = simd_inverse(frame.camera.projectionMatrix)
+        var cameraPoint = simd_mul(inverseProjection, ndc)
+        cameraPoint /= cameraPoint.w
+
+        let dirCamera = SIMD3<Float>(cameraPoint.x, cameraPoint.y, cameraPoint.z)
+        let dirWorld = SIMD3<Float>(
+            camera.columns.0.x * dirCamera.x + camera.columns.1.x * dirCamera.y + camera.columns.2.x * dirCamera.z,
+            camera.columns.0.y * dirCamera.x + camera.columns.1.y * dirCamera.y + camera.columns.2.y * dirCamera.z,
+            camera.columns.0.z * dirCamera.x + camera.columns.1.z * dirCamera.y + camera.columns.2.z * dirCamera.z
+        )
+        let direction = simd_length(dirWorld) > 0.0001 ? simd_normalize(dirWorld) : SIMD3<Float>(0, 0, -1)
+
+        let eye = camera.translation
+        let tableY = eye.y - 0.25
+        let position: SIMD3<Float>
+        let distance: Float
+
+        if direction.y < -0.05 {
+            let t = (tableY - eye.y) / direction.y
+            distance = min(max(t, 0.15), 3.0)
+            position = eye + direction * distance
+        } else {
+            // 点在屏幕上半部（射线朝上）时没有交点：退到正前方 0.5 m 的桌面高度。
+            var forward = SIMD3<Float>(-camera.columns.2.x, 0, -camera.columns.2.z)
+            if simd_length(forward) < 0.001 { forward = SIMD3<Float>(0, 0, -1) }
+            forward = simd_normalize(forward)
+            distance = 0.5
+            position = SIMD3<Float>(
+                eye.x + forward.x * distance,
+                tableY,
+                eye.z + forward.z * distance
+            )
+        }
+
         var transform = matrix_identity_float4x4
-        transform.columns.3 = SIMD4<Float>(position.x, max(position.y, 0), position.z, 1)
-        return Placement(transform: transform, surface: .fallback, distance: 0.4)
+        transform.columns.3 = SIMD4<Float>(position.x, position.y, position.z, 1)
+        return Placement(transform: transform, surface: .fallback, distance: distance)
     }
 
     /// 让角色的朝向对准用户，而不是沿用平面的随机朝向。

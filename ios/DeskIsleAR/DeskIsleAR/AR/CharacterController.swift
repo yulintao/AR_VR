@@ -63,6 +63,8 @@ final class CharacterController {
     private var dancePlayback: AnimationPlaybackController?
     /// 从单独的 yinyue_dance.usdz 里取出的舞蹈剪辑，避免依赖多剪辑暴露行为。
     private var danceClip: AnimationResource?
+    /// 诊断用：当前实际会用的舞蹈剪辑来源。
+    private var danceClipSource: String = "程序化"
 
     /// Swift 侧全身舞蹈驱动。不依赖 RealityKit 是否暴露 USDZ 的额外剪辑。
     private(set) var isDancing = false
@@ -113,10 +115,7 @@ final class CharacterController {
     /// 真机诊断：舞蹈剪辑到底来自哪条路径，HUD 上直接看得到。
     var animationDiagnostics: String {
         let names = root?.availableAnimations.map { $0.name ?? "(unnamed)" } ?? []
-        let source = danceClip != nil
-            ? "独立舞"
-            : (names.contains { $0.lowercased().contains("dance") } ? "包内舞" : "程序舞")
-        return "\(source) · 剪辑\(names.count)"
+        return "\(danceClipSource)舞 · 剪辑\(names.count)"
     }
 
     // MARK: - 放置
@@ -262,6 +261,7 @@ final class CharacterController {
         }
         stopAllAnimations()
         danceClip = nil
+        danceClipSource = "程序化"
         animator.stop()
         stopBreathFallback()
         currentAnchor?.removeFromParent()
@@ -334,8 +334,9 @@ final class CharacterController {
         }
     }
 
-    /// 播放舞蹈：优先用独立舞蹈 USDZ 的骨骼剪辑，其次用主资产里的 Dance 剪辑，
-    /// 最后仍有 Swift 侧根变换舞步兜底。停掉 Idle 再播，避免两套剪辑抢骨架。
+    /// 播放舞蹈：优先用主资产里的 Dance 剪辑。它和当前实体共享同一套骨架路径，
+    /// 关节才会真的被驱动；独立 USDZ 的剪辑只在主资产没暴露 Dance 时兜底。
+    /// 最后仍有 Swift 侧根变换舞步，但那只是视觉兜底，不等于关节动画。
     func playDance() {
         guard let root, !isDancing else { return }
         stopBreathFallback()
@@ -347,13 +348,16 @@ final class CharacterController {
         danceBaseRotation = root.transform.rotation
         danceBaseScale = root.scale
 
-        let clip = danceClip
-            ?? root.availableAnimations.first { $0.name?.lowercased().contains("dance") == true }
+        let mainClip = root.availableAnimations.first {
+            $0.name?.lowercased().contains("dance") == true
+        }
+        let clip = mainClip ?? danceClip
+        danceClipSource = mainClip != nil ? "包内" : (danceClip != nil ? "独立" : "程序化")
         if let clip {
             dancePlayback = root.playAnimation(clip.repeat(), transitionDuration: 0.15)
-            print("[Character] 播放舞蹈剪辑：\(clip.name ?? "(unnamed)")")
+            print("[Character] 播放舞蹈剪辑（\(danceClipSource)）：\(clip.name ?? "(unnamed)")")
         } else {
-            print("[Character] 没有舞蹈剪辑，使用根变换舞步")
+            print("[Character] 没有舞蹈剪辑，只使用根变换舞步")
         }
 
         let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
@@ -742,6 +746,7 @@ final class CharacterController {
         // 换模型/换锚点时旧播放控制器不能留着，否则会继续驱动已被移除的实体。
         stopAllAnimations()
         danceClip = nil
+        danceClipSource = "程序化"
 
         anchor.addChild(entity)
         root = entity
@@ -763,6 +768,7 @@ final class CharacterController {
         if !isPlaceholder {
             let names = entity.availableAnimations.map { $0.name ?? "(unnamed)" }
             print("[Character] availableAnimations: \(names)")
+            danceClipSource = names.contains { $0.lowercased().contains("dance") } ? "包内" : "程序化"
             if names.isEmpty {
                 startBreathFallback(entity)
             }
@@ -779,6 +785,9 @@ final class CharacterController {
                         $0.name?.lowercased().contains("dance") == true
                     } ?? danceEntity.availableAnimations.first
                     self.danceClip = clip
+                    if self.danceClipSource == "程序化" && clip != nil {
+                        self.danceClipSource = "独立"
+                    }
                     print("[Character] 独立舞蹈剪辑：\(clip?.name ?? "无")")
                 }
             }
