@@ -303,10 +303,15 @@ final class ARStageController: NSObject, ObservableObject {
         }
     }
 
-    /// HUD「跳舞」按钮：播放 USDZ 里的 dance 剪辑。
+    /// HUD「跳舞」按钮：再点一次停止。
     func dance() {
-        character.playDance()
-        speak("看好了。只跳这一次。")
+        if character.isDancing {
+            character.stopDance()
+            hint = "跳完了"
+        } else {
+            character.playDance()
+            speak("看好了。只跳这一次。")
+        }
     }
 
     @objc private func handleReset(_ recognizer: UITapGestureRecognizer) {

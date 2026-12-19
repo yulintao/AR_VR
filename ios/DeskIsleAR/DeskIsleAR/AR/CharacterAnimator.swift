@@ -37,6 +37,8 @@ final class CharacterAnimator: NSObject {
 
     private(set) var isRunning = false
     private(set) var isPatrolling = false
+    /// 舞蹈由 CharacterController 的定时器独占根节点变换，动画层期间让开。
+    var isDancing = false
 
     // MARK: - 状态
 
@@ -145,6 +147,11 @@ final class CharacterAnimator: NSObject {
             }
         }
 
+        if isDancing {
+            // 根节点交给舞蹈定时器；骨骼剪辑仍可继续驱动关节。
+            updateGlanceTarget(dt: dt)
+            return
+        }
         applyBreathing()
         updateGlanceTarget(dt: dt)
         applyHead(dt: dt)
@@ -158,8 +165,8 @@ final class CharacterAnimator: NSObject {
     /// 身体随之横向偏移 5–8 mm、轻微上下浮动——少了这个，角色就像被钉住。
     private func applyRootWeightShift() {
         guard let root, !isPatrolling else { return }
-        let lateral = sin(time * (2 * .pi / 9.0)) * 0.0055
-        let bob = sin(time * (2 * .pi / 4.2)) * 0.0011
+        let lateral = sin(time * (2 * .pi / 9.0)) * 0.008
+        let bob = sin(time * (2 * .pi / 4.2)) * 0.002
         root.position = baseRootPosition + SIMD3<Float>(lateral, bob, 0)
     }
 

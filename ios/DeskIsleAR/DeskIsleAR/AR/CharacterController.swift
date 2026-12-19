@@ -57,6 +57,14 @@ final class CharacterController {
     private var breathBaseScale: SIMD3<Float> = SIMD3<Float>(repeating: 1)
     private var breathBasePosition: SIMD3<Float> = .zero
 
+    /// Swift 侧全身舞蹈驱动。不依赖 RealityKit 是否暴露 USDZ 的额外剪辑。
+    private(set) var isDancing = false
+    private var danceTimer: Timer?
+    private var danceTime: Float = 0
+    private var danceBasePosition: SIMD3<Float> = .zero
+    private var danceBaseRotation: simd_quatf = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+    private var danceBaseScale: SIMD3<Float> = SIMD3<Float>(repeating: 1)
+
     /// 当前桌前是否已经站着人。自动放置逻辑靠它判断要不要再放一次。
     var isPlaced: Bool { root != nil }
     /// 深度建模任务，换放置位置时取消上一次，避免旧结果盖到新锚点上。
@@ -231,6 +239,7 @@ final class CharacterController {
 
     func remove() {
         animator.stop()
+        stopDance()
         stopBreathFallback()
         currentAnchor?.removeFromParent()
         currentAnchor = nil
@@ -283,11 +292,60 @@ final class CharacterController {
         manualYaw += deltaYaw
     }
 
-    /// 播放舞蹈剪辑。USDZ 里没有 dance 剪辑时静默退回程序化摆动。
+    /// 播放舞蹈。Swift 侧驱动根节点做完整可见的全身动作，
+    /// 同时尝试叠加 USDZ 里的 dance 骨骼剪辑（若 RealityKit 暴露了它）。
     func playDance() {
-        guard root != nil else { return }
-        animator.play(.reacting, duration: 4.0)
+        guard let root, !isDancing else { return }
+        stopBreathFallback()
+        isDancing = true
+        animator.isDancing = true
+        danceTime = 0
+        danceBasePosition = root.position
+        danceBaseRotation = root.transform.rotation
+        danceBaseScale = root.scale
         playClip(matching: ["dance"], loop: true)
+
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tickDance() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        danceTimer = timer
+    }
+
+    func stopDance() {
+        guard isDancing else { return }
+        isDancing = false
+        animator.isDancing = false
+        danceTimer?.invalidate()
+        danceTimer = nil
+        root?.position = danceBasePosition
+        root?.transform.rotation = danceBaseRotation
+        root?.scale = danceBaseScale
+        if let root, root.availableAnimations.isEmpty {
+            startBreathFallback(root)
+        }
+    }
+
+    private func tickDance() {
+        guard isDancing, let root else { return }
+        danceTime += 1.0 / 30.0
+        let beat = danceTime * (2 * .pi / 0.6)          // 100 BPM 两拍
+        let sway = sin(danceTime * (2 * .pi / 1.2))
+        let lateral = sway * 0.012
+        let bob = abs(sin(beat)) * 0.006
+        let yaw = sway * 0.22
+        let roll = sin(danceTime * (2 * .pi / 2.4)) * 0.08
+        let pump = 1.0 + abs(sin(beat)) * 0.02
+
+        root.position = danceBasePosition + SIMD3<Float>(lateral, bob, 0)
+        root.transform.rotation = danceBaseRotation
+            * simd_quatf(angle: yaw, axis: [0, 1, 0])
+            * simd_quatf(angle: roll, axis: [0, 0, 1])
+        root.scale = SIMD3<Float>(
+            danceBaseScale.x * pump,
+            danceBaseScale.y * pump,
+            danceBaseScale.z * pump
+        )
     }
 
     /// 让角色转向相机。
@@ -295,6 +353,8 @@ final class CharacterController {
     /// 体块模型则按 `followsCameraYaw` 决定要不要转。
     func updateFacing(cameraTransform: simd_float4x4) {
         guard let root else { return }
+        // 舞蹈期间根节点由 tickDance 独占，避免每帧朝向写入抵消舞步。
+        guard !isDancing else { return }
 
         // 体积模型：朝向锁死在放置时对准相机的那一版，绕桌走一圈看到的是它真正的
         // 侧面和背面，而不是换贴图。动作只给呼吸起伏和极慢的左右摆动。
@@ -625,8 +685,12 @@ final class CharacterController {
         }
         // 有骨骼剪辑就让 RealityKit 播；万一这份 USDZ 的 UsdSkel 没被解析成剪辑，
         // 至少还能靠整体呼吸动起来，不至于站着像一尊石膏。
-        if !isPlaceholder, entity.availableAnimations.isEmpty {
-            startBreathFallback(entity)
+        if !isPlaceholder {
+            let names = entity.availableAnimations.map { $0.name ?? "(unnamed)" }
+            print("[Character] availableAnimations: \(names)")
+            if names.isEmpty {
+                startBreathFallback(entity)
+            }
         }
         state = .ready(usedPlaceholder: isPlaceholder)
         onStateChange?(state)
@@ -656,7 +720,7 @@ final class CharacterController {
     }
 
     private func tickBreath() {
-        guard let root else { return }
+        guard let root, !isDancing else { return }
         breathTime += 0.05
         let breath = sin(breathTime * (2 * .pi / 4.6))
         // 只驱动缩放：位置统一交给 CharacterAnimator 的重心/巡逻层，
