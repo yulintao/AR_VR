@@ -30,9 +30,9 @@ final class CharacterController {
         case failed(String)
     }
 
-    /// 默认走深度建模：单目深度估计出真实起伏，再自己拼 USDZ。
-    /// 建模失败或设备不支持时，自动退回立牌，不会出现空桌。
-    var renderMode: RenderMode = .depthMesh
+    /// 默认走精绘立牌：六视角 + 72 帧呼吸，观感远好于当前自动生成的 3D 资产。
+    /// 骨骼 USDZ 的贴图质量达标后，在 YinYueProfile 里打开 useRiggedAsset 即可切回。
+    var renderMode: RenderMode = .billboard
 
     private(set) var root: Entity?
     private(set) var state: LoadState = .idle
@@ -110,9 +110,12 @@ final class CharacterController {
 
         let targetHeight = YinYueProfile.realWorldHeight
 
-        // 真资产优先：只要 Bundle 里放了带骨骼的 yinyue_rigged.usdz，就直接用它，
-        // 立牌自动退成兜底方案。这样美术交付了正式模型，代码一行都不用改。
-        if let rigged = assetURL ?? Bundle.main.url(forResource: YinYueProfile.riggedModelName, withExtension: "usdz") {
+        // 拍照造角色传进来的 assetURL 始终优先；包内骨骼资产则由开关控制，
+        // 避免当前贴图质量不达标的 USDZ 把精绘立牌挤掉。
+        let bundledRigged = YinYueProfile.useRiggedAsset
+            ? Bundle.main.url(forResource: YinYueProfile.riggedModelName, withExtension: "usdz")
+            : nil
+        if let rigged = assetURL ?? bundledRigged {
             isBillboard = false
             // 骨骼资产是实体：朝向锁死，绕桌一圈看到的是真侧面和真背面
             isVolume = true
