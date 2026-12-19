@@ -471,16 +471,14 @@ final class CharacterController {
     private func tickDance() {
         guard isDancing, let root else { return }
         danceTime += 1.0 / 30.0
-        // 与 USDZ 骨骼剪辑对齐：120 BPM、两拍一个左右往返。
-        let beat = danceTime * (2 * .pi / 0.5)
-        let sway = sin(danceTime * (2 * .pi / 1.0))
-        // 根变换只做重心打拍。手臂/腿的大幅动作交给骨骼剪辑，
-        // 否则整体跳得太猛，会把关节动作完全盖过去。
-        let lateral = sway * 0.008
-        let bob = abs(sin(beat)) * 0.004
-        let yaw = sway * 0.10
-        let roll = sin(danceTime * (2 * .pi / 2.0)) * 0.04
-        let pump = 1.0 + abs(sin(beat)) * 0.012
+        // GETCHA 的推进感：150 BPM，两拍一个左右往返，重心跟着上下弹。
+        let beat = danceTime * (2 * .pi / 0.4)
+        let sway = sin(beat * 0.5)
+        let lateral = sway * 0.010
+        let bob = abs(sin(beat * 2)) * 0.005
+        let yaw = sway * 0.12
+        let roll = sin(beat) * 0.05
+        let pump = 1.0 + abs(sin(beat * 2)) * 0.015
 
         // 重心打拍作用在真正可见的实体上。
         let target: Entity
@@ -506,48 +504,64 @@ final class CharacterController {
         }
     }
 
-    /// 对标「MikuのGETCHA」的能量：手臂交替前点/上挥、侧步顶胯、头部打拍，
-    /// 直接写分部件实体的关节变换，不依赖 RealityKit 是否暴露动画剪辑。
+    /// 对标「MikuのGETCHA」的能量：150 BPM、不对称交替点手、屈膝侧步、
+    /// 转头看手、身体起伏。直接写分部件实体的关节变换，不依赖动画剪辑暴露。
     private func applyPartsJointDance() {
-        let beat = danceTime * (2 * .pi / 0.5)
-        let side = sin(beat)
+        let beat = danceTime * (2 * .pi / 0.4)
         let h: Float = 1.72
         let rad = Float.pi / 180
+        let z = SIMD3<Float>(0, 0, 1)
+        let y = SIMD3<Float>(0, 1, 0)
+        let x = SIMD3<Float>(1, 0, 0)
 
-        func set(_ name: String, _ degrees: Float, _ axis: SIMD3<Float>,
+        func rot(_ degrees: Float, _ axis: SIMD3<Float>) -> simd_quatf {
+            simd_quatf(angle: degrees * rad, axis: axis)
+        }
+        func set(_ name: String, _ q: simd_quatf,
                  _ translation: SIMD3<Float> = .zero) {
             guard let entity = jointEntities[name], var base = jointBaseTransforms[name] else { return }
-            base.rotation = base.rotation * simd_quatf(angle: degrees * rad, axis: axis)
+            base.rotation = base.rotation * q
             base.translation += translation
             entity.transform = base
         }
+        // 比正弦更"脆"的重音曲线，避免全身像钟摆一样齐刷刷摆。
+        func accent(_ v: Float) -> Float { v * abs(v) }
 
-        let zAxis = SIMD3<Float>(0, 0, 1)
-        let yAxis = SIMD3<Float>(0, 1, 0)
-        let xAxis = SIMD3<Float>(1, 0, 0)
+        let s = accent(sin(beat))
+        let phrase = sin(beat * 0.5)
+        let bounce = abs(sin(beat * 2))
+        let liftL = max(0, s)
+        let liftR = max(0, -s)
 
-        set("hips", 8 * side, zAxis, SIMD3<Float>(0.015 * h * side, 0.004 * h * (1 - cos(2 * beat)), 0))
-        set("spine", -5 * side, zAxis)
-        set("chest", 7 * sin(beat + 1), yAxis)
-        set("neck", 4 * side, zAxis)
-        set("head", 8 * sin(beat + 0.6), yAxis)
-        set("shoulderL", 3 * sin(beat + 0.4), zAxis)
-        set("shoulderR", -3 * sin(beat + 0.4), zAxis)
-        set("upperArmL", 17.5 + 87.5 * side, zAxis)
-        set("upperArmR", -17.5 - 87.5 * side, zAxis)
-        set("foreArmL", 25 + 15 * sin(beat + 0.7), zAxis)
-        set("foreArmR", -25 - 15 * sin(beat + 0.7), zAxis)
-        set("handL", 12 * sin(beat + 1.2), zAxis)
-        set("handR", -12 * sin(beat + 1.2), zAxis)
-        set("hair", 12 * sin(beat + 1.0), xAxis)
-        set("skirt", 10 * sin(beat + 1.3), xAxis)
-        set("skirtTip", 16 * sin(beat + 1.8), xAxis)
-        set("thighL", 14 * sin(beat), xAxis)
-        set("thighR", 14 * sin(beat + .pi), xAxis)
-        set("shinL", 10 * sin(beat + 0.5), xAxis)
-        set("shinR", 10 * sin(beat + .pi + 0.5), xAxis)
-        set("footL", 6 * sin(beat + 0.8), xAxis)
-        set("footR", 6 * sin(beat + .pi + 0.8), xAxis)
+        set("hips",
+            rot(10 * s, z) * rot(8 * phrase, y),
+            SIMD3<Float>(0.018 * h * s, 0.006 * h * bounce, 0))
+        set("spine", rot(-7 * s, z) * rot(-5 * phrase, y))
+        set("chest", rot(14 * sin(beat + 0.5), y) * rot(5 * bounce, x))
+        set("neck", rot(6 * sin(beat + 0.8), y) * rot(5 * sin(beat * 2), x))
+        set("head", rot(14 * sin(beat + 0.8), y) * rot(6 * s, z))
+
+        set("shoulderL", rot(5 * sin(beat + 0.3), z))
+        set("shoulderR", rot(-5 * sin(beat + 0.3), z))
+        // 左右反相：一只手点下去时另一只手抬起来，不再两边同时上举。
+        set("upperArmL", rot(20 + 80 * s, z))
+        set("upperArmR", rot(-20 + 80 * s, z))
+        set("foreArmL", rot(30 + 25 * sin(beat + 0.7), z))
+        set("foreArmR", rot(-30 - 25 * sin(beat + 0.7), z))
+        set("handL", rot(18 * sin(beat + 1.2), z))
+        set("handR", rot(-18 * sin(beat + 1.2), z))
+
+        // 头发跟着身体滞后一点点即可，幅度太大会像被风吹散。
+        set("hair", rot(5 * sin(beat + 1.0), x))
+        set("skirt", rot(8 * sin(beat + 1.3), x))
+        set("skirtTip", rot(12 * sin(beat + 1.8), x))
+
+        set("thighL", rot(24 * s + 10 * liftL, x))
+        set("thighR", rot(-24 * s + 10 * liftR, x))
+        set("shinL", rot(8 + 22 * liftL, x))
+        set("shinR", rot(8 + 22 * liftR, x))
+        set("footL", rot(6 * sin(beat + 0.8) + 8 * liftL, x))
+        set("footR", rot(6 * sin(beat + .pi + 0.8) + 8 * liftR, x))
     }
 
     /// 让角色转向相机。
