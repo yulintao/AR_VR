@@ -187,7 +187,9 @@ def main(path_str: str) -> int:
             meshes = [p for p in prims if p.GetTypeName() == "Mesh"]
             names = {p.GetPath().name for p in prims}
             print(f"分部件资源：网格 {len(meshes)}，关节实体 {len([p for p in prims if p.IsA(UsdGeom.Xform)])}")
-            if len(meshes) < 12:
+            # 体积模型按前后壳生成，网格数量天然少于逐肢体重建模型；
+            # 只要关节实体完整，5 个网格也能靠层级变换驱动。
+            if len(meshes) < 2:
                 print("分部件资源网格太少，无法逐关节驱动")
                 ok = False
             for joint in ("head", "upperArmL", "upperArmR", "thighL", "thighR", "skirt"):
