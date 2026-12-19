@@ -157,9 +157,16 @@ def make_textured_material(stage, path, tex_name, normal_name=None, rough_name=N
     mat = UsdShade.Material.Define(stage, path)
     surface = UsdShade.Shader.Define(stage, path.AppendChild("PreviewSurface"))
     surface.CreateIdAttr("UsdPreviewSurface")
-    surface.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.62)
+    # 丝带/蕾丝要有细高光，皮肤不能 plastic：粗糙度压到 0.48，
+    # 再叠一层薄清漆，AR 环境光下才有层次而不是一片粉白。
+    surface.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.48)
     surface.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.0)
-    surface.CreateInput("useSpecularWorkflow", Sdf.ValueTypeNames.Int).Set(0)
+    surface.CreateInput("useSpecularWorkflow", Sdf.ValueTypeNames.Int).Set(1)
+    surface.CreateInput("specularColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(0.30, 0.30, 0.32))
+    surface.CreateInput("clearcoat", Sdf.ValueTypeNames.Float).Set(0.18)
+    surface.CreateInput("clearcoatRoughness", Sdf.ValueTypeNames.Float).Set(0.24)
+    # 极弱自发光只用来抬暗部，不参与贴图发光，避免看起来像塑料夜灯。
+    surface.CreateInput("emissiveColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(0.015, 0.013, 0.018))
 
     reader = UsdShade.Shader.Define(stage, path.AppendChild("stReader"))
     reader.CreateIdAttr("UsdPrimvarReader_float2")

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import trimesh
-from PIL import Image
+from PIL import Image, ImageEnhance, ImageFilter
 
 URL = "https://huggingface.co/datasets/WaifuAI/aurora/resolve/main/Aurora-rigged-70k.glb"
 CACHE = Path("assets/dcc/aurora-rigged-70k.glb")
@@ -54,6 +54,13 @@ def prepare() -> tuple[Path, Path]:
         raise SystemExit("[dcc] mesh has no baseColorTexture")
     if not isinstance(tex, Image.Image):
         tex = Image.open(tex) if hasattr(tex, "read") else Image.fromarray(np.asarray(tex))
+
+    # 原图整体偏灰白，蕾丝和发丝细节在 AR 环境光下会被冲淡。
+    # 轻度提饱和/对比再锐化，保留粉紫主色，不把皮肤推成橙色。
+    tex = tex.convert("RGB")
+    tex = ImageEnhance.Color(tex).enhance(1.16)
+    tex = ImageEnhance.Contrast(tex).enhance(1.07)
+    tex = tex.filter(ImageFilter.UnsharpMask(radius=1.2, percent=50, threshold=3))
 
     uv = getattr(mesh.visual, "uv", None)
     if uv is None:
