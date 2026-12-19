@@ -500,8 +500,13 @@ def write_parts_stage(V, F, uv, weights, tex_name, out_usda, bones):
                                 else f"/YinYue/{name}")
         return path_cache[name]
 
-    # 每个面归到权重最大的骨骼，避免同一张面在两个关节里各画一次。
-    face_bone = np.argmax(weights[F].sum(axis=1), axis=1)
+    # 关节附近的面同时放到主骨骼和次骨骼里，旋转时两边互相遮住缝隙。
+    face_weights = weights[F].sum(axis=1)
+    face_top = np.argsort(-face_weights, axis=1)[:, :2]
+    face_primary = face_top[:, 0]
+    face_secondary = face_top[:, 1]
+    totals = face_weights.sum(axis=1)
+    share = face_weights[np.arange(len(F)), face_secondary] / np.maximum(totals, 1e-9)
 
     mat = make_textured_material(stage, "/YinYue/Materials/Body", tex_name)
 
@@ -511,13 +516,15 @@ def write_parts_stage(V, F, uv, weights, tex_name, out_usda, bones):
         local_head = a - (head_of[parent] if parent else np.zeros(3))
         xform.AddTranslateOp().Set(Gf.Vec3d(*[float(x) for x in local_head]))
 
-        selected = np.flatnonzero(face_bone == j)
+        is_primary = face_primary == j
+        is_secondary = (face_secondary == j) & (share > 0.12)
+        selected = np.flatnonzero(is_primary | is_secondary)
         if selected.size == 0:
             continue
+        sign = np.where(is_primary[selected], 1.0, -1.0)
         faces = F[selected]
         vids, inverse = np.unique(faces.reshape(-1), return_inverse=True)
         local_faces = inverse.reshape(-1, 3)
-        local_pts = V[vids] - a
 
         fn = np.cross(V[faces[:, 1]] - V[faces[:, 0]], V[faces[:, 2]] - V[faces[:, 0]])
         vn = np.zeros((len(vids), 3), dtype=np.float64)
@@ -526,6 +533,16 @@ def write_parts_stage(V, F, uv, weights, tex_name, out_usda, bones):
         ln = np.linalg.norm(vn, axis=1)
         ln[ln == 0] = 1.0
         vn = vn / ln[:, None]
+
+        # 主/次骨骼各复制一份关节面，沿法线微量错开，避免静止时 z-fighting。
+        sign_vertex = np.zeros(len(vids), dtype=np.float64)
+        counts = np.zeros(len(vids), dtype=np.float64)
+        for k in range(3):
+            np.add.at(sign_vertex, local_faces[:, k], sign)
+            np.add.at(counts, local_faces[:, k], 1.0)
+        counts[counts == 0] = 1.0
+        sign_vertex /= counts
+        local_pts = V[vids] - a + vn * (0.0004 * sign_vertex[:, None])
 
         pts = Vt.Vec3fArray([Gf.Vec3f(*[float(x) for x in p]) for p in local_pts])
         mesh = UsdGeom.Mesh.Define(stage, f"{bone_path}/Mesh")
