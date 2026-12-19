@@ -92,59 +92,59 @@ final class CharacterController {
         DanceKeyframe(time: 0.0, rotations: [
             "hips": 0, "spine": 0, "chest": 0, "neck": 0, "head": 0,
             "shoulderL": 0, "shoulderR": 0,
-            "upperArmL": 95, "upperArmR": -95, "foreArmL": 20, "foreArmR": -20,
-            "handL": 5, "handR": -5, "thighL": 8, "thighR": -8,
+            "upperArmL": 55, "upperArmR": -55, "foreArmL": 70, "foreArmR": -70,
+            "handL": 8, "handR": -8, "thighL": 5, "thighR": -5,
             "shinL": 5, "shinR": 5, "footL": 0, "footR": 0
         ], hip: .zero),
         DanceKeyframe(time: 0.5, rotations: [
-            "hips": 8, "spine": -5, "chest": -10, "neck": 6, "head": 12,
-            "shoulderL": 4, "shoulderR": -2,
-            "upperArmL": -45, "upperArmR": -60, "foreArmL": 50, "foreArmR": -30,
-            "handL": 12, "handR": -10, "thighL": 25, "thighR": -10,
-            "shinL": 12, "shinR": 5, "footL": 6, "footR": 0
-        ], hip: SIMD3<Float>(0.017, 0.007, 0)),
+            "hips": 5, "spine": -3, "chest": -8, "neck": 5, "head": 10,
+            "shoulderL": 3, "shoulderR": -2,
+            "upperArmL": 20, "upperArmR": -50, "foreArmL": 25, "foreArmR": -85,
+            "handL": 10, "handR": -12, "thighL": 12, "thighR": -5,
+            "shinL": 8, "shinR": 5, "footL": 4, "footR": 0
+        ], hip: SIMD3<Float>(0.010, 0.004, 0)),
         DanceKeyframe(time: 1.0, rotations: [
-            "hips": -8, "spine": 5, "chest": 10, "neck": -6, "head": -12,
-            "shoulderL": -2, "shoulderR": 4,
-            "upperArmL": 70, "upperArmR": 40, "foreArmL": 45, "foreArmR": 40,
-            "handL": -8, "handR": 10, "thighL": -10, "thighR": 20,
-            "shinL": 5, "shinR": 12, "footL": 0, "footR": 6
-        ], hip: SIMD3<Float>(-0.017, 0, 0)),
+            "hips": -5, "spine": 3, "chest": 8, "neck": -5, "head": -10,
+            "shoulderL": -2, "shoulderR": 3,
+            "upperArmL": 30, "upperArmR": -30, "foreArmL": 90, "foreArmR": -90,
+            "handL": -8, "handR": 10, "thighL": -5, "thighR": 10,
+            "shinL": 5, "shinR": 8, "footL": 0, "footR": 4
+        ], hip: SIMD3<Float>(-0.010, 0, 0)),
         DanceKeyframe(time: 1.5, rotations: [
-            "hips": 5, "spine": -3, "chest": 5, "neck": 4, "head": 8,
+            "hips": 6, "spine": -3, "chest": 5, "neck": 4, "head": 8,
             "shoulderL": 3, "shoulderR": -3,
-            "upperArmL": 20, "upperArmR": -20, "foreArmL": 60, "foreArmR": -60,
-            "handL": 15, "handR": -15, "thighL": 5, "thighR": -25,
-            "shinL": 5, "shinR": 18, "footL": 0, "footR": 8
-        ], hip: SIMD3<Float>(0.014, 0.010, 0)),
+            "upperArmL": 40, "upperArmR": -15, "foreArmL": 85, "foreArmR": -25,
+            "handL": 12, "handR": -10, "thighL": 5, "thighR": -15,
+            "shinL": 5, "shinR": 12, "footL": 0, "footR": 6
+        ], hip: SIMD3<Float>(0.009, 0.006, 0)),
         DanceKeyframe(time: 2.0, rotations: [
             "hips": 0, "spine": 0, "chest": 0, "neck": 0, "head": 0,
             "shoulderL": 0, "shoulderR": 0,
-            "upperArmL": 105, "upperArmR": -105, "foreArmL": 15, "foreArmR": -15,
-            "handL": 0, "handR": 0, "thighL": 20, "thighR": 20,
-            "shinL": 25, "shinR": 25, "footL": 5, "footR": 5
-        ], hip: SIMD3<Float>(0, -0.007, 0)),
+            "upperArmL": 80, "upperArmR": -80, "foreArmL": 25, "foreArmR": -25,
+            "handL": 0, "handR": 0, "thighL": 10, "thighR": 10,
+            "shinL": 15, "shinR": 15, "footL": 3, "footR": 3
+        ], hip: SIMD3<Float>(0, -0.004, 0)),
         DanceKeyframe(time: 2.5, rotations: [
-            "hips": -10, "spine": 6, "chest": 15, "neck": -4, "head": -8,
-            "shoulderL": -3, "shoulderR": 3,
-            "upperArmL": -55, "upperArmR": 55, "foreArmL": 35, "foreArmR": -35,
-            "handL": 10, "handR": -10, "thighL": -20, "thighR": 10,
-            "shinL": 14, "shinR": 6, "footL": 6, "footR": 0
-        ], hip: SIMD3<Float>(-0.021, 0.009, 0)),
+            "hips": -8, "spine": 4, "chest": 10, "neck": -3, "head": -8,
+            "shoulderL": -2, "shoulderR": 2,
+            "upperArmL": 50, "upperArmR": -50, "foreArmL": 80, "foreArmR": -80,
+            "handL": 8, "handR": -8, "thighL": -12, "thighR": 12,
+            "shinL": 10, "shinR": 10, "footL": 4, "footR": 4
+        ], hip: SIMD3<Float>(-0.012, 0.005, 0)),
         DanceKeyframe(time: 3.0, rotations: [
-            "hips": 8, "spine": -5, "chest": -12, "neck": 7, "head": 15,
-            "shoulderL": 4, "shoulderR": -2,
-            "upperArmL": 60, "upperArmR": -35, "foreArmL": 70, "foreArmR": -20,
-            "handL": 18, "handR": -8, "thighL": 10, "thighR": -20,
-            "shinL": 8, "shinR": 16, "footL": 3, "footR": 8
-        ], hip: SIMD3<Float>(0.021, 0, 0)),
+            "hips": 6, "spine": -3, "chest": -8, "neck": 5, "head": 12,
+            "shoulderL": 3, "shoulderR": -2,
+            "upperArmL": 25, "upperArmR": -20, "foreArmL": 95, "foreArmR": -30,
+            "handL": 12, "handR": -8, "thighL": 12, "thighR": -8,
+            "shinL": 8, "shinR": 10, "footL": 3, "footR": 5
+        ], hip: SIMD3<Float>(0.012, 0, 0)),
         DanceKeyframe(time: 3.5, rotations: [
             "hips": 0, "spine": 0, "chest": 0, "neck": 0, "head": 0,
             "shoulderL": 0, "shoulderR": 0,
-            "upperArmL": 10, "upperArmR": -10, "foreArmL": 10, "foreArmR": -10,
+            "upperArmL": 45, "upperArmR": -45, "foreArmL": 40, "foreArmR": -40,
             "handL": 0, "handR": 0, "thighL": -5, "thighR": 5,
             "shinL": 5, "shinR": 5, "footL": 0, "footR": 0
-        ], hip: SIMD3<Float>(0, 0.003, 0))
+        ], hip: SIMD3<Float>(0, 0.002, 0))
     ]
 
     private let danceLoopDuration: Float = 4.0
@@ -615,7 +615,8 @@ final class CharacterController {
             ? (phase - a.time) / span
             : (phase - a.time + danceLoopDuration) / span
         let t = min(max(raw, 0), 1)
-        let eased = t * t * (3 - 2 * t)
+        // 五次缓动：起停更柔，中间更快，减少机械感。
+        let eased = t * t * t * (t * (t * 6 - 15) + 10)
 
         for (name, axis) in axes {
             let r0 = a.rotations[name] ?? 0
