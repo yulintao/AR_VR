@@ -19,10 +19,8 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import math
 import os
-import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -547,18 +545,12 @@ def main() -> int:
         if not UsdUtils.CreateNewUsdzPackage(str(usda_path), str(out)):
             raise RuntimeError("CreateNewUsdzPackage 失败")
 
-        # 单独再打一份"只播舞蹈"的 USDZ：把 animationSource 从 Idle 改指向 Dance。
-        # 这样即使 RealityKit 不把同一文件里的多个 SkelAnimation 暴露成剪辑，
-        # Swift 侧也能从这份小资源稳定拿到舞蹈 AnimationResource。
-        # 贴图换成 1×1 白点，避免 25 MB 主贴图再复制一份进包。
-        dot = tmp / "dot.png"
-        dot.write_bytes(base64.b64decode(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=="
-        ))
+        # 单独再打一份"舞蹈实体"：同一套网格/骨架/贴图，只把 animationSource
+        # 从 Idle 改指向 Dance。Swift 在主资产没暴露 Dance 时直接显示这份实体，
+        # 动画目标路径和实体完全同源，关节一定会被骨骼动画驱动。
         dance_text = usda_path.read_text(encoding="utf-8")
         dance_text = dance_text.replace("</YinYue/Anim>", "</YinYue/Dance>")
         dance_text = dance_text.replace('"/YinYue/Anim"', '"/YinYue/Dance"')
-        dance_text = re.sub(r"@\./[^@]+\.png@", "@./dot.png@", dance_text)
         dance_usda = tmp / "yinyue_dance.usda"
         dance_usda.write_text(dance_text, encoding="utf-8")
         dance_out = out.with_name("yinyue_dance.usdz")

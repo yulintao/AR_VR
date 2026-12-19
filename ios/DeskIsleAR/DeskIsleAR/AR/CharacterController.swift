@@ -61,7 +61,10 @@ final class CharacterController {
     private var idlePlayback: AnimationPlaybackController?
     private var effectPlayback: AnimationPlaybackController?
     private var dancePlayback: AnimationPlaybackController?
-    /// 从单独的 yinyue_dance.usdz 里取出的舞蹈剪辑，避免依赖多剪辑暴露行为。
+    /// 从单独的 yinyue_dance.usdz 里取出的舞蹈实体。主资产没暴露 Dance 时直接显示它，
+    /// 动画目标路径与实体同源，关节一定会被骨骼动画驱动。
+    private var danceEntity: Entity?
+    private var isUsingDanceEntity = false
     private var danceClip: AnimationResource?
     /// 诊断用：当前实际会用的舞蹈剪辑来源。
     private var danceClipSource: String = "程序化"
@@ -260,6 +263,9 @@ final class CharacterController {
             danceTimer = nil
         }
         stopAllAnimations()
+        danceEntity?.removeFromParent()
+        danceEntity = nil
+        isUsingDanceEntity = false
         danceClip = nil
         danceClipSource = "程序化"
         animator.stop()
@@ -351,12 +357,30 @@ final class CharacterController {
         let mainClip = root.availableAnimations.first {
             $0.name?.lowercased().contains("dance") == true
         }
-        let clip = mainClip ?? danceClip
-        danceClipSource = mainClip != nil ? "包内" : (danceClip != nil ? "独立" : "程序化")
-        if let clip {
-            dancePlayback = root.playAnimation(clip.repeat(), transitionDuration: 0.15)
-            print("[Character] 播放舞蹈剪辑（\(danceClipSource)）：\(clip.name ?? "(unnamed)")")
+        if let mainClip {
+            // 主资产剪辑和当前实体同骨架，直接用它。
+            isUsingDanceEntity = false
+            danceClipSource = "包内"
+            dancePlayback = root.playAnimation(mainClip.repeat(), transitionDuration: 0.15)
+            print("[Character] 播放舞蹈剪辑（包内）：\(mainClip.name ?? "(unnamed)")")
+        } else if let danceEntity,
+                  let ownClip = danceEntity.availableAnimations.first(where: {
+                      $0.name?.lowercased().contains("dance") == true
+                  }) ?? danceEntity.availableAnimations.first {
+            // 主资产没暴露 Dance：直接显示舞蹈实体，动画目标路径与它完全同源。
+            root.isHidden = true
+            danceEntity.isHidden = false
+            danceEntity.scale = root.scale
+            danceEntity.position = root.position
+            danceEntity.transform.rotation = root.transform.rotation
+            isUsingDanceEntity = true
+            danceClipSource = "独立"
+            dancePlayback = danceEntity.playAnimation(ownClip.repeat(), transitionDuration: 0.15)
+            print("[Character] 显示舞蹈实体并播放：\(ownClip.name ?? "(unnamed)")")
         } else {
+            // 两条骨骼路径都没有剪辑，只剩根变换舞步兜底。
+            isUsingDanceEntity = false
+            danceClipSource = "程序化"
             print("[Character] 没有舞蹈剪辑，只使用根变换舞步")
         }
 
@@ -375,6 +399,14 @@ final class CharacterController {
         danceTimer = nil
         dancePlayback?.stop()
         dancePlayback = nil
+        if isUsingDanceEntity {
+            danceEntity?.isHidden = true
+            danceEntity?.position = danceBasePosition
+            danceEntity?.transform.rotation = danceBaseRotation
+            danceEntity?.scale = danceBaseScale
+            isUsingDanceEntity = false
+        }
+        root?.isHidden = false
         root?.position = danceBasePosition
         root?.transform.rotation = danceBaseRotation
         root?.scale = danceBaseScale
@@ -407,11 +439,13 @@ final class CharacterController {
         let roll = sin(danceTime * (2 * .pi / 2.0)) * 0.04
         let pump = 1.0 + abs(sin(beat)) * 0.012
 
-        root.position = danceBasePosition + SIMD3<Float>(lateral, bob, 0)
-        root.transform.rotation = danceBaseRotation
+        // 显示舞蹈实体时，重心打拍要作用在可见实体上，不能作用在隐藏的原实体上。
+        let target: Entity = (isUsingDanceEntity ? danceEntity : nil) ?? root
+        target.position = danceBasePosition + SIMD3<Float>(lateral, bob, 0)
+        target.transform.rotation = danceBaseRotation
             * simd_quatf(angle: yaw, axis: [0, 1, 0])
             * simd_quatf(angle: roll, axis: [0, 0, 1])
-        root.scale = SIMD3<Float>(
+        target.scale = SIMD3<Float>(
             danceBaseScale.x * pump,
             danceBaseScale.y * pump,
             danceBaseScale.z * pump
@@ -747,6 +781,9 @@ final class CharacterController {
 
         // 换模型/换锚点时旧播放控制器不能留着，否则会继续驱动已被移除的实体。
         stopAllAnimations()
+        danceEntity?.removeFromParent()
+        danceEntity = nil
+        isUsingDanceEntity = false
         danceClip = nil
         danceClipSource = "程序化"
 
@@ -775,22 +812,34 @@ final class CharacterController {
                 startBreathFallback(entity)
             }
 
-            // 独立舞蹈资源只有一份动画源，RealityKit 不需要"多剪辑暴露"行为。
+            // 独立舞蹈资源用同一套 USDA，只把动画源改成 Dance。
+            // 加载成隐藏实体备用：主资产不暴露 Dance 时直接显示它，关节动画必定同源。
             if let danceURL = Bundle.main.url(forResource: "yinyue_dance", withExtension: "usdz") {
                 Task { @MainActor [weak self] in
                     guard let self, self.root === entity else { return }
-                    guard let danceEntity = try? await Entity.load(contentsOf: danceURL) else {
+                    guard let loaded = try? await Entity.load(contentsOf: danceURL) else {
                         print("[Character] 独立舞蹈资源加载失败")
                         return
                     }
-                    let clip = danceEntity.availableAnimations.first {
+                    loaded.name = "character.dance"
+                    loaded.scale = entity.scale
+                    loaded.position = entity.position
+                    loaded.transform.rotation = entity.transform.rotation
+                    if #available(iOS 18.0, *) {
+                        loaded.components.set(GroundingShadowComponent(castsShadow: true))
+                    }
+                    loaded.isHidden = true
+                    anchor.addChild(loaded)
+                    self.danceEntity = loaded
+
+                    let clip = loaded.availableAnimations.first {
                         $0.name?.lowercased().contains("dance") == true
-                    } ?? danceEntity.availableAnimations.first
+                    } ?? loaded.availableAnimations.first
                     self.danceClip = clip
                     if self.danceClipSource == "程序化" && clip != nil {
                         self.danceClipSource = "独立"
                     }
-                    print("[Character] 独立舞蹈剪辑：\(clip?.name ?? "无")")
+                    print("[Character] 独立舞蹈实体就绪：\(clip?.name ?? "无")")
                 }
             }
         }
