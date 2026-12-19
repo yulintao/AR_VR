@@ -291,15 +291,12 @@ final class CharacterController {
                 root.transform.rotation = simd_quatf(angle: cameraYaw, axis: [0, 1, 0])
             }
 
+            // 缩放只能由动画层/兜底呼吸写；这里再写一次会互相覆盖，肉眼就是闪动。
+            // 巡逻时朝向也交给动画层，避免每帧被这里的慢摆覆盖。
+            guard !animator.isPatrolling else { return }
             let now = CACurrentMediaTime()
             let t = Float(now - billboardStartedAt)
-            let breathe = sin(t * 1.15)
             let nod = now < speakUntil ? sin(Float(now) * 6.0) * 0.010 : 0
-            root.scale = SIMD3<Float>(
-                volumeBaseScale * (1 + breathe * 0.006),
-                volumeBaseScale * (1 + breathe * 0.010),
-                volumeBaseScale * (1 + breathe * 0.006)
-            )
             root.transform.rotation = simd_quatf(
                 angle: (frontYaw ?? cameraYaw) + sin(t * 0.5) * 0.045 + nod,
                 axis: [0, 1, 0]
@@ -582,9 +579,10 @@ final class CharacterController {
         }
 
         // 让脚底落在锚点平面上，而不是模型原点。
+        // 额外抬 2 mm：LiDAR 网格遮挡体也在桌面高度，贴太紧会 z-fighting 闪烁。
         let minY = bounds.min.y.isFinite ? bounds.min.y : 0
         let bottomOffset = minY * entity.scale.y
-        entity.position = [0, -bottomOffset, 0]
+        entity.position = [0, -bottomOffset + 0.002, 0]
 
         // 碰撞体与输入组件只用于点击检测；iOS 18 以下走屏幕投影判定，见 isTapOnCharacter。
         if #available(iOS 18.0, *) {
@@ -644,12 +642,13 @@ final class CharacterController {
         guard let root else { return }
         breathTime += 0.05
         let breath = sin(breathTime * (2 * .pi / 4.6))
+        // 只驱动缩放：位置统一交给 CharacterAnimator 的重心/巡逻层，
+        // 两个循环同时写 root.position 会互相覆盖，表现为高频闪动。
         root.scale = SIMD3<Float>(
             breathBaseScale.x * (1 + breath * 0.008),
             breathBaseScale.y * (1 + breath * 0.015),
             breathBaseScale.z * (1 + breath * 0.008)
         )
-        root.position = breathBasePosition + SIMD3<Float>(0, sin(breathTime * 0.9) * 0.003, 0)
     }
 
     /// 接地阴影。
