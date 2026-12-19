@@ -72,6 +72,8 @@ final class CharacterController {
     private var danceBasePosition: SIMD3<Float> = .zero
     private var danceBaseRotation: simd_quatf = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
     private var danceBaseScale: SIMD3<Float> = SIMD3<Float>(repeating: 1)
+    /// 当前跳的是 USDZ 内置骨骼剪辑，还是 Swift 侧根变换兜底。两者不能同时写根节点。
+    private var usesSkeletalDance = false
 
     /// 当前桌前是否已经站着人。自动放置逻辑靠它判断要不要再放一次。
     var isPlaced: Bool { root != nil }
@@ -255,6 +257,7 @@ final class CharacterController {
         if isDancing {
             isDancing = false
             animator.isDancing = false
+            usesSkeletalDance = false
             danceTimer?.invalidate()
             danceTimer = nil
         }
@@ -326,15 +329,19 @@ final class CharacterController {
     func rotate(by deltaYaw: Float) {
         guard root != nil else { return }
         manualYaw += deltaYaw
-        // 舞蹈期间 updateFacing 会让开，手动转头要直接写进舞蹈基准朝向。
+        let yaw = simd_quatf(angle: deltaYaw, axis: [0, 1, 0])
+        // 骨骼舞蹈期间 updateFacing 和 tickDance 都让开，手动旋转要直接落到根节点。
         if isDancing {
-            danceBaseRotation = danceBaseRotation * simd_quatf(angle: deltaYaw, axis: [0, 1, 0])
+            danceBaseRotation = danceBaseRotation * yaw
+            if usesSkeletalDance {
+                root?.transform.rotation = danceBaseRotation
+            }
         }
     }
 
-    /// 播放舞蹈：优先用主资产里的 Dance 剪辑。它和当前实体共享同一套骨架路径，
-    /// 关节才会真的被驱动；独立 USDZ 的剪辑只在主资产没暴露 Dance 时兜底。
-    /// 最后仍有 Swift 侧根变换舞步，但那只是视觉兜底，不等于关节动画。
+    /// 播放舞蹈：优先播单一蒙皮 USDZ 内置的骨骼剪辑。剪辑存在时根节点完全交给
+    /// RealityKit，不再叠加 Swift 侧重心抖动，否则两套不同节拍会把 IRIS OUT 动作
+    /// 拽得别扭。只有完全没有可播剪辑时才退回根变换舞步。
     func playDance() {
         guard let root, !isDancing else { return }
         stopBreathFallback()
@@ -352,14 +359,18 @@ final class CharacterController {
         } ?? root.availableAnimations.first
         if let mainClip {
             // 单一蒙皮 USDZ 内置的骨骼动画：角色保持完整，关节由 RealityKit 蒙皮驱动。
+            // 这条路径不启动 tickDance，避免另一套节拍的根变换把舞蹈拉扯得别扭。
+            usesSkeletalDance = true
             danceClipSource = "包内"
             dancePlayback = root.playAnimation(mainClip.repeat(), transitionDuration: 0.15)
             print("[Character] 播放骨骼动画剪辑：\(mainClip.name ?? "(unnamed)")")
-        } else {
-            // 没有可播骨骼动画时，只驱动整个实体的重心。
-            danceClipSource = "根舞"
-            print("[Character] 未发现可播骨骼剪辑，使用稳定根变换舞蹈")
+            return
         }
+
+        // 没有可播骨骼动画时，只驱动整个实体的重心。
+        usesSkeletalDance = false
+        danceClipSource = "根舞"
+        print("[Character] 未发现可播骨骼剪辑，使用稳定根变换舞蹈")
 
         let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tickDance() }
@@ -372,6 +383,7 @@ final class CharacterController {
         guard isDancing else { return }
         isDancing = false
         animator.isDancing = false
+        usesSkeletalDance = false
         danceTimer?.invalidate()
         danceTimer = nil
         dancePlayback?.stop()
@@ -423,7 +435,7 @@ final class CharacterController {
     /// 体块模型则按 `followsCameraYaw` 决定要不要转。
     func updateFacing(cameraTransform: simd_float4x4) {
         guard let root else { return }
-        // 舞蹈期间根节点由 tickDance 独占，避免每帧朝向写入抵消舞步。
+        // 舞蹈期间根节点由骨骼剪辑或 tickDance 独占，避免每帧朝向写入抵消舞步。
         guard !isDancing else { return }
 
         // 体积模型：朝向锁死在放置时对准相机的那一版，绕桌走一圈看到的是它真正的
