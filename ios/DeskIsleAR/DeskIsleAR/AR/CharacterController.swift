@@ -57,6 +57,13 @@ final class CharacterController {
     private var breathBaseScale: SIMD3<Float> = SIMD3<Float>(repeating: 1)
     private var breathBasePosition: SIMD3<Float> = .zero
 
+    /// RealityKit 的播放控制器。不显式停掉 Idle 再播 Dance，两个剪辑会互相抢骨架。
+    private var idlePlayback: AnimationPlaybackController?
+    private var effectPlayback: AnimationPlaybackController?
+    private var dancePlayback: AnimationPlaybackController?
+    /// 从单独的 yinyue_dance.usdz 里取出的舞蹈剪辑，避免依赖多剪辑暴露行为。
+    private var danceClip: AnimationResource?
+
     /// Swift 侧全身舞蹈驱动。不依赖 RealityKit 是否暴露 USDZ 的额外剪辑。
     private(set) var isDancing = false
     private var danceTimer: Timer?
@@ -101,6 +108,15 @@ final class CharacterController {
         }
         guard isBillboard else { return "" }
         return String(format: "%@ · δ %.0f°", billboardViewLabel, billboardDeltaDegrees)
+    }
+
+    /// 真机诊断：舞蹈剪辑到底来自哪条路径，HUD 上直接看得到。
+    var animationDiagnostics: String {
+        let names = root?.availableAnimations.map { $0.name ?? "(unnamed)" } ?? []
+        let source = danceClip != nil
+            ? "独立舞"
+            : (names.contains { $0.lowercased().contains("dance") } ? "包内舞" : "程序舞")
+        return "\(source) · 剪辑\(names.count)"
     }
 
     // MARK: - 放置
@@ -238,8 +254,15 @@ final class CharacterController {
     }
 
     func remove() {
+        if isDancing {
+            isDancing = false
+            animator.isDancing = false
+            danceTimer?.invalidate()
+            danceTimer = nil
+        }
+        stopAllAnimations()
+        danceClip = nil
         animator.stop()
-        stopDance()
         stopBreathFallback()
         currentAnchor?.removeFromParent()
         currentAnchor = nil
@@ -263,19 +286,34 @@ final class CharacterController {
         animator.setPatrolling(enabled)
     }
 
-    /// 低版本系统没有 InputTargetComponent 时的点击判定：把角色脚底投影到屏幕，
-/// 用手指位置的距离判断。桌面微缩场景下 44 pt 的容差够用。
-    func isTapOnCharacter(at point: CGPoint, in arView: ARView, tolerance: CGFloat = 44) -> Bool {
+    /// 低版本系统或碰撞体没命中时的点击判定。
+    /// 之前只投影脚底并用 44 pt 圆区， desktop 微缩后点身体根本命中不了；
+    /// 现在投影包围盒八个角，得到屏幕矩形，点身体任意位置都能触发拖拽/说话。
+    func isTapOnCharacter(at point: CGPoint, in arView: ARView, tolerance: CGFloat = 16) -> Bool {
         guard let root else { return false }
-        let world = root.position(relativeTo: nil)
-        // 显式声明成可选：不同 SDK 里 project 的返回签名有 Optional / 非 Optional 两种。
-        let projectedPoint: CGPoint? = arView.project(world)
-        guard let projectedPoint else { return false }
-        guard projectedPoint.x.isFinite, projectedPoint.y.isFinite else { return false }
+        let bounds = root.visualBounds(relativeTo: nil)
+        guard bounds.extents.x > 0.0001, bounds.extents.y > 0.0001 else { return false }
 
-        let dx = Double(projectedPoint.x - point.x)
-        let dy = Double(projectedPoint.y - point.y)
-        return (dx * dx + dy * dy).squareRoot() <= Double(tolerance)
+        var minX = CGFloat.greatestFiniteMagnitude
+        var maxX = -CGFloat.greatestFiniteMagnitude
+        var minY = CGFloat.greatestFiniteMagnitude
+        var maxY = -CGFloat.greatestFiniteMagnitude
+        for x in [bounds.min.x, bounds.max.x] {
+            for y in [bounds.min.y, bounds.max.y] {
+                for z in [bounds.min.z, bounds.max.z] {
+                    // 显式声明成可选：不同 SDK 里 project 的返回签名有 Optional / 非 Optional 两种。
+                    let projected: CGPoint? = arView.project(SIMD3<Float>(x, y, z))
+                    guard let p = projected, p.x.isFinite, p.y.isFinite else { continue }
+                    minX = min(minX, p.x)
+                    maxX = max(maxX, p.x)
+                    minY = min(minY, p.y)
+                    maxY = max(maxY, p.y)
+                }
+            }
+        }
+        guard minX <= maxX, minY <= maxY else { return false }
+        return point.x >= minX - tolerance && point.x <= maxX + tolerance
+            && point.y >= minY - tolerance && point.y <= maxY + tolerance
     }
 
     /// 说话：有 speak 剪辑就播剪辑，没有就靠程序化点头，时长跟台词条一致。
@@ -290,20 +328,33 @@ final class CharacterController {
     func rotate(by deltaYaw: Float) {
         guard root != nil else { return }
         manualYaw += deltaYaw
+        // 舞蹈期间 updateFacing 会让开，手动转头要直接写进舞蹈基准朝向。
+        if isDancing {
+            danceBaseRotation = danceBaseRotation * simd_quatf(angle: deltaYaw, axis: [0, 1, 0])
+        }
     }
 
-    /// 播放舞蹈。Swift 侧驱动根节点做完整可见的全身动作，
-    /// 同时尝试叠加 USDZ 里的 dance 骨骼剪辑（若 RealityKit 暴露了它）。
+    /// 播放舞蹈：优先用独立舞蹈 USDZ 的骨骼剪辑，其次用主资产里的 Dance 剪辑，
+    /// 最后仍有 Swift 侧根变换舞步兜底。停掉 Idle 再播，避免两套剪辑抢骨架。
     func playDance() {
         guard let root, !isDancing else { return }
         stopBreathFallback()
+        stopAllAnimations()
         isDancing = true
         animator.isDancing = true
         danceTime = 0
         danceBasePosition = root.position
         danceBaseRotation = root.transform.rotation
         danceBaseScale = root.scale
-        playClip(matching: ["dance"], loop: true)
+
+        let clip = danceClip
+            ?? root.availableAnimations.first { $0.name?.lowercased().contains("dance") == true }
+        if let clip {
+            dancePlayback = root.playAnimation(clip.repeat(), transitionDuration: 0.15)
+            print("[Character] 播放舞蹈剪辑：\(clip.name ?? "(unnamed)")")
+        } else {
+            print("[Character] 没有舞蹈剪辑，使用根变换舞步")
+        }
 
         let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tickDance() }
@@ -318,12 +369,24 @@ final class CharacterController {
         animator.isDancing = false
         danceTimer?.invalidate()
         danceTimer = nil
+        dancePlayback?.stop()
+        dancePlayback = nil
         root?.position = danceBasePosition
         root?.transform.rotation = danceBaseRotation
         root?.scale = danceBaseScale
+        playIdle()
         if let root, root.availableAnimations.isEmpty {
             startBreathFallback(root)
         }
+    }
+
+    private func stopAllAnimations() {
+        idlePlayback?.stop()
+        idlePlayback = nil
+        effectPlayback?.stop()
+        effectPlayback = nil
+        dancePlayback?.stop()
+        dancePlayback = nil
     }
 
     private func tickDance() {
@@ -566,10 +629,14 @@ final class CharacterController {
     func playIdle() {
         guard let root else { return }
         animator.play(.idle)
+        idlePlayback?.stop()
         let idle = root.availableAnimations.first { $0.name?.lowercased().contains("idle") == true }
             ?? root.availableAnimations.first
-        guard let idle else { return }
-        root.playAnimation(idle.repeat(), transitionDuration: 0.4, startsPaused: false)
+        guard let idle else {
+            idlePlayback = nil
+            return
+        }
+        idlePlayback = root.playAnimation(idle.repeat(), transitionDuration: 0.4, startsPaused: false)
     }
 
     func playReaction() {
@@ -579,18 +646,21 @@ final class CharacterController {
     }
 
     /// 按名字挑一个剪辑播。找不到就静默返回，由程序化动作兜底。
-    private func playClip(matching keywords: [String], loop: Bool) {
-        guard let root else { return }
+    @discardableResult
+    private func playClip(matching keywords: [String], loop: Bool) -> AnimationPlaybackController? {
+        guard let root else { return nil }
         let clip = root.availableAnimations.first { animation in
             let name = animation.name?.lowercased() ?? ""
             return keywords.contains { name.contains($0) }
         }
-        guard let clip else { return }
-        root.playAnimation(
+        guard let clip else { return nil }
+        effectPlayback?.stop()
+        effectPlayback = root.playAnimation(
             loop ? clip.repeat() : clip,
             transitionDuration: 0.2,
             startsPaused: false
         )
+        return effectPlayback
     }
 
     // MARK: - 深度建模
@@ -668,6 +738,10 @@ final class CharacterController {
         }
         addGroundingShadow(to: entity, height: targetHeight)
 
+        // 换模型/换锚点时旧播放控制器不能留着，否则会继续驱动已被移除的实体。
+        stopAllAnimations()
+        danceClip = nil
+
         anchor.addChild(entity)
         root = entity
         billboardStartedAt = CACurrentMediaTime()
@@ -690,6 +764,22 @@ final class CharacterController {
             print("[Character] availableAnimations: \(names)")
             if names.isEmpty {
                 startBreathFallback(entity)
+            }
+
+            // 独立舞蹈资源只有一份动画源，RealityKit 不需要"多剪辑暴露"行为。
+            if let danceURL = Bundle.main.url(forResource: "yinyue_dance", withExtension: "usdz") {
+                Task { @MainActor [weak self] in
+                    guard let self, self.root === entity else { return }
+                    guard let danceEntity = try? await Entity.load(contentsOf: danceURL) else {
+                        print("[Character] 独立舞蹈资源加载失败")
+                        return
+                    }
+                    let clip = danceEntity.availableAnimations.first {
+                        $0.name?.lowercased().contains("dance") == true
+                    } ?? danceEntity.availableAnimations.first
+                    self.danceClip = clip
+                    print("[Character] 独立舞蹈剪辑：\(clip?.name ?? "无")")
+                }
             }
         }
         state = .ready(usedPlaceholder: isPlaceholder)

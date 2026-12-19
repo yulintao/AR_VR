@@ -11,6 +11,23 @@ from pxr import Usd, UsdGeom, UsdSkel
 
 MIN_JOINTS = 12  # 银月用 19 根骨骼，低于 12 说明骨架没导出来
 
+REQUIRED_CLIPS = ("Anim", "Dance", "Wave")
+
+
+def animation_array_issue(animation) -> str | None:
+    """检查每根骨骼只有一个旋转/平移值，数量错了 RealityKit 会丢弃剪辑。"""
+    joints = UsdSkel.Animation(animation).GetJointsAttr().Get() or []
+    if not joints:
+        return "没有 joints 属性"
+    for attr_name in ("rotations", "translations"):
+        attr = animation.GetAttribute(attr_name)
+        if not attr:
+            return f"缺少 {attr_name}"
+        values = attr.Get()
+        if values is None or len(values) != len(joints):
+            return f"{attr_name} 有 {0 if values is None else len(values)} 项，应为 {len(joints)}"
+    return None
+
 
 def main(path_str: str) -> int:
     path = Path(path_str)
@@ -53,11 +70,32 @@ def main(path_str: str) -> int:
             if times:
                 samples.append(len(times))
         print(f"  {animation.GetPath()} 关节 {len(joint_paths)}，最大关键帧数 {max(samples) if samples else 0}")
+        issue = animation_array_issue(animation)
+        if issue:
+            print(f"  动画数组不合法：{issue}")
+            ok = False
         if not samples:
             print("  没有任何关键帧，动画是空的")
             ok = False
         elif max(samples) < 2:
             print("  只有一个关键帧，播起来是静的")
+            ok = False
+
+    # 舞蹈不是"顺手多放一个 prim"：三个剪辑必须都被 animationSource 引用，
+    # 否则 RealityKit 只暴露 Idle，按钮点了也没有可见舞蹈。
+    clip_names = {prim.GetPath().name for prim in animations}
+    for clip in REQUIRED_CLIPS:
+        if clip not in clip_names:
+            print(f"缺少动画剪辑 {clip}")
+            ok = False
+    animation_sources = set()
+    for prim in stage.Traverse():
+        rel = UsdSkel.BindingAPI(prim).GetAnimationSourceRel()
+        if rel:
+            animation_sources.update(str(target) for target in rel.GetTargets())
+    for clip in REQUIRED_CLIPS:
+        if f"/YinYue/{clip}" not in animation_sources:
+            print(f"动画剪辑 {clip} 没有被 skel:animationSource 引用")
             ok = False
 
     # 贴图必须打进包里，否则 RealityKit 只能渲染成纯白
@@ -112,6 +150,30 @@ def main(path_str: str) -> int:
         else:
             print("  没有 UV，贴图用不上")
             ok = False
+
+    # 独立舞蹈资源是 Swift 侧的可靠回退：它必须真的把动画源指向 Dance。
+    dance_path = path.with_name("yinyue_dance.usdz")
+    if path.name != "yinyue_dance.usdz":
+        if not dance_path.exists():
+            print("缺少独立舞蹈资源 yinyue_dance.usdz")
+            ok = False
+        else:
+            dance_stage = Usd.Stage.Open(str(dance_path))
+            dance_anims = [p for p in dance_stage.Traverse() if p.IsA(UsdSkel.Animation)]
+            dance_sources = set()
+            for prim in dance_stage.Traverse():
+                rel = UsdSkel.BindingAPI(prim).GetAnimationSourceRel()
+                if rel:
+                    dance_sources.update(str(target) for target in rel.GetTargets())
+            print(f"独立舞蹈资源：动画 {len(dance_anims)}，动画源 {sorted(dance_sources)}")
+            if not any("/Dance" in target for target in dance_sources):
+                print("独立舞蹈资源没有把 animationSource 指向 Dance")
+                ok = False
+            for anim in dance_anims:
+                issue = animation_array_issue(anim)
+                if issue:
+                    print(f"  独立舞蹈资源动画数组不合法：{issue}")
+                    ok = False
 
     print("结论：", "通过" if ok else "不通过")
     return 0 if ok else 1

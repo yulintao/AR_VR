@@ -19,8 +19,10 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import math
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -357,12 +359,15 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda,
             for name in bone_names:
                 ang = 0.0
                 axis = Gf.Vec3f(1, 0, 0)
+                # 每根骨骼只写一个平移。之前 hips 分支先 append、末尾又 append，
+                # 24 骨的剪辑变成 25 个平移值，RealityKit 会直接丢弃整段动画。
+                translation = Gf.Vec3f(0, 0, 0)
                 if mode == "dance":
                     if name == "hips":
                         ang = 9.0 * math.sin(2 * t)
                         axis = Gf.Vec3f(0, 0, 1)
-                        trans.append(Gf.Vec3f(0.012 * h * math.sin(2 * t),
-                                              0.006 * h * math.sin(4 * t), 0))
+                        translation = Gf.Vec3f(0.012 * h * math.sin(2 * t),
+                                               0.006 * h * math.sin(4 * t), 0)
                     elif name == "spine":
                         ang = -5.0 * math.sin(2 * t)
                         axis = Gf.Vec3f(0, 0, 1)
@@ -407,7 +412,7 @@ def write_stage(V, F, uv, bone_names, parents, weights, tex_name, out_usda,
                 q = Gf.Quatf(math.cos(math.radians(ang) / 2.0),
                              axis * math.sin(math.radians(ang) / 2.0))
                 rots.append(q)
-                trans.append(Gf.Vec3f(0, 0, 0))
+                trans.append(translation)
             rots_all.append(Vt.QuatfArray(rots))
             trans_all.append(Vt.Vec3fArray(trans))
         extra.CreateRotationsAttr(rots_all[0])
@@ -505,7 +510,28 @@ def main() -> int:
             out.unlink()
         if not UsdUtils.CreateNewUsdzPackage(str(usda_path), str(out)):
             raise RuntimeError("CreateNewUsdzPackage 失败")
+
+        # 单独再打一份"只播舞蹈"的 USDZ：把 animationSource 从 Idle 改指向 Dance。
+        # 这样即使 RealityKit 不把同一文件里的多个 SkelAnimation 暴露成剪辑，
+        # Swift 侧也能从这份小资源稳定拿到舞蹈 AnimationResource。
+        # 贴图换成 1×1 白点，避免 25 MB 主贴图再复制一份进包。
+        dot = tmp / "dot.png"
+        dot.write_bytes(base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=="
+        ))
+        dance_text = usda_path.read_text(encoding="utf-8")
+        dance_text = dance_text.replace("</YinYue/Anim>", "</YinYue/Dance>")
+        dance_text = dance_text.replace('"/YinYue/Anim"', '"/YinYue/Dance"')
+        dance_text = re.sub(r"@\./[^@]+\.png@", "@./dot.png@", dance_text)
+        dance_usda = tmp / "yinyue_dance.usda"
+        dance_usda.write_text(dance_text, encoding="utf-8")
+        dance_out = out.with_name("yinyue_dance.usdz")
+        if dance_out.exists():
+            dance_out.unlink()
+        if not UsdUtils.CreateNewUsdzPackage(str(dance_usda), str(dance_out)):
+            raise RuntimeError("CreateNewUsdzPackage 失败")
     print(f"写出 {out}  {out.stat().st_size / 1024 / 1024:.2f} MB")
+    print(f"写出 {dance_out}  {dance_out.stat().st_size / 1024 / 1024:.2f} MB")
     return 0
 
 

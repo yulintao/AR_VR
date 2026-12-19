@@ -27,6 +27,8 @@ final class ARStageController: NSObject, ObservableObject {
     @Published private(set) var isUsingPlaceholder: Bool = false
     /// 立牌多角度切换的实时诊断：当前视图 + 方位角。真机上用来核对阈值和左右映射。
     @Published private(set) var viewDebug: String = ""
+    /// 动画诊断：舞蹈剪辑来自独立资源、主资产剪辑还是纯程序化兜底。
+    @Published private(set) var animationDebug: String = ""
     /// 图片追踪模式：角色站在一张现实里的图上，而不是靠平面点击。
     @Published private(set) var isImageTracking: Bool = false
     @Published var showsMesh: Bool = false {
@@ -500,6 +502,8 @@ extension ARStageController: ARSessionDelegate {
                 self.lastDebugUpdate = now
                 let debug = self.character.viewDiagnostics
                 if debug != self.viewDebug { self.viewDebug = debug }
+                let animation = self.character.animationDiagnostics
+                if animation != self.animationDebug { self.animationDebug = animation }
             }
 
             guard self.phase == .initializing || self.phase == .scanning || self.phase == .readyToPlace else {

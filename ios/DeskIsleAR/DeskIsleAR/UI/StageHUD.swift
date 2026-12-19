@@ -65,6 +65,9 @@ struct StageHUD: View {
                 if !stage.viewDebug.isEmpty {
                     tag(stage.viewDebug, highlighted: false)
                 }
+                if !stage.animationDebug.isEmpty {
+                    tag(stage.animationDebug, highlighted: false)
+                }
             }
         }
         .padding(.top, 52)
