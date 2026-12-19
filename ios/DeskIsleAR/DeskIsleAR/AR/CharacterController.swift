@@ -474,24 +474,25 @@ final class CharacterController {
         danceBaseRotation = root.transform.rotation
         danceBaseScale = root.scale
 
-        let mainClip = root.availableAnimations.first {
-            $0.name?.lowercased().contains("dance") == true
-        }
-        if !useVmdJointMotion {
-            // 稳定模式：只驱动整个实体的重心，完全不碰分部件关节。
-            isUsingDanceEntity = false
-            isUsingPartsEntity = false
-            isUsingVmdMotion = false
-            danceClipSource = "根舞"
-            print("[Character] 使用稳定根变换舞蹈（刚体关节驱动已关闭）")
-        } else if let mainClip {
-            // 主资产剪辑和当前实体同骨架，直接用它。
+        let mainClip = root.availableAnimations.first { animation in
+            let name = animation.name?.lowercased() ?? ""
+            return name.contains("dance") || name.contains("iris")
+        } ?? root.availableAnimations.first
+        if let mainClip {
+            // 单一蒙皮 USDZ 内置的骨骼动画：角色保持完整，关节由 RealityKit 蒙皮驱动。
             isUsingDanceEntity = false
             isUsingPartsEntity = false
             isUsingVmdMotion = false
             danceClipSource = "包内"
             dancePlayback = root.playAnimation(mainClip.repeat(), transitionDuration: 0.15)
-            print("[Character] 播放舞蹈剪辑（包内）：\(mainClip.name ?? "(unnamed)")")
+            print("[Character] 播放骨骼动画剪辑：\(mainClip.name ?? "(unnamed)")")
+        } else if !useVmdJointMotion {
+            // 没有可播骨骼动画时，只驱动整个实体的重心，完全不碰分部件关节。
+            isUsingDanceEntity = false
+            isUsingPartsEntity = false
+            isUsingVmdMotion = false
+            danceClipSource = "根舞"
+            print("[Character] 使用稳定根变换舞蹈（未发现可播骨骼剪辑）")
         } else if let vmdMotion, let partsEntity, !jointEntities.isEmpty {
             // 已烘焙的 VMD 关节数据优先于手工关键姿态。
             root.isEnabled = false
@@ -969,8 +970,8 @@ final class CharacterController {
         guard let root else { return }
         animator.play(.idle)
         idlePlayback?.stop()
+        // 只播名字确实是 idle 的剪辑；动画 USDZ 里唯一的 IRIS_OUT 不能当待机播放。
         let idle = root.availableAnimations.first { $0.name?.lowercased().contains("idle") == true }
-            ?? root.availableAnimations.first
         guard let idle else {
             idlePlayback = nil
             return

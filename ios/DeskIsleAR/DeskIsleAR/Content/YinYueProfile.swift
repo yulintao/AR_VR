@@ -11,7 +11,7 @@ enum YinYueProfile {
     static let modelName = "yinyue"
     /// 银月的真骨骼资产：CI 里用 Meshy 真网格 + 重做后的干净贴图，
     /// 生成带 UsdSkel 骨骼与待机动画的 USDZ。这是默认的 3D 角色。
-    static let riggedModelName = "yinyue_skinned"
+    static let riggedModelName = "yinyue_animated"
     static let useRiggedAsset = true
 
     /// 体积模型：从正/侧/背三张立绘反推厚度生成的封闭网格。
