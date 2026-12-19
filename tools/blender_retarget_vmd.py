@@ -39,6 +39,14 @@ BONE_MAP = {
     "footR": ("足首.R", "RightFoot"),
 }
 
+PARENT = {
+    "hips": None, "spine": "hips", "chest": "spine", "neck": "chest", "head": "neck",
+    "shoulderL": "chest", "upperArmL": "shoulderL", "foreArmL": "upperArmL", "handL": "foreArmL",
+    "shoulderR": "chest", "upperArmR": "shoulderR", "foreArmR": "upperArmR", "handR": "foreArmR",
+    "thighL": "hips", "shinL": "thighL", "footL": "shinL",
+    "thighR": "hips", "shinR": "thighR", "footR": "shinR",
+}
+
 STEP = 2
 TO_RK = Quaternion((1, 0, 0), math.radians(-90))  # Blender Z-up -> RealityKit Y-up
 
@@ -63,23 +71,24 @@ def main():
         if o.type == "MESH" and o not in aurora_meshes:
             o.hide_render = True
 
-    for _, (mmd_name, aurora_name) in BONE_MAP.items():
-        if mmd_name not in mmd_arm.pose.bones or aurora_name not in aurora_arm.pose.bones:
-            continue
-        pb = aurora_arm.pose.bones[aurora_name]
-        c = pb.constraints.new("COPY_ROTATION")
-        c.target = mmd_arm
-        c.subtarget = mmd_name
-        c.target_space = "WORLD"
-        c.owner_space = "WORLD"
-        c.mix_mode = "REPLACE"
-
     frame_end = bpy.context.scene.frame_end
     max_frame = int(frame_end)
     print("FRAME_RANGE", bpy.context.scene.frame_start, frame_end)
 
+    def apply_mmd_delta_to_aurora():
+        for joint, (mmd_name, aurora_name) in BONE_MAP.items():
+            if mmd_name not in mmd_arm.pose.bones or aurora_name not in aurora_arm.pose.bones:
+                continue
+            mmd_pb = mmd_arm.pose.bones[mmd_name]
+            mmd_rest = mmd_arm.data.bones[mmd_name].matrix_local
+            delta = mmd_rest.inverted() @ mmd_pb.matrix
+            aurora_rest = aurora_arm.data.bones[aurora_name].matrix_local
+            aurora_arm.pose.bones[aurora_name].matrix = aurora_rest @ delta
+
     # 测试渲染
     bpy.context.scene.frame_set(300)
+    bpy.context.view_layer.update()
+    apply_mmd_delta_to_aurora()
     bpy.context.view_layer.update()
     coords = [o.matrix_world @ v.co for o in aurora_meshes for v in o.data.vertices]
     min_z = min(v.z for v in coords)
@@ -105,28 +114,21 @@ def main():
     joints = {key: [] for key in BONE_MAP}
     for frame in range(0, max_frame + 1, STEP):
         scene.frame_set(frame)
-        depsgraph = bpy.context.evaluated_depsgraph_get()
-        eval_arm = aurora_arm.evaluated_get(depsgraph)
-        for joint, (_, aurora_name) in BONE_MAP.items():
-            if aurora_name not in eval_arm.pose.bones:
+        bpy.context.view_layer.update()
+
+        # 直接取 MMD 骨骼“静止 -> 姿态”的增量，这是跨骨架唯一可移植的量。
+        deltas = {}
+        for joint, (mmd_name, _) in BONE_MAP.items():
+            if mmd_name not in mmd_arm.pose.bones:
                 continue
-            pb = eval_arm.pose.bones[aurora_name]
-            # 关键：先算“相对静止姿态的世界增量”，而不是骨骼局部绝对姿态。
-            # 我们的分部件 Xform 是静止时旋转为 identity 的世界轴节点，
-            # 直接写骨骼局部姿态会把每个部件再转一次静止轴，导致整个人拧散。
-            rest_q = aurora_arm.data.bones[aurora_name].matrix_local.to_quaternion()
-            pose_q = pb.matrix.to_quaternion()
-            delta_q = rest_q.inverted() @ pose_q
+            mmd_rest_q = mmd_arm.data.bones[mmd_name].matrix_local.to_quaternion()
+            mmd_pose_q = mmd_arm.pose.bones[mmd_name].matrix.to_quaternion()
+            deltas[joint] = mmd_rest_q.inverted() @ mmd_pose_q
 
-            if pb.parent:
-                parent_name = pb.parent.name
-                parent_rest_q = aurora_arm.data.bones[parent_name].matrix_local.to_quaternion()
-                parent_pose_q = pb.parent.matrix.to_quaternion()
-                parent_delta_q = parent_rest_q.inverted() @ parent_pose_q
-                local_q = parent_delta_q.inverted() @ delta_q
-            else:
-                local_q = delta_q
-
+        for joint, delta_q in deltas.items():
+            parent = PARENT.get(joint)
+            parent_delta = deltas.get(parent, Quaternion()) if parent else Quaternion()
+            local_q = parent_delta.inverted() @ delta_q
             rk_q = TO_RK @ local_q @ TO_RK.inverted()
             joints[joint].append([
                 float(frame), float(rk_q.x), float(rk_q.y), float(rk_q.z), float(rk_q.w),
