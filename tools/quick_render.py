@@ -103,7 +103,11 @@ def main() -> int:
     V = np.asarray(m.vertices, dtype=np.float64)
     F = np.asarray(m.faces, dtype=np.int64)
     UV = np.asarray(m.visual.uv, dtype=np.float64)
-    tex = np.asarray(Image.open(args.tex).convert("RGB"), dtype=np.float64) if args.tex \
+    tex_path = Path(args.tex) if args.tex else None
+    if tex_path is not None and tex_path.name == "yinyue-atlas.png":
+        from build_clean_yinyue_texture import clean_atlas
+        tex_path = clean_atlas(tex_path, Path("build/yinyue-clean-atlas.png"))
+    tex = np.asarray(Image.open(tex_path).convert("RGB"), dtype=np.float64) if tex_path \
         else np.full((4, 4, 3), 210.0)
     print(f"verts={len(V)} faces={len(F)}")
 
