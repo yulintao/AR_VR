@@ -105,10 +105,10 @@ def main(path_str: str) -> int:
             continue
         attr = prim.GetAttribute("inputs:file")
         if attr and attr.Get():
-            path = attr.Get().resolvedPath
-            textures.append(path)
-            inside = ".usdz[" in path
-            print(f"  贴图 {path.split('/')[-1]} {'在包内' if inside else '在包外（会丢）'}")
+            texture_path = attr.Get().resolvedPath
+            textures.append(texture_path)
+            inside = ".usdz[" in texture_path
+            print(f"  贴图 {texture_path.split('/')[-1]} {'在包内' if inside else '在包外（会丢）'}")
             if not inside:
                 ok = False
     if not textures:
