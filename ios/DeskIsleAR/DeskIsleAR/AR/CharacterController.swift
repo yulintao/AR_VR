@@ -1140,7 +1140,8 @@ final class CharacterController {
             }
 
             // 真正的舞蹈数据：从 VMD 烘焙出的逐关节关键帧。
-            let motionURL = Bundle.main.url(forResource: "iris_out_motion", withExtension: "json")
+            let motionURL = Bundle.main.url(forResource: "iris_out_full_motion", withExtension: "json")
+                ?? Bundle.main.url(forResource: "iris_out_motion", withExtension: "json")
                 ?? Bundle.main.url(forResource: "getcha_motion", withExtension: "json")
             if let motionURL {
                 Task { @MainActor [weak self] in
