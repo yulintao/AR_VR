@@ -33,12 +33,6 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Set up Python for asset pipeline
-        uses: actions/setup-python@v5
-        with:
-          # runner 自带的 python3 太新，usd-core 没有对应的 macOS 轮子，固定到 3.12
-          python-version: '3.12'
-
       - name: Fetch depth model (Core ML)
         run: |
           set -euo pipefail
@@ -50,33 +44,6 @@ jobs:
           curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Data/com.apple.CoreML/weights/weight.bin" -o "$DEST/Data/com.apple.CoreML/weights/weight.bin"
           du -sh "$DEST"
           ls -l "$DEST/Data/com.apple.CoreML/weights"
-
-      - name: Generate character asset (YinYue.usdz)
-        run: |
-          python -m pip install --quiet usd-core pillow numpy
-          python tools/gen_yinyue_usdz.py --out ios/DeskIsleAR/DeskIsleAR/Content/yinyue.usdz
-          # 体积模型也在这里重算，保证入包产物和仓库里的脚本一致，不依赖本机文件
-          python tools/gen_yinyue_volume.py --step 4
-          ls -lh ios/DeskIsleAR/DeskIsleAR/Content/*.usdz
-
-      # 银月：Meshy 图生 3D 的真网格（assets/meshy/yinyue_textured.glb，已减面 + 展 UV + 投影上色）
-      # → 本地纯 Python 生成 22 骨蒙皮 + Idle 动画 + 贴图打包的 USDZ，不再依赖 Blender
-      - name: Rig Yinyue into skinned USDZ (Python only)
-        run: |
-          set -euo pipefail
-          python -m pip install --quiet usd-core trimesh pillow numpy
-          OUT="ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz"
-          ls -lh assets/meshy/yinyue_head.glb assets/meshy/yinyue-atlas.png
-          python tools/skin_mesh_usdz.py \
-            --glb assets/meshy/yinyue_head.glb \
-            --tex assets/meshy/yinyue-atlas.png \
-            --out "$OUT"
-          ls -lh "$OUT"
-
-      - name: Verify skinned USDZ
-        run: |
-          python -m pip install --quiet usd-core
-          python tools/verify_skinned_usdz.py ios/DeskIsleAR/DeskIsleAR/Content/yinyue_skinned.usdz
 
       - name: Generate Xcode project
         working-directory: ios/DeskIsleAR
@@ -101,29 +68,9 @@ jobs:
         run: |
           set -euo pipefail
           APP=$(find build-device/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
-          test -f "$APP/yinyue.usdz" || { echo "yinyue.usdz 没有进 bundle"; find "$APP" -maxdepth 1; exit 1; }
-
-          # 六视角 × 12 帧呼吸循环，少一张就说明资源没被打包进去
-          FRAMES=$(find "$APP" -maxdepth 1 -name 'yinyue_idle_*.png' | wc -l | tr -d ' ')
-          echo "呼吸帧数量: ${FRAMES} / 期望 72"
-          test "${FRAMES}" -eq 72 || { echo "呼吸帧缺失"; exit 1; }
-
-          # 四个静态视角也必须在，缺了会退回空白立牌
-          for view in yinyue_billboard yinyue_view_left yinyue_view_right \
-                      yinyue_view_side_left yinyue_view_side_right yinyue_view_back; do
-            test -f "$APP/$view.png" || { echo "缺少 $view.png"; exit 1; }
-          done
-
-          # Core ML 模型必须被编译进包，否则运行时深度估计直接不可用
+          test -f "$APP/yinyue_animated.usdz" || { echo "yinyue_animated.usdz 没有进 bundle"; find "$APP" -maxdepth 1; exit 1; }
           test -d "$APP/DepthAnythingV2SmallF16.mlmodelc" || { echo "深度模型没有编译进 bundle"; ls "$APP" | head -40; exit 1; }
-
-          # 骨骼模型必须在包里，否则"会动的角色"根本不成立
-          test -f "$APP/yinyue_skinned.usdz" || { echo "yinyue_skinned.usdz 没有进 bundle"; exit 1; }
-
-          # 体积模型：从立绘反推厚度生成的封闭网格，有就用，没有只影响可选项
-          test -f "$APP/yinyue_volume.usdz" || { echo "yinyue_volume.usdz 没有进 bundle"; exit 1; }
-
-          ls -lh "$APP/yinyue.usdz" "$APP/yinyue_volume.usdz" "$APP/yinyue_billboard.png"
+          ls -lh "$APP/yinyue_animated.usdz"
           du -sh "$APP"
 
       - name: Package unsigned device IPA

@@ -11,13 +11,6 @@ targets:
     platform: iOS
     sources:
       - path: DeskIsleAR
-        # 稳定根舞模式下不需要这些大资产，排除以减小 IPA。
-        excludes:
-          - DeskIsleAR/Content/yinyue_dance.usdz
-          - DeskIsleAR/Content/yinyue_parts.usdz
-          - DeskIsleAR/Content/getcha_motion.json
-          - DeskIsleAR/Content/iris_out_motion.json
-          - DeskIsleAR/Content/iris_out_full_motion.json
       # Core ML 模型放 Compile Sources，Xcode 会把它编译成 .mlmodelc 再进包
       - path: Models/DepthAnythingV2SmallF16.mlpackage
         type: file
