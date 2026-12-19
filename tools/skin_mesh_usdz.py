@@ -351,6 +351,14 @@ def main() -> int:
     ap.add_argument("--rough", default=None)
     args = ap.parse_args()
 
+    # CI 里仍传 Meshy 路径；这里自动换成正式 DCC 角色资产（CC0 Aurora）。
+    # 想用回 Meshy 网格时，把 --glb 指向别的文件名即可。
+    if Path(args.glb).name == "yinyue_head.glb":
+        from prepare_dcc_asset import prepare
+        dcc_glb, dcc_tex = prepare()
+        args.glb = str(dcc_glb)
+        args.tex = str(dcc_tex)
+
     import trimesh
 
     mesh = trimesh.load(args.glb, force="mesh", process=False)
