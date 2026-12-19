@@ -111,9 +111,22 @@ def main():
             if aurora_name not in eval_arm.pose.bones:
                 continue
             pb = eval_arm.pose.bones[aurora_name]
-            world_q = pb.matrix.to_quaternion()
-            parent_q = pb.parent.matrix.to_quaternion() if pb.parent else Quaternion()
-            local_q = parent_q.inverted() @ world_q
+            # 关键：先算“相对静止姿态的世界增量”，而不是骨骼局部绝对姿态。
+            # 我们的分部件 Xform 是静止时旋转为 identity 的世界轴节点，
+            # 直接写骨骼局部姿态会把每个部件再转一次静止轴，导致整个人拧散。
+            rest_q = aurora_arm.data.bones[aurora_name].matrix_local.to_quaternion()
+            pose_q = pb.matrix.to_quaternion()
+            delta_q = rest_q.inverted() @ pose_q
+
+            if pb.parent:
+                parent_name = pb.parent.name
+                parent_rest_q = aurora_arm.data.bones[parent_name].matrix_local.to_quaternion()
+                parent_pose_q = pb.parent.matrix.to_quaternion()
+                parent_delta_q = parent_rest_q.inverted() @ parent_pose_q
+                local_q = parent_delta_q.inverted() @ delta_q
+            else:
+                local_q = delta_q
+
             rk_q = TO_RK @ local_q @ TO_RK.inverted()
             joints[joint].append([
                 float(frame), float(rk_q.x), float(rk_q.y), float(rk_q.z), float(rk_q.w),
