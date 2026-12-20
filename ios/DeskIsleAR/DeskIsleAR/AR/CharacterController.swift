@@ -772,7 +772,9 @@ final class CharacterController {
             idlePlayback = nil
             return
         }
-        idlePlayback = root.playAnimation(clip, transitionDuration: 0.2)
+        // 不要用 blend 过渡：过渡期间写 time 再 pause，骨架会停在过渡起始帧
+        // （即抬手的舞蹈帧）。零过渡直接定格到第 1 帧才是垂手站姿。
+        idlePlayback = root.playAnimation(clip, transitionDuration: 0)
         idlePlayback?.time = walkStart
         idlePlayback?.pause()
     }
