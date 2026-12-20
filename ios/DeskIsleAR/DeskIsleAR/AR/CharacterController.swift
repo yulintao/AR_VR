@@ -71,12 +71,19 @@ final class CharacterController {
 
     /// RealityKit 把 USDZ 里的多个 SkelAnimation 合并成一条通用动画，
     /// 剪辑名拿不到，所以改成在同一条时间轴上按帧段播放。USD 的 30 fps 时间码：
-    /// 1–25 帧是手臂下垂的原地走路，26–490 帧是 IRIS OUT 舞蹈。
+    /// 1–83 帧是参考 Walking.fbx 重定向后的协调走路，84–573 帧是 IRIS OUT 舞蹈。
     private let walkStart: TimeInterval = 1.0 / 30.0
-    private let walkEnd: TimeInterval = 26.0 / 30.0
-    private let danceStart: TimeInterval = 26.0 / 30.0
-    private let danceEnd: TimeInterval = 490.0 / 30.0
+    private let walkEnd: TimeInterval = 84.0 / 30.0
+    private let danceStart: TimeInterval = 84.0 / 30.0
+    private let danceEnd: TimeInterval = 573.0 / 30.0
     private var clipLoopTimer: Timer?
+
+    /// 绕圈行走：圆心取开始走路时的位置，半径 5.5 cm，6 秒一圈。
+    private var patrolCenter: SIMD3<Float>?
+    private var patrolAngle: Float = 0
+    private let patrolRadius: Float = 0.055
+    private let patrolPeriod: Float = 6.0
+    private var lastClipTick: CFTimeInterval = 0
 
     /// 诊断用：当前实际会用的舞蹈剪辑来源。
     private var danceClipSource: String = "根舞"
@@ -335,6 +342,9 @@ final class CharacterController {
 
         if enabled {
             if isDancing { stopDance() }
+            patrolCenter = currentAnchor?.transform.translation
+            patrolAngle = 0
+            lastClipTick = CACurrentMediaTime()
             idlePlayback?.stop()
             idlePlayback = nil
             effectPlayback?.stop()
@@ -347,6 +357,7 @@ final class CharacterController {
         } else {
             walkPlayback?.stop()
             walkPlayback = nil
+            patrolCenter = nil
             if !isDancing { playIdle() }
             if idlePlayback == nil, dancePlayback == nil { stopClipLoopTimer() }
         }
@@ -361,6 +372,7 @@ final class CharacterController {
         }
         RunLoop.main.add(timer, forMode: .common)
         clipLoopTimer = timer
+        lastClipTick = CACurrentMediaTime()
     }
 
     private func stopClipLoopTimer() {
@@ -369,12 +381,35 @@ final class CharacterController {
     }
 
     private func checkClipLoops() {
-        if animator.isPatrolling, let playback = walkPlayback, playback.time >= walkEnd {
-            playback.time = walkStart
+        let now = CACurrentMediaTime()
+        let dt = Float(min(now - lastClipTick, 0.5))
+        lastClipTick = now
+
+        if animator.isPatrolling {
+            advancePatrol(dt: dt)
+            if let playback = walkPlayback, playback.time >= walkEnd {
+                playback.time = walkStart
+            }
         }
         if isDancing, usesSkeletalDance, let playback = dancePlayback, playback.time >= danceEnd {
             playback.time = danceStart
         }
+    }
+
+    /// 绕圈走：只改角色锚点的世界位置与独立 pivot 的朝向，相机和场景都不动。
+    /// 切线方向即前进方向，所以转身和脚步是同步的。
+    private func advancePatrol(dt: Float) {
+        guard let anchor = currentAnchor, let center = patrolCenter else { return }
+        patrolAngle += dt * 2 * .pi / patrolPeriod
+        let x = center.x + patrolRadius * cos(patrolAngle)
+        let z = center.z + patrolRadius * sin(patrolAngle)
+        var matrix = anchor.transform.matrix
+        matrix.columns.3 = SIMD4<Float>(x, center.y, z, 1)
+        anchor.setTransformMatrix(matrix, relativeTo: nil)
+
+        let tangent = SIMD3<Float>(-sin(patrolAngle), 0, cos(patrolAngle))
+        let yaw = atan2(tangent.x, tangent.z)
+        yawPivot?.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])
     }
 
     /// 低版本系统或碰撞体没命中时的点击判定。
