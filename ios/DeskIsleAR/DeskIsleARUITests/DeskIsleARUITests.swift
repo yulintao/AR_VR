@@ -15,8 +15,10 @@ final class DeskIsleARUITests: XCTestCase {
     }
 
     func testPreviewRotationAndMovement() throws {
-        let ready = app.staticTexts["预览模式 · 单指转 / 双指移"]
-        XCTAssertTrue(ready.waitForExistence(timeout: 30), "预览模式没有进入 placed 状态")
+        // 用 HUD 上唯一的「截图测试」标签判断预览入口已生效；角色 ready 后
+        // hint 会被正常流程改写成「点她说话 · 单指转 · 双指移 · 跳舞按钮」。
+        let ready = app.staticTexts["截图测试"]
+        XCTAssertTrue(ready.waitForExistence(timeout: 45), "预览模式没有进入 placed 状态")
 
         // 等 USDZ 的 Entity.load 完成，否则第一张会拍到空场景。
         Thread.sleep(forTimeInterval: 1.2)
