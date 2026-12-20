@@ -42,7 +42,7 @@ targets:
         ENABLE_USER_SCRIPT_SANDBOXING: YES
 
   DeskIsleARUITests:
-    type: uiTestBundle
+    type: bundle.ui-testing
     platform: iOS
     sources:
       - path: DeskIsleARUITests
