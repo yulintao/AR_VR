@@ -373,7 +373,8 @@ final class CharacterController {
         matrix.columns.1 = SIMD4<Float>(0, 1, 0, 0)
         matrix.columns.2 = SIMD4<Float>(s, 0, c, 0)
         anchor.setTransformMatrix(matrix, relativeTo: nil)
-        yawPivot?.transform.rotation = simd_quatf(angle: 0, axis: [0, 1, 0])
+        // 诊断：锚点和子 pivot 同时写同一角度，用截图确认 RealityKit 到底认哪一层。
+        yawPivot?.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])
     }
 
     /// 双指拖动：在放置平面上平移角色。只改锚点，不碰骨骼动画和 yaw pivot。
