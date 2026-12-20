@@ -78,11 +78,11 @@ final class CharacterController {
     private let danceEnd: TimeInterval = 573.0 / 30.0
     private var clipLoopTimer: Timer?
 
-    /// 绕圈行走：圆心取开始走路时的位置，半径 5.5 cm，6 秒一圈。
+    /// 绕圈行走：圆心取开始走路时的位置，半径 8 cm，5 秒一圈。
     private var patrolCenter: SIMD3<Float>?
     private var patrolAngle: Float = 0
-    private let patrolRadius: Float = 0.055
-    private let patrolPeriod: Float = 6.0
+    private let patrolRadius: Float = 0.08
+    private let patrolPeriod: Float = 5.0
     private var lastClipTick: CFTimeInterval = 0
 
     /// 诊断用：当前实际会用的舞蹈剪辑来源。

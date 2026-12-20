@@ -49,11 +49,11 @@ final class DeskIsleARUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.5)
         capture("05-moved", window)
 
-        // 走动：只应驱动腿骨，角色不应被推着穿过画面。
+        // 走动：角色绕小圈步行，相机/场景不动；多等一会儿便于看出位移。
         let walk = app.buttons["走动"]
         if walk.exists {
             walk.tap()
-            Thread.sleep(forTimeInterval: 0.6)
+            Thread.sleep(forTimeInterval: 1.2)
             capture("07-walking", window)
             walk.tap()
             Thread.sleep(forTimeInterval: 0.3)
