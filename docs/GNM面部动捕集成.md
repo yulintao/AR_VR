@@ -59,6 +59,8 @@ python server/gnm_mocap_server.py \
 - `gnm_predict.py --demo` 生成 90 帧头部姿态+68 混合形状；
 - `mocap_retarget.py` 映射出 13 个 MMD 表情（眨眼、笑、张嘴、扬眉等），头部角度在自然范围；
 - `blender_bake_mocap_usdz.py` 产出 70 MB USDZ：Y-up、`mocap_MOCAP_face` 剪辑 90 帧旋转 + 90 帧 61 个 blendshape 权重（峰值 1.0）、ZIP_STORED。
+- `gnm_mocap_server.py` 本地 HTTP 烟雾测试通过：`POST /mocap?demo=1` → `GET /mocap/jobs/{id}` 返回 `done` → `GET /mocap/models/{id}.usdz` 下载到 71 MB USDZ，重新打开确认 828 joints、90 帧骨骼旋转、90 帧 blendShapeWeights。
+- GitHub Actions `iOS Build` run `50577025692` 成功：模拟器与设备构建、bundle 校验、IPA 打包全部通过；IPA 内确认包含 `yinyue_animated.usdz` 与 `FaceMocapService`/`FaceMocapSheet` 符号。
 
 ## 映射表
 
