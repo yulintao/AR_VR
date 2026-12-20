@@ -12,14 +12,15 @@
   # 本地 Hunyuan3D-2（需要 24G 显存，租卡最便宜）
   python img2three_server.py --generate-cmd "python run_hunyuan.py {image} {out}"
 
-  # Meshy 官方 SDK / CLI
-  python img2three_server.py --generate-cmd "meshy image-to-3d {image} --out {out}"
+  # Meshy 官方 API v2（本地照片自动编码成 base64 data URI，无需公网图床）
+  MESHY_API_KEY=xxx python img2three_server.py --meshy --port 8000
 
 生成器只要产出一个 .glb / .obj，后面减面、展 UV、投影贴图、绑骨骼、出 USDZ
 全部复用仓库里已经跑通的 tools/ 脚本，跟银月走的是同一条链路。
 
 启动：
   python server/img2three_server.py --port 8000 --generate-cmd "python run_hunyuan.py {image} {out}"
+  python server/img2three_server.py --port 8000 --meshy
 
 依赖：
   pip install fastapi uvicorn python-multipart
@@ -47,7 +48,7 @@ app = FastAPI(title="img2three")
 
 JOBS: dict[str, dict] = {}
 LOCK = threading.Lock()
-CONFIG = {"generate_cmd": "", "tris": 60000, "tex": 2048, "height": 1.72}
+CONFIG = {"generate_cmd": "", "generate_argv": [], "tris": 60000, "tex": 2048, "height": 1.72}
 
 
 def set_job(job_id: str, **fields) -> None:
@@ -61,13 +62,22 @@ def run_pipeline(job_id: str, image: Path) -> None:
     job_dir.mkdir(parents=True, exist_ok=True)
     glb = job_dir / "raw.glb"
     try:
-        if not CONFIG["generate_cmd"]:
-            raise RuntimeError("没有配置生成器：用 --generate-cmd 指定")
+        argv = CONFIG.get("generate_argv") or []
+        if not argv and not CONFIG["generate_cmd"]:
+            raise RuntimeError("没有配置生成器：用 --generate-cmd 或 --meshy 指定")
 
         set_job(job_id, state="running", progress="生成网格中")
-        cmd = CONFIG["generate_cmd"].format(image=str(image), out=str(glb))
-        proc = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=1800)
-        (job_dir / "generate.log").write_text(proc.stdout + "\n" + proc.stderr, encoding="utf-8")
+        if argv:
+            # Meshy 适配器用参数数组启动，路径里有空格也不会被 shell 拆坏。
+            cmd = [part.format(image=str(image), out=str(glb)) for part in argv]
+            printable = " ".join(f'"{part}"' if " " in part else part for part in cmd)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+        else:
+            cmd = CONFIG["generate_cmd"].format(image=str(image), out=str(glb))
+            printable = cmd
+            proc = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=1800)
+        (job_dir / "generate.log").write_text(
+            f"$ {printable}\n" + proc.stdout + "\n" + proc.stderr, encoding="utf-8")
         if not glb.exists():
             raise RuntimeError(f"生成器没有产出 {glb.name}（见 generate.log）")
 
@@ -132,15 +142,45 @@ def main() -> int:
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--generate-cmd", default=os.environ.get("IMG2THREE_CMD", ""))
+    ap.add_argument("--meshy", action="store_true",
+                    help="用 Meshy API v2 生成；本地照片自动编码成 base64 data URI")
+    ap.add_argument("--meshy-polycount", type=int, default=20000)
+    ap.add_argument("--meshy-ai-model", default="meshy-7.5")
+    ap.add_argument("--meshy-texture-model", default="meshy-7")
+    ap.add_argument("--meshy-pose-mode", choices=["a-pose", "t-pose"], default=None)
+    ap.add_argument("--print-generate-cmd", action="store_true",
+                    help="只打印最终生成器命令，不启动服务")
     ap.add_argument("--tris", type=int, default=60000)
     ap.add_argument("--tex", type=int, default=2048)
     ap.add_argument("--height", type=float, default=1.72)
     args = ap.parse_args()
 
-    CONFIG.update(generate_cmd=args.generate_cmd, tris=args.tris,
-                  tex=args.tex, height=args.height)
-    if not args.generate_cmd:
-        print("警告：没配 --generate-cmd，/generate 会直接失败。")
+    generate_argv: list[str] = []
+    if args.meshy:
+        generate_argv = [
+            sys.executable, str(ROOT / "tools" / "generate_meshy.py"),
+            "--image", "{image}", "--out", "{out}",
+            "--polycount", str(args.meshy_polycount),
+            "--ai-model", args.meshy_ai_model,
+            "--texture-model", args.meshy_texture_model,
+        ]
+        if args.meshy_pose_mode:
+            generate_argv += ["--pose-mode", args.meshy_pose_mode]
+        if args.generate_cmd:
+            print("警告：同时给了 --meshy 和 --generate-cmd，优先使用 --meshy。")
+
+    CONFIG.update(generate_cmd=args.generate_cmd, generate_argv=generate_argv,
+                  tris=args.tris, tex=args.tex, height=args.height)
+
+    if args.print_generate_cmd:
+        if generate_argv:
+            print(" ".join(f'"{part}"' if " " in part else part for part in generate_argv))
+        else:
+            print(args.generate_cmd)
+        return 0
+
+    if not generate_argv and not args.generate_cmd:
+        print("警告：没配 --generate-cmd / --meshy，/generate 会直接失败。")
 
     import uvicorn
 
