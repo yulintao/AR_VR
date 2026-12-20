@@ -76,7 +76,15 @@ final class CharacterController {
     private let walkEnd: TimeInterval = 84.0 / 30.0
     private let danceStart: TimeInterval = 84.0 / 30.0
     private let danceEnd: TimeInterval = 573.0 / 30.0
-    private var clipLoopTimer: Timer?
+    /// 绕圈行走用 CADisplayLink 跟屏幕刷新同频，Timer 的 10 Hz 会明显一顿一顿。
+    private final class PatrolLinkTarget: NSObject {
+        weak var owner: CharacterController?
+        @objc func tick(_ link: CADisplayLink) {
+            Task { @MainActor in owner?.checkClipLoops() }
+        }
+    }
+    private var patrolDisplayLink: CADisplayLink?
+    private var patrolLinkTarget: PatrolLinkTarget?
 
     /// 绕圈行走：圆心取开始走路时的位置，半径 8 cm，5 秒一圈。
     private var patrolCenter: SIMD3<Float>?
@@ -366,18 +374,20 @@ final class CharacterController {
     /// 走路/舞蹈都共用同一条动画，靠时间码分段。到段尾就把时间拨回段首，
     /// 视觉上就是无缝循环，且不会把另一段（例如走路）误播出来。
     private func startClipLoopTimer() {
-        guard clipLoopTimer == nil else { return }
-        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.checkClipLoops() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        clipLoopTimer = timer
+        guard patrolDisplayLink == nil else { return }
+        let target = PatrolLinkTarget()
+        target.owner = self
+        let link = CADisplayLink(target: target, selector: #selector(PatrolLinkTarget.tick(_:)))
+        link.add(to: .main, forMode: .common)
+        patrolLinkTarget = target
+        patrolDisplayLink = link
         lastClipTick = CACurrentMediaTime()
     }
 
     private func stopClipLoopTimer() {
-        clipLoopTimer?.invalidate()
-        clipLoopTimer = nil
+        patrolDisplayLink?.invalidate()
+        patrolDisplayLink = nil
+        patrolLinkTarget = nil
     }
 
     private func checkClipLoops() {
