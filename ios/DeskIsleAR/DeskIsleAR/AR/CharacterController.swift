@@ -800,13 +800,14 @@ final class CharacterController {
     /// 转模型时连这台相机一起转，画面就永远"看起来没变"。aurora / 广寒宫
     /// 等能正常旋转的资产都没有内嵌相机。删掉后由 ARView 的相机接管视角。
     private func stripEmbeddedCameras(from root: Entity) {
-        var stack = root.children
+        var stack: [Entity] = Array(root.children)
         while let candidate = stack.popLast() {
-            if candidate.components[CameraComponent.self] != nil {
+            let name = candidate.name.lowercased()
+            if name.contains("showcam") || name.contains("camera") {
                 candidate.removeFromParent()
-            } else {
-                stack.append(contentsOf: candidate.children)
+                continue
             }
+            stack.append(contentsOf: candidate.children)
         }
     }
 
