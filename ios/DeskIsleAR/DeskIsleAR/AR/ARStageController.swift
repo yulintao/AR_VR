@@ -83,8 +83,10 @@ final class ARStageController: NSObject, ObservableObject {
             view.session.delegate = self
         }
         // ARView 自带的交互手势会和我们自己写的旋转/平移 recognizer 抢同一批触摸，
-        // 真机上表现为"拖了没反应"；这里统一关掉，手势全部由 controller 接管。
-        view.installsStandardGestureForInteractiveMovement = false
+        // 真机上表现为"拖了没反应"；这里先清掉所有默认 recognizer，再挂我们自己的。
+        for recognizer in view.gestureRecognizers ?? [] {
+            view.removeGestureRecognizer(recognizer)
+        }
         // 环境光是均匀漫射，MMD 的赛璐璐贴图自带平涂明暗，在纯环境光下会糊成一张纸。
         // 略提曝光，再叠加定向主光/补光，让鼻梁、裙摆、发丝吃到真实的明暗梯度。
         view.environment.lighting.intensityExponent = 1.2
