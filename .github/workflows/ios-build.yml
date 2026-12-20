@@ -136,6 +136,13 @@ jobs:
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "Using simulator: $NAME"
 
+      - name: Boot iOS Simulator
+        run: |
+          set -euo pipefail
+          NAME="${{ steps.sim.outputs.name }}"
+          xcrun simctl boot "$NAME" || true
+          xcrun simctl bootstatus "$NAME" -b
+
       - name: Run screenshot UI test
         working-directory: ios/DeskIsleAR
         env:
