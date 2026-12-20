@@ -173,6 +173,12 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试 · \(character.interactionDebug)"
     }
 
+    /// 截图测试用：把角色直接转到绝对角度。
+    func previewSetYaw(_ degrees: Float) {
+        character.debugSetYaw(degrees)
+        viewDebug = "截图测试 · \(character.interactionDebug)"
+    }
+
     /// UI 测试用平移：把角色往右前方挪一段。
     func previewMove() {
         character.previewMove(right: 0.09, forward: 0.03)

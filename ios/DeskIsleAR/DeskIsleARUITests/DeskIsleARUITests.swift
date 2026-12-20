@@ -45,6 +45,11 @@ final class DeskIsleARUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.5)
         capture("05-back-side", window)
 
+        // 直接把 yaw 设为绝对 180°，验证 pivot 四元数是否真的驱动渲染。
+        app.buttons["test.yaw180"].tap()
+        Thread.sleep(forTimeInterval: 0.5)
+        capture("07-absolute-180", window)
+
         // 舞蹈期间再转一次，确认 pivot 不会被骨骼动画覆盖。
         let dance = app.buttons["跳舞"]
         if dance.exists { dance.tap() }

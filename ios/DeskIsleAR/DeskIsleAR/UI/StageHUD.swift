@@ -28,6 +28,8 @@ struct StageHUD: View {
                         .accessibilityIdentifier("test.rotate180")
                     Button("移动") { stage.previewMove() }
                         .accessibilityIdentifier("test.move")
+                    Button("正180") { stage.previewSetYaw(180) }
+                        .accessibilityIdentifier("test.yaw180")
                 }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)

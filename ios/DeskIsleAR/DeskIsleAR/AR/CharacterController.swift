@@ -89,9 +89,24 @@ final class CharacterController {
         let front = (frontYaw ?? 0) * 180 / .pi
         let manual = manualYaw * 180 / .pi
         let pos = currentAnchor?.transform.translation ?? SIMD3<Float>(repeating: .nan)
-        return String(format: "yaw %.0f+%.0f° pos %.2f,%.2f pivot=%@",
-                      front, manual, pos.x, pos.y,
-                      yawPivot == nil ? "nil" : "ok")
+        // 回读 pivot 的真实四元数，判断"写了 yawPivot 但实体没跟着转"是哪种故障。
+        var pivotAngle: Float = 0
+        if let p = yawPivot {
+            let q = p.transform.rotation
+            pivotAngle = 2 * atan2(q.imag.y, q.real) * 180 / .pi
+        }
+        let parent = root?.parent?.name ?? "nil"
+        return String(format: "yaw %.0f+%.0f°/q%.0f pos %.2f,%.2f parent=%@",
+                      front, manual, pivotAngle, pos.x, pos.y, parent)
+    }
+
+    /// 截图测试用：把偏航角设成绝对值（不是增量），便于验证 pivot 是否真的驱动渲染。
+    func debugSetYaw(_ degrees: Float) {
+        guard let pivot = yawPivot else { return }
+        manualYaw = degrees * .pi / 180 - (frontYaw ?? 0)
+        pivot.transform.rotation = simd_quatf(
+            angle: (frontYaw ?? 0) + manualYaw, axis: [0, 1, 0]
+        )
     }
     /// 深度建模任务，换放置位置时取消上一次，避免旧结果盖到新锚点上。
     private var depthBuildTask: Task<Void, Never>?
