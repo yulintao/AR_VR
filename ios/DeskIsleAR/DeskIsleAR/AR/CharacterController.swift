@@ -458,8 +458,10 @@ final class CharacterController {
             let now = CACurrentMediaTime()
             let t = Float(now - billboardStartedAt)
             let nod = now < speakUntil ? sin(Float(now) * 6.0) * 0.010 : 0
+            // 慢速左右摆幅加大到 ±7°，让赛璐璐贴图下的侧面厚度一眼可见，
+            // 不再像钉在镜头前的纸片；角速度放慢，避免看起来像机械来回甩。
             root.transform.rotation = simd_quatf(
-                angle: (frontYaw ?? cameraYaw) + manualYaw + sin(t * 0.5) * 0.045 + nod,
+                angle: (frontYaw ?? cameraYaw) + manualYaw + sin(t * 0.35) * 0.12 + nod,
                 axis: [0, 1, 0]
             )
             return
