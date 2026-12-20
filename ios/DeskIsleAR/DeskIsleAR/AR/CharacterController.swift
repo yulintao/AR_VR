@@ -105,6 +105,9 @@ final class CharacterController {
     func debugSetYaw(_ degrees: Float) {
         manualYaw = degrees * .pi / 180 - (frontYaw ?? 0)
         applyYaw(degrees * .pi / 180)
+        // 诊断：停掉骨骼动画后直接写模型根节点，确认是否是动画在锁世界变换。
+        stopAllAnimations()
+        root?.transform.rotation = simd_quatf(angle: degrees * .pi / 180, axis: [0, 1, 0])
     }
     /// 深度建模任务，换放置位置时取消上一次，避免旧结果盖到新锚点上。
     private var depthBuildTask: Task<Void, Never>?
