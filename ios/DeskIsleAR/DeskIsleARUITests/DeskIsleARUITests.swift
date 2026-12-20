@@ -1,7 +1,8 @@
 import XCTest
 
 /// GitHub Actions 截图测试：在 iOS Simulator 里用 nonAR 预览模式加载真实 USDZ，
-/// 验证角色不是贴图、单指能转、双指/测试按钮能平移，并把每一帧截图存成 artifact。
+/// 用 0/90/180/270 四个绝对角度拍转盘图，证明角色是真 3D 网格而不是贴图；
+/// 另外验证单指手势、平移入口和跳舞期间的旋转。
 final class DeskIsleARUITests: XCTestCase {
 
     private var app: XCUIApplication!
@@ -20,43 +21,48 @@ final class DeskIsleARUITests: XCTestCase {
         let ready = app.staticTexts["截图测试"]
         XCTAssertTrue(ready.waitForExistence(timeout: 45), "预览模式没有进入 placed 状态")
 
-        // 等 USDZ 的 Entity.load 完成，否则第一张会拍到空场景。
-        Thread.sleep(forTimeInterval: 1.2)
+        // 等 94 MB 的 USDZ 加载完成，否则第一张会拍到空场景。
+        Thread.sleep(forTimeInterval: 1.8)
         let window = app.windows.firstMatch
-        capture("01-front", window)
 
-        // 真正走一次 UIPanGestureRecognizer：单指横滑应该改变 yaw。
+        // 四个绝对角度构成转盘：如果模型是贴纸，四张图会完全一样。
+        setYaw(0, id: "test.yaw0")
+        capture("00-front-yaw0", window)
+        setYaw(90, id: "test.yaw90")
+        capture("01-side-yaw90", window)
+        setYaw(180, id: "test.yaw180")
+        capture("02-back-yaw180", window)
+        setYaw(270, id: "test.yaw270")
+        capture("03-side-yaw270", window)
+
+        // 回正后走一次真正的 UIPanGestureRecognizer，验证单指横滑绑定生效。
+        setYaw(0, id: "test.yaw0")
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.48))
         let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.48))
         start.press(forDuration: 0.1, thenDragTo: end)
         Thread.sleep(forTimeInterval: 0.5)
-        capture("02-after-one-finger-drag", window)
+        capture("04-one-finger-drag", window)
 
-        // XCUITest 不提供稳定的多指手势，用测试入口直接验证旋转/平移结果。
-        app.buttons["test.rotate"].tap()
-        Thread.sleep(forTimeInterval: 0.5)
-        capture("03-rotated-90", window)
-
+        // XCUITest 不提供稳定的多指手势，用测试入口直接验证平移结果。
+        setYaw(0, id: "test.yaw0")
         app.buttons["test.move"].tap()
         Thread.sleep(forTimeInterval: 0.5)
-        capture("04-moved", window)
+        capture("05-moved", window)
 
-        app.buttons["test.rotate180"].tap()
-        Thread.sleep(forTimeInterval: 0.5)
-        capture("05-back-side", window)
-
-        // 直接把 yaw 设为绝对 180°，验证 pivot 四元数是否真的驱动渲染。
-        app.buttons["test.yaw180"].tap()
-        Thread.sleep(forTimeInterval: 0.5)
-        capture("07-absolute-180", window)
-
-        // 舞蹈期间再转一次，确认 pivot 不会被骨骼动画覆盖。
+        // 舞蹈期间再转，确认骨骼动画不会覆盖锚点上的偏航。
         let dance = app.buttons["跳舞"]
         if dance.exists { dance.tap() }
         Thread.sleep(forTimeInterval: 0.8)
-        app.buttons["test.rotate"].tap()
-        Thread.sleep(forTimeInterval: 0.5)
-        capture("06-dancing-rotated", window)
+        setYaw(90, id: "test.yaw90")
+        Thread.sleep(forTimeInterval: 0.4)
+        capture("06-dancing-yaw90", window)
+    }
+
+    private func setYaw(_ degrees: Int, id: String) {
+        let button = app.buttons[id]
+        XCTAssertTrue(button.exists, "缺少测试按钮 \(id)")
+        button.tap()
+        Thread.sleep(forTimeInterval: 0.35)
     }
 
     private func capture(_ name: String, _ element: XCUIElement) {

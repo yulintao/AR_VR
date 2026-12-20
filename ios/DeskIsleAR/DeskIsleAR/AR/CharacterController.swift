@@ -91,11 +91,10 @@ final class CharacterController {
         let front = (frontYaw ?? 0) * 180 / .pi
         let manual = manualYaw * 180 / .pi
         let pos = currentAnchor?.transform.translation ?? SIMD3<Float>(repeating: .nan)
-        // 回读 pivot 的真实四元数，判断"写了 yawPivot 但实体没跟着转"是哪种故障。
+        // 回读锚点世界矩阵的实际偏航，判断"写了角度但实体没跟着转"是哪种故障。
         var pivotAngle: Float = 0
-        if let p = yawPivot {
-            let q = p.transform.rotation
-            pivotAngle = 2 * atan2(q.imag.y, q.real) * 180 / .pi
+        if let m = currentAnchor?.transform.matrix {
+            pivotAngle = atan2(m.columns.2.x, m.columns.0.x) * 180 / .pi
         }
         let parent = root?.parent?.name ?? "nil"
         return String(format: "yaw %.0f+%.0f°/q%.0f pos %.2f,%.2f parent=%@ scale[%@]",
@@ -104,11 +103,8 @@ final class CharacterController {
 
     /// 截图测试用：把偏航角设成绝对值（不是增量），便于验证 pivot 是否真的驱动渲染。
     func debugSetYaw(_ degrees: Float) {
-        guard let pivot = yawPivot else { return }
         manualYaw = degrees * .pi / 180 - (frontYaw ?? 0)
-        pivot.transform.rotation = simd_quatf(
-            angle: (frontYaw ?? 0) + manualYaw, axis: [0, 1, 0]
-        )
+        applyYaw(degrees * .pi / 180)
     }
     /// 深度建模任务，换放置位置时取消上一次，避免旧结果盖到新锚点上。
     private var depthBuildTask: Task<Void, Never>?
@@ -361,14 +357,23 @@ final class CharacterController {
     /// 手指横向拖拽：绕 Y 轴自由转动角色。立牌模式下没有真侧面，仍然允许转，
     /// 但画面会按视角切换贴图；骨骼模型下是真正的 360° 旋转。
     func rotate(by deltaYaw: Float) {
-        guard root != nil, let pivot = yawPivot else { return }
+        guard root != nil else { return }
         manualYaw += deltaYaw
-        // 只写独立的 pivot，不碰模型根节点。这样无论闲置、说话、待机摆动还是
-        // 骨骼舞蹈播放中，手指转到的角度都会立即且持续生效，绕一圈看背面没问题。
-        pivot.transform.rotation = simd_quatf(
-            angle: (frontYaw ?? 0) + manualYaw,
-            axis: [0, 1, 0]
-        )
+        applyYaw((frontYaw ?? 0) + manualYaw)
+    }
+
+    /// 偏航写进锚点的世界矩阵。子 pivot 方案在轻量资产上有效，但 94 MB 的
+    /// MMD 资产有 828 根骨骼，动画逐帧重写自身变换，子层旋转截图里看不出来。
+    /// 锚点是场景级节点，move() 已经证明写它的矩阵确实驱动渲染。
+    private func applyYaw(_ yaw: Float) {
+        guard let anchor = currentAnchor else { return }
+        var matrix = anchor.transform.matrix
+        let c = cos(yaw), s = sin(yaw)
+        matrix.columns.0 = SIMD4<Float>(c, 0, -s, 0)
+        matrix.columns.1 = SIMD4<Float>(0, 1, 0, 0)
+        matrix.columns.2 = SIMD4<Float>(s, 0, c, 0)
+        anchor.setTransformMatrix(matrix, relativeTo: nil)
+        yawPivot?.transform.rotation = simd_quatf(angle: 0, axis: [0, 1, 0])
     }
 
     /// 双指拖动：在放置平面上平移角色。只改锚点，不碰骨骼动画和 yaw pivot。
@@ -492,7 +497,7 @@ final class CharacterController {
         // 体积模型：朝向锁死在放置时对准相机的那一版，绕桌走一圈看到的是它真正的
         // 侧面和背面，而不是换贴图。动作只给呼吸起伏和极慢的左右摆动。
         if isVolume {
-            guard let anchor = currentAnchor, let pivot = yawPivot else { return }
+            guard let anchor = currentAnchor else { return }
             let origin = anchor.transform.translation
             let camera = cameraTransform.translation
             let cameraYaw = atan2(camera.x - origin.x, camera.z - origin.z)
@@ -515,7 +520,7 @@ final class CharacterController {
                 // 慢速左右摆幅加大到 ±7°，让赛璐璐贴图下的侧面厚度一眼可见。
                 yaw += sin(t * 0.35) * 0.12 + nod
             }
-            pivot.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])
+            applyYaw(yaw)
             return
         }
 
