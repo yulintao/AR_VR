@@ -446,8 +446,10 @@ final class CharacterController {
             let camera = cameraTransform.translation
             let cameraYaw = atan2(camera.x - origin.x, camera.z - origin.z)
             if frontYaw == nil {
-                frontYaw = cameraYaw
-                root.transform.rotation = simd_quatf(angle: cameraYaw, axis: [0, 1, 0])
+                // 正对镜头时赛璐璐贴图最像纸片，默认偏一个 3/4 角露出侧面厚度。
+                let showAngle = YinYueProfile.defaultThreeQuarterDegrees * Float.pi / 180
+                frontYaw = cameraYaw + showAngle
+                root.transform.rotation = simd_quatf(angle: frontYaw!, axis: [0, 1, 0])
             }
 
             // 缩放只能由动画层/兜底呼吸写；这里再写一次会互相覆盖，肉眼就是闪动。

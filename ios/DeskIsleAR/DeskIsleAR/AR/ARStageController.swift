@@ -71,7 +71,9 @@ final class ARStageController: NSObject, ObservableObject {
 
         let view = ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
         view.session.delegate = self
-        view.environment.lighting.intensityExponent = 1.0
+        // 环境光是均匀漫射，MMD 的赛璐璐贴图自带平涂明暗，在纯环境光下会糊成一张纸。
+        // 略提曝光，再叠加定向主光/补光，让鼻梁、裙摆、发丝吃到真实的明暗梯度。
+        view.environment.lighting.intensityExponent = 1.2
         view.renderOptions.insert(.disableMotionBlur)
         arView = view
 
@@ -82,6 +84,24 @@ final class ARStageController: NSObject, ObservableObject {
         stageAnchor.addChild(root)
         view.scene.addAnchor(stageAnchor)
         worldRoot = root
+
+        // 定向主光：从上方偏左斜射，制造能看出体积的明暗面。
+        let key = DirectionalLight()
+        key.name = "stage.keylight"
+        key.light.color = UIColor(white: 1.0, alpha: 1.0)
+        key.light.intensity = 1800
+        key.orientation = simd_quatf(angle: -.pi / 3.2, axis: [1, 0, 0])
+            * simd_quatf(angle: .pi / 5, axis: [0, 1, 0])
+        root.addChild(key)
+
+        // 弱冷补光：从另一侧补亮暗面，避免一侧死黑；强度低于主光以保留立体感。
+        let fill = DirectionalLight()
+        fill.name = "stage.filllight"
+        fill.light.color = UIColor(red: 0.82, green: 0.88, blue: 1.0, alpha: 1.0)
+        fill.light.intensity = 700
+        fill.orientation = simd_quatf(angle: -.pi / 4, axis: [1, 0, 0])
+            * simd_quatf(angle: -.pi / 2.6, axis: [0, 1, 0])
+        root.addChild(fill)
 
         attachCoaching(to: view)
         attachGestures(to: view)

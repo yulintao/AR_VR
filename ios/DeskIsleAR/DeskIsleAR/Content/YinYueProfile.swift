@@ -66,6 +66,10 @@ enum YinYueProfile {
     /// USDZ 默认朝 +Z；朝向反了就改成 0 或 .pi。
     static let modelFacingOffset: Float = .pi
 
+    /// 放置后默认偏一个 3/4 角度（度）。完全正对镜头时赛璐璐贴图看着像纸片，
+    /// 微转一点能立刻看到鼻梁、裙摆和发丝的侧面厚度，立体感马上出来。
+    static let defaultThreeQuarterDegrees: Float = 20
+
     /// 主色，HUD、台词条、光晕统一取这里，避免到处写魔法值。
     static let silver = Color(red: 0.79, green: 0.85, blue: 0.93)
     static let moonlight = Color(red: 0.58, green: 0.72, blue: 0.96)
