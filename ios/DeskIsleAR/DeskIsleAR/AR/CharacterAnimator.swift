@@ -39,6 +39,21 @@ final class CharacterAnimator: NSObject {
     private(set) var isPatrolling = false
     /// 截图测试诊断：实际找到的 MMD 骨骼关节数。
     var jointCount: Int { walkJoints.count }
+
+    /// 截图测试诊断：看 RealityKit 实际给骨骼实体起了什么名字。
+    var jointNamesDebug: String {
+        guard let root else { return "-" }
+        var names: [String] = []
+        func visit(_ entity: Entity, _ depth: Int) {
+            if names.count >= 24 { return }
+            if !entity.name.isEmpty { names.append(entity.name) }
+            if depth < 8 {
+                for child in entity.children { visit(child, depth + 1) }
+            }
+        }
+        visit(root, 0)
+        return names.joined(separator: ",")
+    }
     /// 舞蹈由 CharacterController 的定时器独占根节点变换，动画层期间让开。
     var isDancing = false
 
