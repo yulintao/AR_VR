@@ -82,6 +82,17 @@ final class CharacterController {
     var isPlaced: Bool { root != nil }
     /// 当前角色锚点的世界矩阵，移动后给控制器回写 lastPlacement 用。
     var worldTransform: simd_float4x4? { currentAnchor?.transform.matrix }
+
+    /// 截图测试诊断：把 pivot 的真实偏航角与锚点位置暴露给 HUD，
+    /// 用来区分"按钮没触发"和"旋转被动画覆盖"两种故障。
+    var interactionDebug: String {
+        let front = (frontYaw ?? 0) * 180 / .pi
+        let manual = manualYaw * 180 / .pi
+        let pos = currentAnchor?.transform.translation ?? SIMD3<Float>(repeating: .nan)
+        return String(format: "yaw %.0f+%.0f° pos %.2f,%.2f pivot=%@",
+                      front, manual, pos.x, pos.y,
+                      yawPivot == nil ? "nil" : "ok")
+    }
     /// 深度建模任务，换放置位置时取消上一次，避免旧结果盖到新锚点上。
     private var depthBuildTask: Task<Void, Never>?
     private var billboardStartedAt: CFTimeInterval = 0

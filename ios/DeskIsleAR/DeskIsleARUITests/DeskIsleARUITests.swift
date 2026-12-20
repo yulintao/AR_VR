@@ -62,6 +62,8 @@ final class DeskIsleARUITests: XCTestCase {
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         let file = url.appendingPathComponent("\(name).png")
         try? png.write(to: file)
+        let debug = app.staticTexts["test.debug"]
         print("[screenshot] \(file.path)")
+        print("[debug] \(name): \(debug.exists ? debug.label : "(no debug label)")")
     }
 }

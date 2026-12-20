@@ -164,15 +164,20 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试"
     }
 
+    /// 截图测试诊断文本：直接读角色的 pivot 状态，HUD 会显示出来。
+    var interactionDebug: String { character.interactionDebug }
+
     /// UI 测试用旋转： degrees 为正时角色转到侧面。
     func previewRotate(by degrees: Float) {
         character.previewRotate(by: degrees)
+        viewDebug = "截图测试 · \(character.interactionDebug)"
     }
 
     /// UI 测试用平移：把角色往右前方挪一段。
     func previewMove() {
         character.previewMove(right: 0.09, forward: 0.03)
         lastPlacement = character.worldTransform
+        viewDebug = "截图测试 · \(character.interactionDebug)"
     }
 
     private func attachCoaching(to view: ARView) {

@@ -17,6 +17,10 @@ struct StageHUD: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if ProcessInfo.processInfo.arguments.contains("--screenshot-test") {
+                Text("\(stage.viewDebug) | \(stage.interactionDebug)")
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(.yellow)
+                    .accessibilityIdentifier("test.debug")
                 HStack(spacing: 10) {
                     Button("转90°") { stage.previewRotate(by: 90) }
                         .accessibilityIdentifier("test.rotate")
