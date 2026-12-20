@@ -149,7 +149,7 @@ final class CharacterController {
     /// 真机诊断：舞蹈剪辑到底来自哪条路径，HUD 上直接看得到。
     var animationDiagnostics: String {
         let names = root?.availableAnimations.map { $0.name ?? "(unnamed)" } ?? []
-        return names.isEmpty ? "根舞" : "包内 · 剪辑\(names.count)"
+        return names.isEmpty ? "根舞" : "包内 · " + names.joined(separator: "/")
     }
 
     // MARK: - 放置
