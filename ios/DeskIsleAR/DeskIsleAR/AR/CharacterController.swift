@@ -404,7 +404,7 @@ final class CharacterController {
 
         let mainClip = root.availableAnimations.first { animation in
             let name = animation.name?.lowercased() ?? ""
-            return name.contains("dance") || name.contains("iris") || name.contains("guang")
+            return name.contains("dance") || name.contains("iris")
         } ?? root.availableAnimations.first
         if let mainClip {
             // 单一蒙皮 USDZ 内置的骨骼动画：角色保持完整，关节由 RealityKit 蒙皮驱动。
