@@ -85,6 +85,10 @@ USDZ 里只要 bone 名带这些关键字就能被驱动，不用额外改模型
 ## 版权提醒
 
 银月是《凡人修仙传》的角色，本模块只做**风格参考**：银白长发、清冷气质、月白长裙。商用需自行取得授权，不要直接使用官方立绘、动画或游戏模型资源。灰模与生成的概念图仅作开发占位。
+
+**当前 `Content/yinyue_animated.usdz`（89.9 MB）是 miHoYo 素材派生物**：源模型为「安娜丝塔夏」，模型提供 miHoYo、改造 观海，原 readme 明确「请勿二次配布、请勿用于商业用途」。因此它**只能用于本地真机调试与内部演示，禁止随 App 上架、分发或公开分发 IPA**。要发布必须先替换该资产（可用 CC0 的 MakeHuman 底座自制，或换商用授权的角色），替换时同步改 `YinYueProfile.riggedModelName` 与 `.github/workflows/ios-build.yml` 里的资产断言。
+
+全部素材的逐条出处与授权结论见 `docs/素材授权清单.md`。
 ## 角色呈现模式
 
 `CharacterController.renderMode` 默认 `.billboard`：用 `Content/yinyue_billboard.png` 做始终面向相机的立牌，观感接近参考动画；改成 `.mesh` 则加载 `Content/yinyue.usdz` 体块模型，有真实体积但只是代理资产。
