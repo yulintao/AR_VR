@@ -339,6 +339,21 @@ final class ARStageController: NSObject, ObservableObject {
         }
     }
 
+    /// GNM 面部动捕模型回来后：原地换人并立即播放烘焙好的 mocap 剪辑。
+    func applyMocapModel(_ url: URL) {
+        applyGeneratedModel(url)
+        // applyGeneratedModel 异步加载实体，等 ready 后播 mocap 剪辑。
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            for _ in 0..<40 {
+                if case .ready = self.character.state { break }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            let ok = self.character.playMocapClip()
+            self.hint = ok ? "表情动捕播放中 · 单指可转" : "动捕模型已载入"
+        }
+    }
+
     @objc private func handleReset(_ recognizer: UITapGestureRecognizer) {
         resetScene()
     }

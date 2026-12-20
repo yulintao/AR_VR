@@ -6,6 +6,7 @@ struct StageHUD: View {
     @State private var showsStudio = false
     @State private var showsMarker = false
     @State private var showsPhoto = false
+    @State private var showsMocap = false
 
     var body: some View {
         VStack {
@@ -27,6 +28,11 @@ struct StageHUD: View {
         .sheet(isPresented: $showsPhoto) {
             PhotoToCharacterSheet { url in
                 stage.applyGeneratedModel(url)
+            }
+        }
+        .sheet(isPresented: $showsMocap) {
+            FaceMocapSheet { url in
+                stage.applyMocapModel(url)
             }
         }
         .sheet(isPresented: $showsMarker) {
@@ -148,6 +154,10 @@ struct StageHUD: View {
 
             actionButton(title: "拍照造", icon: "camera.badge.ellipsis") {
                 showsPhoto = true
+            }
+
+            actionButton(title: "面部动捕", icon: "waveform.path.ecg") {
+                showsMocap = true
             }
 
             actionButton(title: "转3D", icon: "square.and.arrow.up.on.square") {

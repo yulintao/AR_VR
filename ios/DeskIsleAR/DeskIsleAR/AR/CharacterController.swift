@@ -671,6 +671,20 @@ final class CharacterController {
         playClip(matching: ["wave", "react"], loop: false)
     }
 
+    /// 播放 GNM 面部动捕烘焙出来的剪辑（名字含 mocap）。
+    /// 该 USDZ 同时含身体 IRIS OUT 舞步与头部姿态/表情，所以交给 RealityKit
+    /// 独占整条骨骼；Swift 侧程序化动画停手，避免两层抢同一批关节。
+    @discardableResult
+    func playMocapClip() -> Bool {
+        stopBreathFallback()
+        stopAllAnimations()
+        animator.isDancing = true
+        isDancing = true
+        usesSkeletalDance = true
+        danceClipSource = "面部动捕"
+        return playClip(matching: ["mocap"], loop: true) != nil
+    }
+
     /// 按名字挑一个剪辑播。找不到就静默返回，由程序化动作兜底。
     @discardableResult
     private func playClip(matching keywords: [String], loop: Bool) -> AnimationPlaybackController? {

@@ -1,0 +1,162 @@
+import Foundation
+import UIKit
+
+/// "录一段自拍视频 → GNM 面部动捕 → 烘焙成会动的角色 USDZ" 的客户端。
+///
+/// 服务端跑 Google GNM Prediction（头部姿态 + 68 个 OpenXR 表情），映射到
+/// 安娜丝塔夏的 62 个 MMD 表情，再把 IRIS OUT 舞步一起烘焙进 USDZ。手机端只
+/// 负责上传视频、轮询、下载，和 `PhotoCharacterService` 是同一套流程。
+///
+/// 服务端见仓库 `server/gnm_mocap_server.py`。
+@MainActor
+final class FaceMocapService: ObservableObject {
+
+    enum Stage: Equatable {
+        case idle
+        case uploading
+        case capturing(String)
+        case downloading
+        case done(URL)
+        case failed(String)
+
+        var text: String {
+            switch self {
+            case .idle: return "录一段正脸视频（5–10 秒）"
+            case .uploading: return "正在上传视频"
+            case .capturing(let s): return s.isEmpty ? "GNM 拟合中" : s
+            case .downloading: return "正在下载动捕模型"
+            case .done: return "动捕完成"
+            case .failed(let m): return "失败：\(m)"
+            }
+        }
+
+        var isBusy: Bool {
+            switch self {
+            case .uploading, .capturing, .downloading: return true
+            default: return false
+            }
+        }
+    }
+
+    @Published private(set) var stage: Stage = .idle
+
+    static let endpointKey = "gnm.mocap.endpoint"
+
+    var endpoint: String {
+        get { UserDefaults.standard.string(forKey: Self.endpointKey) ?? "http://192.168.1.10:8001" }
+        set { UserDefaults.standard.set(newValue, forKey: Self.endpointKey) }
+    }
+
+    private let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 900
+        return URLSession(configuration: config)
+    }()
+
+    func reset() { stage = .idle }
+
+    /// 主流程：上传 → 轮询 → 下载。`demo` 为 true 时服务端用合成头部运动，
+    /// 不需要下载 2 GB 的 GNM 模型，方便先跑通链路。
+    func capture(video: URL, demo: Bool = false) async {
+        guard let base = URL(string: endpoint) else {
+            stage = .failed("服务地址不合法")
+            return
+        }
+        stage = .uploading
+        do {
+            let jobID = try await upload(video, to: base, demo: demo)
+            stage = .capturing("排队中")
+            let remote = try await poll(jobID, base: base)
+            stage = .downloading
+            let local = try await download(remote, fileName: "mocap-\(jobID).usdz")
+            stage = .done(local)
+        } catch {
+            stage = .failed(error.localizedDescription)
+        }
+    }
+
+    // MARK: - 三步
+
+    private func upload(_ video: URL, to base: URL, demo: Bool) async throws -> String {
+        let data = try Data(contentsOf: video)
+        var request = URLRequest(url: base.appendingPathComponent("mocap"))
+        request.httpMethod = "POST"
+        let boundary = "Boundary-\(UUID().uuidString)"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+
+        var body = Data()
+        body.append("--\(boundary)\r\n".data(using: .utf8)!)
+        body.append("Content-Disposition: form-data; name=\"video\"; filename=\"selfie.mp4\"\r\n".data(using: .utf8)!)
+        body.append("Content-Type: video/mp4\r\n\r\n".data(using: .utf8)!)
+        body.append(data)
+        body.append("\r\n--\(boundary)\r\n".data(using: .utf8)!)
+        body.append("Content-Disposition: form-data; name=\"demo\"\r\n\r\n".data(using: .utf8)!)
+        body.append("\(demo ? 1 : 0)\r\n".data(using: .utf8)!)
+        body.append("--\(boundary)--\r\n".data(using: .utf8)!)
+        request.httpBody = body
+
+        let (respData, response) = try await session.data(for: request)
+        try check(response)
+        guard let obj = try JSONSerialization.jsonObject(with: respData) as? [String: Any],
+              let jobID = obj["job_id"] as? String else {
+            throw FlowError.message("服务没有返回任务号")
+        }
+        return jobID
+    }
+
+    private func poll(_ jobID: String, base: URL) async throws -> URL {
+        let deadline = Date().addingTimeInterval(900)
+        while Date() < deadline {
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            var request = URLRequest(url: base.appendingPathComponent("mocap/jobs/\(jobID)"))
+            request.timeoutInterval = 30
+            let (data, response) = try await session.data(for: request)
+            try check(response)
+            guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+            switch obj["state"] as? String ?? "" {
+            case "done":
+                guard let urlString = obj["usdz_url"] as? String,
+                      let url = URL(string: urlString, relativeTo: base) else {
+                    throw FlowError.message("任务完成但没有模型地址")
+                }
+                return url
+            case "failed":
+                throw FlowError.message(obj["error"] as? String ?? "服务端动捕失败")
+            default:
+                stage = .capturing(obj["progress"] as? String ?? "GNM 拟合中")
+            }
+        }
+        throw FlowError.message("等待超时，服务可能还在排队")
+    }
+
+    private func download(_ url: URL, fileName: String) async throws -> URL {
+        let (tmp, response) = try await session.download(from: url)
+        try check(response)
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Mocap", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let target = dir.appendingPathComponent(fileName)
+        if FileManager.default.fileExists(atPath: target.path) {
+            try FileManager.default.removeItem(at: target)
+        }
+        try FileManager.default.moveItem(at: tmp, to: target)
+        return target
+    }
+
+    private func check(_ response: URLResponse) throws {
+        guard let http = response as? HTTPURLResponse else { return }
+        guard (200..<300).contains(http.statusCode) else {
+            throw FlowError.message("服务返回 \(http.statusCode)")
+        }
+    }
+
+    private enum FlowError: LocalizedError {
+        case message(String)
+        var errorDescription: String? {
+            switch self {
+            case .message(let m): return m
+            }
+        }
+    }
+}
