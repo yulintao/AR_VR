@@ -52,6 +52,8 @@ final class CharacterController {
     /// 体积模型：真实网格，朝向固定，绕过去看的是它的侧面而不是换一张图。
     private var isVolume = false
     private var volumeBaseScale: Float = 1
+    /// 截图诊断： USDZ 原始包围盒高度与换算出的缩放，确认 AR 里的真实身高。
+    private var debugScaleInfo: String = ""
     /// 用户拖拽产生的额外偏航角，叠加在放置时的正面朝向上。
     private var manualYaw: Float = 0
     /// 骨骼资产没有动画可播时的兜底呼吸驱动，保证她不会像石膏一样钉在原地。
@@ -96,8 +98,8 @@ final class CharacterController {
             pivotAngle = 2 * atan2(q.imag.y, q.real) * 180 / .pi
         }
         let parent = root?.parent?.name ?? "nil"
-        return String(format: "yaw %.0f+%.0f°/q%.0f pos %.2f,%.2f parent=%@",
-                      front, manual, pivotAngle, pos.x, pos.y, parent)
+        return String(format: "yaw %.0f+%.0f°/q%.0f pos %.2f,%.2f parent=%@ scale[%@]",
+                      front, manual, pivotAngle, pos.x, pos.y, parent, debugScaleInfo)
     }
 
     /// 截图测试用：把偏航角设成绝对值（不是增量），便于验证 pivot 是否真的驱动渲染。
@@ -800,6 +802,7 @@ final class CharacterController {
             ? bounds.extents.y
             : 1.0
         let scale = targetHeight / rawHeight
+        debugScaleInfo = String(format: "raw=%.2f scale=%.4f target=%.2f", rawHeight, scale, targetHeight)
         if isBillboard, let view = billboardViews[currentViewName] {
             // 立牌：高度按包围盒缩到目标身高，宽度单独按贴图宽高比给
             billboardBaseScale = scale
