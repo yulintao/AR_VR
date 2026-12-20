@@ -91,10 +91,11 @@ final class CharacterController {
         let front = (frontYaw ?? 0) * 180 / .pi
         let manual = manualYaw * 180 / .pi
         let pos = currentAnchor?.transform.translation ?? SIMD3<Float>(repeating: .nan)
-        // 回读锚点世界矩阵的实际偏航，判断"写了角度但实体没跟着转"是哪种故障。
+        // 回读 pivot 的真实四元数，判断"写了 yawPivot 但实体没跟着转"是哪种故障。
         var pivotAngle: Float = 0
-        if let m = currentAnchor?.transform.matrix {
-            pivotAngle = atan2(m.columns.2.x, m.columns.0.x) * 180 / .pi
+        if let p = yawPivot {
+            let q = p.transform.rotation
+            pivotAngle = 2 * atan2(q.imag.y, q.real) * 180 / .pi
         }
         let parent = root?.parent?.name ?? "nil"
         return String(format: "yaw %.0f+%.0f°/q%.0f pos %.2f,%.2f parent=%@ scale[%@]",
@@ -105,9 +106,6 @@ final class CharacterController {
     func debugSetYaw(_ degrees: Float) {
         manualYaw = degrees * .pi / 180 - (frontYaw ?? 0)
         applyYaw(degrees * .pi / 180)
-        // 诊断：停掉骨骼动画后直接写模型根节点，确认是否是动画在锁世界变换。
-        stopAllAnimations()
-        root?.transform.rotation = simd_quatf(angle: degrees * .pi / 180, axis: [0, 1, 0])
     }
     /// 深度建模任务，换放置位置时取消上一次，避免旧结果盖到新锚点上。
     private var depthBuildTask: Task<Void, Never>?
@@ -369,14 +367,8 @@ final class CharacterController {
     /// MMD 资产有 828 根骨骼，动画逐帧重写自身变换，子层旋转截图里看不出来。
     /// 锚点是场景级节点，move() 已经证明写它的矩阵确实驱动渲染。
     private func applyYaw(_ yaw: Float) {
-        guard let anchor = currentAnchor else { return }
-        var matrix = anchor.transform.matrix
-        let c = cos(yaw), s = sin(yaw)
-        matrix.columns.0 = SIMD4<Float>(c, 0, -s, 0)
-        matrix.columns.1 = SIMD4<Float>(0, 1, 0, 0)
-        matrix.columns.2 = SIMD4<Float>(s, 0, c, 0)
-        anchor.setTransformMatrix(matrix, relativeTo: nil)
-        // 诊断：锚点和子 pivot 同时写同一角度，用截图确认 RealityKit 到底认哪一层。
+        // 只写独立 pivot。94 MB 的 MMD 资产骨骼剪辑会锁定世界变换，
+        // 锚点层与模型根节点的写入在截图里都无效；pivot 是已验证可用的层。
         yawPivot?.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])
     }
 
@@ -501,7 +493,7 @@ final class CharacterController {
         // 体积模型：朝向锁死在放置时对准相机的那一版，绕桌走一圈看到的是它真正的
         // 侧面和背面，而不是换贴图。动作只给呼吸起伏和极慢的左右摆动。
         if isVolume {
-            guard let anchor = currentAnchor else { return }
+            guard let anchor = currentAnchor, yawPivot != nil else { return }
             let origin = anchor.transform.translation
             let camera = cameraTransform.translation
             let cameraYaw = atan2(camera.x - origin.x, camera.z - origin.z)
