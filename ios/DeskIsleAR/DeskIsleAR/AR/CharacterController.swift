@@ -795,7 +795,23 @@ final class CharacterController {
 
     // MARK: - 内部
 
+    /// 剥掉 USDZ 里自带的相机。
+    /// 安娜丝塔夏的资产里有 /root/ShowCam/ShowCam，它随模型一起被加载；
+    /// 转模型时连这台相机一起转，画面就永远"看起来没变"。aurora / 广寒宫
+    /// 等能正常旋转的资产都没有内嵌相机。删掉后由 ARView 的相机接管视角。
+    private func stripEmbeddedCameras(from root: Entity) {
+        var stack = root.children
+        while let candidate = stack.popLast() {
+            if candidate.components[CameraComponent.self] != nil {
+                candidate.removeFromParent()
+            } else {
+                stack.append(contentsOf: candidate.children)
+            }
+        }
+    }
+
     private func attach(_ entity: Entity, to anchor: AnchorEntity, targetHeight: Float, isPlaceholder: Bool) {
+        stripEmbeddedCameras(from: entity)
         // 用包围盒把模型缩到目标身高；USDZ 单位五花八门，这一步不能省。
         // 灰模本身就是单位高度，同一段逻辑对两者都成立。
         let bounds = entity.visualBounds(relativeTo: nil)
