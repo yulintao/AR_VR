@@ -73,7 +73,7 @@ final class CharacterController {
     /// 剪辑名拿不到，所以改成在同一条时间轴上按帧段播放。USD 的 30 fps 时间码：
     /// 1–83 帧是参考 Walking.fbx 重定向后的协调走路，84–573 帧是 IRIS OUT 舞蹈。
     private let walkStart: TimeInterval = 1.0 / 30.0
-    private let walkEnd: TimeInterval = 84.0 / 30.0
+    private let walkEnd: TimeInterval = 83.0 / 30.0
     private let danceStart: TimeInterval = 84.0 / 30.0
     private let danceEnd: TimeInterval = 573.0 / 30.0
     /// 绕圈行走用 CADisplayLink 跟屏幕刷新同频，Timer 的 10 Hz 会明显一顿一顿。
