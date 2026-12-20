@@ -164,11 +164,26 @@ jobs:
         run: |
           set -euo pipefail
           NAME="${{ steps.sim.outputs.name }}"
-          APP_DATA=$(xcrun simctl get_app_container "$NAME" com.deskaisle.ar data || true)
           mkdir -p ios/DeskIsleAR/screenshots
-          if [ -n "$APP_DATA" ] && [ -d "$APP_DATA/Desktop/DeskIsleAR-screenshots" ]; then
-            cp -R "$APP_DATA/Desktop/DeskIsleAR-screenshots/." ios/DeskIsleAR/screenshots/
+
+          # 截图由 UI 测试进程写到它自己的 simulator 容器（NSHomeDirectory），
+          # 不是 com.deskaisle.ar 的容器；SCREENSHOT_DIR 环境变量不会传进模拟器。
+          # 最可靠的方式是从测试日志里打印的绝对路径反推目录。
+          SCREENSHOT_DIR_FROM_LOG=$(grep -m1 '^\[screenshot\] ' ios/DeskIsleAR/screenshot-test.log \
+            | sed 's/^\[screenshot\] //' | xargs dirname 2>/dev/null || true)
+          echo "screenshot dir from log: $SCREENSHOT_DIR_FROM_LOG"
+          if [ -n "$SCREENSHOT_DIR_FROM_LOG" ] && [ -d "$SCREENSHOT_DIR_FROM_LOG" ]; then
+            cp -R "$SCREENSHOT_DIR_FROM_LOG/." ios/DeskIsleAR/screenshots/
           fi
+
+          # 兜底：同时尝试两个可能的容器（app 与 UI 测试 runner）。
+          for BUNDLE in com.deskaisle.ar com.deskaisle.ar.uitests; do
+            APP_DATA=$(xcrun simctl get_app_container "$NAME" "$BUNDLE" data 2>/dev/null || true)
+            if [ -n "$APP_DATA" ] && [ -d "$APP_DATA/Desktop/DeskIsleAR-screenshots" ]; then
+              cp -R "$APP_DATA/Desktop/DeskIsleAR-screenshots/." ios/DeskIsleAR/screenshots/
+            fi
+          done
+
           ls -lh ios/DeskIsleAR/screenshots || true
 
       - name: Upload screenshots
