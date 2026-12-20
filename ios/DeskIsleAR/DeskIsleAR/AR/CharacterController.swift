@@ -45,6 +45,9 @@ final class CharacterController {
     var followsCameraYaw: Bool = false
 
     private var currentAnchor: AnchorEntity?
+    /// 用户手动旋转的专用父节点。角色模型挂在它下面，骨骼动画/呼吸/舞步都只写
+    /// 子节点，永远碰不到这个 pivot，所以手指拖动转到哪个角度就稳定停在哪。
+    private weak var yawPivot: Entity?
     private var isBillboard = false
     /// 体积模型：真实网格，朝向固定，绕过去看的是它的侧面而不是换一张图。
     private var isVolume = false
@@ -267,6 +270,7 @@ final class CharacterController {
         stopBreathFallback()
         currentAnchor?.removeFromParent()
         currentAnchor = nil
+        yawPivot = nil
         root = nil
         isBillboard = false
         isVolume = false
@@ -327,16 +331,14 @@ final class CharacterController {
     /// 手指横向拖拽：绕 Y 轴自由转动角色。立牌模式下没有真侧面，仍然允许转，
     /// 但画面会按视角切换贴图；骨骼模型下是真正的 360° 旋转。
     func rotate(by deltaYaw: Float) {
-        guard root != nil else { return }
+        guard root != nil, let pivot = yawPivot else { return }
         manualYaw += deltaYaw
-        let yaw = simd_quatf(angle: deltaYaw, axis: [0, 1, 0])
-        // 骨骼舞蹈期间 updateFacing 和 tickDance 都让开，手动旋转要直接落到根节点。
-        if isDancing {
-            danceBaseRotation = danceBaseRotation * yaw
-            if usesSkeletalDance {
-                root?.transform.rotation = danceBaseRotation
-            }
-        }
+        // 只写独立的 pivot，不碰模型根节点。这样无论闲置、说话、待机摆动还是
+        // 骨骼舞蹈播放中，手指转到的角度都会立即且持续生效，绕一圈看背面没问题。
+        pivot.transform.rotation = simd_quatf(
+            angle: (frontYaw ?? 0) + manualYaw,
+            axis: [0, 1, 0]
+        )
     }
 
     /// 播放舞蹈：优先播单一蒙皮 USDZ 内置的骨骼剪辑。剪辑存在时根节点完全交给
@@ -435,13 +437,13 @@ final class CharacterController {
     /// 体块模型则按 `followsCameraYaw` 决定要不要转。
     func updateFacing(cameraTransform: simd_float4x4) {
         guard let root else { return }
-        // 舞蹈期间根节点由骨骼剪辑或 tickDance 独占，避免每帧朝向写入抵消舞步。
-        guard !isDancing else { return }
+        // 手动旋转写在独立 pivot 上，舞蹈期间不必让开；但待机摆幅只在闲置时叠加。
+        // 这里不再早退，否则用户边跳舞边转就转不动了。
 
         // 体积模型：朝向锁死在放置时对准相机的那一版，绕桌走一圈看到的是它真正的
         // 侧面和背面，而不是换贴图。动作只给呼吸起伏和极慢的左右摆动。
         if isVolume {
-            guard let anchor = currentAnchor else { return }
+            guard let anchor = currentAnchor, let pivot = yawPivot else { return }
             let origin = anchor.transform.translation
             let camera = cameraTransform.translation
             let cameraYaw = atan2(camera.x - origin.x, camera.z - origin.z)
@@ -449,21 +451,22 @@ final class CharacterController {
                 // 正对镜头时赛璐璐贴图最像纸片，默认偏一个 3/4 角露出侧面厚度。
                 let showAngle = YinYueProfile.defaultThreeQuarterDegrees * Float.pi / 180
                 frontYaw = cameraYaw + showAngle
-                root.transform.rotation = simd_quatf(angle: frontYaw!, axis: [0, 1, 0])
             }
 
-            // 缩放只能由动画层/兜底呼吸写；这里再写一次会互相覆盖，肉眼就是闪动。
-            // 巡逻时朝向也交给动画层，避免每帧被这里的慢摆覆盖。
+            // 巡逻时朝向交给动画层，这里不写，避免每帧被慢摆覆盖。
             guard !animator.isPatrolling else { return }
-            let now = CACurrentMediaTime()
-            let t = Float(now - billboardStartedAt)
-            let nod = now < speakUntil ? sin(Float(now) * 6.0) * 0.010 : 0
-            // 慢速左右摆幅加大到 ±7°，让赛璐璐贴图下的侧面厚度一眼可见，
-            // 不再像钉在镜头前的纸片；角速度放慢，避免看起来像机械来回甩。
-            root.transform.rotation = simd_quatf(
-                angle: (frontYaw ?? cameraYaw) + manualYaw + sin(t * 0.35) * 0.12 + nod,
-                axis: [0, 1, 0]
-            )
+
+            // 舞蹈中只保留用户手动转到的角度，不再叠加待机摆动——骨骼剪辑正在
+            // 逐帧驱动模型，pivot 保持稳定才能让手指转到的角度一直看得见。
+            var yaw = (frontYaw ?? cameraYaw) + manualYaw
+            if !isDancing {
+                let now = CACurrentMediaTime()
+                let t = Float(now - billboardStartedAt)
+                let nod = now < speakUntil ? sin(Float(now) * 6.0) * 0.010 : 0
+                // 慢速左右摆幅加大到 ±7°，让赛璐璐贴图下的侧面厚度一眼可见。
+                yaw += sin(t * 0.35) * 0.12 + nod
+            }
+            pivot.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])
             return
         }
 
@@ -765,7 +768,13 @@ final class CharacterController {
         stopAllAnimations()
         danceClipSource = "根舞"
 
-        anchor.addChild(entity)
+        // 把模型挂到独立的 yaw pivot 下：手动旋转只写 pivot，骨骼剪辑只写模型，
+        // 两者分离， RealityKit 逐帧播放动画时就不会把手指转好的角度冲掉。
+        let pivot = Entity()
+        pivot.name = "character.yawPivot"
+        anchor.addChild(pivot)
+        pivot.addChild(entity)
+        yawPivot = pivot
         root = entity
         billboardStartedAt = CACurrentMediaTime()
 

@@ -304,18 +304,19 @@ final class ARStageController: NSObject, ObservableObject {
 
     @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
         guard let arView else { return }
-        let point = recognizer.location(in: arView)
 
         if recognizer.state == .began {
-            let hit = arView.entity(at: point)
-            isRotatingCharacter = (hit.map(isCharacterHit) ?? false)
-                || character.isTapOnCharacter(at: point, in: arView)
+            // 桌面上只有一个角色。蒙皮网格的射线命中很不可靠，之前要求"必须按在
+            // 角色身上"经常一整段拖动都没被识别。现在只要角色已放置，单指横滑
+            //  anywhere 都旋转它；点按说话 / 双指复位仍由各自的 recognizer 处理。
+            isRotatingCharacter = character.isPlaced
             lastPanX = recognizer.translation(in: arView).x
         }
         guard isRotatingCharacter else { return }
 
         let x = recognizer.translation(in: arView).x
-        character.rotate(by: Float(x - lastPanX) * 0.012)
+        // 提高灵敏度并去掉旧的比例：让一次普通横滑就能转过大半圈看背面。
+        character.rotate(by: Float(x - lastPanX) * 0.022)
         lastPanX = x
 
         switch recognizer.state {
