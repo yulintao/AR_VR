@@ -177,7 +177,7 @@ final class ARStageController: NSObject, ObservableObject {
         runSession()
         surfaceText = ""
         phase = .scanning
-        hint = "点屏幕放置银月"
+        hint = "点屏幕放置安娜丝塔夏"
     }
 
     // MARK: - 图片追踪
@@ -514,7 +514,7 @@ extension ARStageController: ARSessionDelegate {
             switch trackingState {
             case .normal:
                 self.phase = .readyToPlace
-                self.hint = self.isImageTracking ? "把镜头对准那张图" : "点屏幕放置银月"
+                self.hint = self.isImageTracking ? "把镜头对准那张图" : "点屏幕放置安娜丝塔夏"
                 self.scheduleAutoPlace()
             case .limited(let reason):
                 self.hint = reason == .initializing ? "正在建立空间，请缓慢移动" : "跟踪受限，找有纹理的地面"
