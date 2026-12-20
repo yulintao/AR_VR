@@ -37,6 +37,8 @@ final class CharacterAnimator: NSObject {
 
     private(set) var isRunning = false
     private(set) var isPatrolling = false
+    /// 截图测试诊断：实际找到的 MMD 骨骼关节数。
+    var jointCount: Int { walkJoints.count }
     /// 舞蹈由 CharacterController 的定时器独占根节点变换，动画层期间让开。
     var isDancing = false
 
@@ -46,6 +48,31 @@ final class CharacterAnimator: NSObject {
     private var parts: [Part: Entity] = [:]
     private var baseTransforms: [ObjectIdentifier: Transform] = [:]
     private var baseRootPosition: SIMD3<Float> = .zero
+
+    /// MMD 资产的骨骼关节：走路时驱动腿骨，待机时把手臂锁回自然下垂的静止姿态。
+    private var walkJoints: [String: Entity] = [:]
+    private var walkBase: [ObjectIdentifier: Transform] = [:]
+
+    /// 从 USDZ 骨架的 rest transform 直接读出的手臂局部旋转。
+    /// 不依赖加载时那一帧的姿势，所以舞蹈结束后也能把手臂放回身侧。
+    private let armRestQuats: [String: simd_quatf] = [
+        "肩P_L": simd_quatf(ix: 0.0959, iy: -0.7006, iz: -0.0959, r: 0.7006),
+        "肩_L": simd_quatf(ix: -0.0720, iy: 0.8080, iz: -0.5825, r: -0.0522),
+        "肩C_L": simd_quatf(ix: -0.5452, iy: -0.4503, iz: 0.6163, r: 0.3467),
+        "腕_L": simd_quatf(ix: 0.4001, iy: -0.1516, iz: 0.0291, r: 0.9034),
+        "腕捩_L": simd_quatf(ix: -0.0251, iy: 0.9603, iz: 0.0118, r: 0.2775),
+        "ひじ_L": simd_quatf(ix: 0.0075, iy: 0.9606, iz: 0.0017, r: 0.2780),
+        "手捩_L": simd_quatf(ix: -0.0034, iy: 0.9994, iz: 0.0020, r: 0.0339),
+        "手首_L": simd_quatf(ix: 0.0702, iy: 0.9747, iz: 0.2103, r: 0.0278),
+        "肩P_R": simd_quatf(ix: 0.0959, iy: -0.7006, iz: -0.0959, r: 0.7006),
+        "肩_R": simd_quatf(ix: -0.0503, iy: 0.5636, iz: 0.8213, r: 0.0733),
+        "肩C_R": simd_quatf(ix: 0.6163, iy: -0.3467, iz: -0.5452, r: 0.4503),
+        "腕_R": simd_quatf(ix: -0.4370, iy: 0.6066, iz: 0.6614, r: 0.0602),
+        "腕捩_R": simd_quatf(ix: 0.0054, iy: 0.9982, iz: 0.0025, r: 0.0596),
+        "ひじ_R": simd_quatf(ix: 0.0372, iy: 0.9975, iz: -0.0057, r: 0.0596),
+        "手捩_R": simd_quatf(ix: -0.0536, iy: 0.8404, iz: -0.0323, r: -0.5383),
+        "手首_R": simd_quatf(ix: -0.3798, iy: 0.7367, iz: -0.2032, r: -0.5213),
+    ]
 
     private var displayLink: CADisplayLink?
     private var lastTimestamp: CFTimeInterval = 0
@@ -78,6 +105,8 @@ final class CharacterAnimator: NSObject {
 
         parts.removeAll()
         baseTransforms.removeAll()
+        walkJoints.removeAll()
+        walkBase.removeAll()
         if !hasSkeletalClips {
             for part in Part.allCases {
                 if let entity = findPart(named: part.rawValue, under: root) {
@@ -85,6 +114,17 @@ final class CharacterAnimator: NSObject {
                     baseTransforms[ObjectIdentifier(entity)] = entity.transform
                 }
             }
+        } else {
+            let names = Array(armRestQuats.keys) + [
+                "足D_L", "足D_R", "ひざD_L", "ひざD_R", "足首D_L", "足首D_R", "下半身"
+            ]
+            for name in names {
+                if let entity = findJoint(named: name, under: root) {
+                    walkJoints[name] = entity
+                    walkBase[ObjectIdentifier(entity)] = entity.transform
+                }
+            }
+            applyArmDown()
         }
 
         time = 0
@@ -100,6 +140,8 @@ final class CharacterAnimator: NSObject {
         root = nil
         parts.removeAll()
         baseTransforms.removeAll()
+        walkJoints.removeAll()
+        walkBase.removeAll()
     }
 
     // MARK: - 外部指令
@@ -111,10 +153,17 @@ final class CharacterAnimator: NSObject {
 
     func setPatrolling(_ enabled: Bool) {
         isPatrolling = enabled
-        guard !enabled, let root else { return }
-        root.position = baseRootPosition
+        guard !enabled else { return }
+        if let root { root.position = baseRootPosition }
+        for (name, entity) in walkJoints {
+            if name.hasPrefix("足D_") || name.hasPrefix("ひざD_") || name.hasPrefix("足首D_"),
+               let base = walkBase[ObjectIdentifier(entity)] {
+                entity.transform = base
+            }
+        }
+        applyArmDown()
         if !hasSkeletalClips {
-            root.transform.rotation = simd_quatf(angle: 0, axis: [0, 1, 0])
+            root?.transform.rotation = simd_quatf(angle: 0, axis: [0, 1, 0])
         }
     }
 
@@ -152,6 +201,8 @@ final class CharacterAnimator: NSObject {
             updateGlanceTarget(dt: dt)
             return
         }
+        // 非舞蹈时手臂保持静止垂放，不被加载时那一帧的抬手姿势带偏。
+        if hasSkeletalClips { applyArmDown() }
         applyBreathing()
         updateGlanceTarget(dt: dt)
         applyHead(dt: dt)
@@ -253,16 +304,51 @@ final class CharacterAnimator: NSObject {
         }
     }
 
-    /// 巡逻：绕锚点走一个小圆，朝向切线方向。走得很慢，像在桌上踱步。
+    /// 走路：只驱动腿骨原地交替迈步，不再平移/旋转锚点或模型根节点。
+    /// 之前移动根节点会把整个画面里的角色"推着走"，看起来像画面在动。
     private func applyPatrol() {
-        guard isPatrolling, let root else { return }
-        let angle = time * (2 * .pi / patrolPeriod)
-        let x = sin(angle) * patrolRadius
-        let z = cos(angle) * patrolRadius - patrolRadius
-        root.position = baseRootPosition + SIMD3<Float>(x, 0, z)
-        if !isBillboard {
-            root.transform.rotation = simd_quatf(angle: angle, axis: [0, 1, 0])
+        guard isPatrolling else { return }
+        let phase = time * 2 * .pi / 1.05          // 约 1 秒一个完整步态循环
+        let swing = sin(phase) * 0.42              // 大腿前后摆
+        let knee = max(0, -sin(phase)) * 0.55      // 抬腿时屈膝
+
+        for (side, sign) in [("L", Float(1)), ("R", Float(-1))] {
+            if let thigh = walkJoints["足D_" + side],
+               let base = walkBase[ObjectIdentifier(thigh)] {
+                var t = base
+                t.rotation = base.rotation * simd_quatf(angle: swing * sign, axis: [1, 0, 0])
+                thigh.transform = t
+            }
+            if let shin = walkJoints["ひざD_" + side],
+               let base = walkBase[ObjectIdentifier(shin)] {
+                var t = base
+                t.rotation = base.rotation * simd_quatf(angle: knee * sign, axis: [1, 0, 0])
+                shin.transform = t
+            }
         }
+        // 极轻微的上下起伏，像真人走路的重心，而不是把人挪走。
+        if let root {
+            root.position = baseRootPosition + SIMD3<Float>(0, abs(sin(phase)) * 0.004, 0)
+        }
+    }
+
+    /// 手臂回到 USDZ 骨架里记录的静止姿态：自然垂在身侧。
+    private func applyArmDown() {
+        for (name, entity) in walkJoints {
+            guard let rest = armRestQuats[name] else { continue }
+            var t = entity.transform
+            t.rotation = rest
+            entity.transform = t
+        }
+    }
+
+    /// 按骨骼名后缀查找关节，避开 _dummy_ / _shadow_ 辅助骨。
+    private func findJoint(named suffix: String, under root: Entity) -> Entity? {
+        if root.name == suffix || root.name.hasSuffix("/" + suffix) { return root }
+        for child in root.children {
+            if let found = findJoint(named: suffix, under: child) { return found }
+        }
+        return nil
     }
 
     // MARK: - 查找部件

@@ -49,6 +49,17 @@ final class DeskIsleARUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.5)
         capture("05-moved", window)
 
+        // 走动：只应驱动腿骨，角色不应被推着穿过画面。
+        let walk = app.buttons["走动"]
+        if walk.exists {
+            walk.tap()
+            Thread.sleep(forTimeInterval: 0.6)
+            capture("07-walking", window)
+            walk.tap()
+            Thread.sleep(forTimeInterval: 0.3)
+            capture("08-walk-stopped", window)
+        }
+
         // 舞蹈期间再转，确认骨骼动画不会覆盖锚点上的偏航。
         let dance = app.buttons["跳舞"]
         if dance.exists { dance.tap() }

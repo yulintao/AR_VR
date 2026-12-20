@@ -98,8 +98,8 @@ final class CharacterController {
             pivotAngle = 2 * atan2(q.imag.y, q.real) * 180 / .pi
         }
         let parent = root?.parent?.name ?? "nil"
-        return String(format: "yaw %.0f+%.0f°/q%.0f pos %.2f,%.2f parent=%@ scale[%@]",
-                      front, manual, pivotAngle, pos.x, pos.y, parent, debugScaleInfo)
+        return String(format: "yaw %.0f+%.0f°/q%.0f pos %.2f,%.2f parent=%@ joints=%d scale[%@]",
+                      front, manual, pivotAngle, pos.x, pos.y, parent, animator.jointCount, debugScaleInfo)
     }
 
     /// 截图测试用：把偏航角设成绝对值（不是增量），便于验证 pivot 是否真的驱动渲染。
