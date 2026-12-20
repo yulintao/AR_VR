@@ -94,3 +94,70 @@ jobs:
           name: DeskIsleAR-ipa
           path: ios/DeskIsleAR/DeskIsleAR.ipa
           if-no-files-found: error
+
+  screenshot-test:
+    name: Simulator Screenshot Test
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain info
+        run: |
+          xcodebuild -version
+          sw_vers
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Fetch depth model (Core ML)
+        run: |
+          set -euo pipefail
+          BASE="https://huggingface.co/apple/coreml-depth-anything-v2-small/resolve/main/DepthAnythingV2SmallF16.mlpackage"
+          DEST="ios/DeskIsleAR/Models/DepthAnythingV2SmallF16.mlpackage"
+          mkdir -p "$DEST/Data/com.apple.CoreML/weights"
+          curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Manifest.json" -o "$DEST/Manifest.json"
+          curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Data/com.apple.CoreML/model.mlmodel" -o "$DEST/Data/com.apple.CoreML/model.mlmodel"
+          curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Data/com.apple.CoreML/weights/weight.bin" -o "$DEST/Data/com.apple.CoreML/weights/weight.bin"
+
+      - name: Generate Xcode project
+        working-directory: ios/DeskIsleAR
+        run: xcodegen generate
+
+      - name: Pick iOS Simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          NAME=$(xcrun simctl list devices available -j \
+            | jq -r '.devices | to_entries[] | select(.key | startswith("com.apple.CoreSimulator.SimRuntime.iOS")) | .value[] | select(.isAvailable) | .name' \
+            | head -1)
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Using simulator: $NAME"
+
+      - name: Run screenshot UI test
+        working-directory: ios/DeskIsleAR
+        env:
+          SCREENSHOT_DIR: ${{ github.workspace }}/ios/DeskIsleAR/screenshots
+        run: |
+          set -o pipefail
+          mkdir -p screenshots
+          xcodebuild test \
+            -project DeskIsleAR.xcodeproj \
+            -scheme DeskIsleAR \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" \
+            -derivedDataPath build-test \
+            -only-testing:DeskIsleARUITests \
+            2>&1 | tee screenshot-test.log | tail -160
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskIsleAR-screenshots
+          path: |
+            ios/DeskIsleAR/screenshots/*.png
+            ios/DeskIsleAR/screenshot-test.log
+          if-no-files-found: warn

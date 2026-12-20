@@ -40,3 +40,26 @@ targets:
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+  DeskIsleARUITests:
+    type: uiTestBundle
+    platform: iOS
+    sources:
+      - path: DeskIsleARUITests
+    dependencies:
+      - target: DeskIsleAR
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.deskaisle.ar.uitests
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+
+schemes:
+  DeskIsleAR:
+    build:
+      targets:
+        DeskIsleAR: [run, test, profile, analyze, archive]
+    test:
+      targets:
+        - DeskIsleARUITests

@@ -16,6 +16,22 @@ struct StageHUD: View {
                 lineBubble(line)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            if ProcessInfo.processInfo.arguments.contains("--screenshot-test") {
+                HStack(spacing: 10) {
+                    Button("转90°") { stage.previewRotate(by: 90) }
+                        .accessibilityIdentifier("test.rotate")
+                    Button("转180°") { stage.previewRotate(by: 180) }
+                        .accessibilityIdentifier("test.rotate180")
+                    Button("移动") { stage.previewMove() }
+                        .accessibilityIdentifier("test.move")
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.black.opacity(0.6), in: Capsule())
+                .padding(.bottom, 6)
+            }
             controls
         }
         .padding(.horizontal, 20)

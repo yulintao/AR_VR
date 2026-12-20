@@ -80,6 +80,8 @@ final class CharacterController {
 
     /// 当前桌前是否已经站着人。自动放置逻辑靠它判断要不要再放一次。
     var isPlaced: Bool { root != nil }
+    /// 当前角色锚点的世界矩阵，移动后给控制器回写 lastPlacement 用。
+    var worldTransform: simd_float4x4? { currentAnchor?.transform }
     /// 深度建模任务，换放置位置时取消上一次，避免旧结果盖到新锚点上。
     private var depthBuildTask: Task<Void, Never>?
     private var billboardStartedAt: CFTimeInterval = 0
@@ -339,6 +341,24 @@ final class CharacterController {
             angle: (frontYaw ?? 0) + manualYaw,
             axis: [0, 1, 0]
         )
+    }
+
+    /// 双指拖动：在放置平面上平移角色。只改锚点，不碰骨骼动画和 yaw pivot。
+    func move(by worldDelta: SIMD3<Float>) {
+        guard let anchor = currentAnchor else { return }
+        var transform = anchor.transform
+        transform.translation += worldDelta
+        anchor.setTransformMatrix(transform, relativeTo: nil)
+    }
+
+    /// 截图测试/UI 测试用：直接设置偏航角，避免模拟器里做多指手势。
+    func previewRotate(by deltaDegrees: Float) {
+        rotate(by: deltaDegrees * Float.pi / 180)
+    }
+
+    /// 截图测试/UI 测试用：沿桌面右前方移动一段距离。
+    func previewMove(right: Float = 0.08, forward: Float = 0.0) {
+        move(by: SIMD3<Float>(right, 0, -forward))
     }
 
     /// 播放舞蹈：优先播单一蒙皮 USDZ 内置的骨骼剪辑。剪辑存在时根节点完全交给

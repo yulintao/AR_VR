@@ -53,6 +53,11 @@ final class ARStageController: NSObject, ObservableObject {
     /// 手指拖拽旋转角色的状态。只在起点命中角色时接管手势。
     private var isRotatingCharacter = false
     private var lastPanX: CGFloat = 0
+    /// 双指拖动平移角色的状态。
+    private var isMovingCharacter = false
+    private var lastMovePoint: CGPoint = .zero
+    /// GitHub Actions 截图测试模式：用 nonAR 场景 + 固定相机，绕开真机摄像头。
+    private let screenshotTestMode = ProcessInfo.processInfo.arguments.contains("--screenshot-test")
 
     /// 不再自动放置：启动后直接点屏幕，点哪里角色站哪里。
     var autoPlacement: Bool = false
@@ -69,12 +74,24 @@ final class ARStageController: NSObject, ObservableObject {
     func makeARView() -> ARView {
         if let arView { return arView }
 
-        let view = ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
-        view.session.delegate = self
+        let view = ARView(
+            frame: .zero,
+            cameraMode: screenshotTestMode ? .nonAR : .ar,
+            automaticallyConfigureSession: false
+        )
+        if !screenshotTestMode {
+            view.session.delegate = self
+        }
+        // ARView 自带的交互手势会和我们自己写的旋转/平移 recognizer 抢同一批触摸，
+        // 真机上表现为"拖了没反应"；这里统一关掉，手势全部由 controller 接管。
+        view.installsStandardGestureForInteractiveMovement = false
         // 环境光是均匀漫射，MMD 的赛璐璐贴图自带平涂明暗，在纯环境光下会糊成一张纸。
         // 略提曝光，再叠加定向主光/补光，让鼻梁、裙摆、发丝吃到真实的明暗梯度。
         view.environment.lighting.intensityExponent = 1.2
         view.renderOptions.insert(.disableMotionBlur)
+        if screenshotTestMode {
+            view.backgroundColor = UIColor(red: 0.08, green: 0.09, blue: 0.12, alpha: 1)
+        }
         arView = view
 
         let root = Entity()
@@ -103,12 +120,57 @@ final class ARStageController: NSObject, ObservableObject {
             * simd_quatf(angle: -.pi / 2.6, axis: [0, 1, 0])
         root.addChild(fill)
 
-        attachCoaching(to: view)
+        if screenshotTestMode {
+            addScreenshotTestCamera(to: view)
+        } else {
+            attachCoaching(to: view)
+        }
         attachGestures(to: view)
         setupCharacterCallbacks()
-        runSession()
+
+        if screenshotTestMode {
+            // 等实体加载完再进预览；UI 测试靠 HUD 文案判断 ready。
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                self?.enterScreenshotTestPreview()
+            }
+        } else {
+            runSession()
+        }
 
         return view
+    }
+
+    /// 截图测试：固定相机 + 固定角色，不依赖 ARKit 平面检测。
+    private func addScreenshotTestCamera(to view: ARView) {
+        let camera = PerspectiveCamera()
+        camera.name = "preview.camera"
+        camera.position = SIMD3<Float>(0, 0.22, 0.85)
+        camera.orientation = simd_quatf(angle: -0.11, axis: [1, 0, 0])
+        let anchor = AnchorEntity(world: .zero)
+        anchor.name = "preview.cameraAnchor"
+        anchor.addChild(camera)
+        view.scene.addAnchor(anchor)
+    }
+
+    /// UI 测试入口：放好角色并暴露稳定的状态文案。
+    func enterScreenshotTestPreview() {
+        guard let arView else { return }
+        character.place(into: arView, worldTransform: matrix_identity_float4x4, assetURL: nil)
+        phase = .placed
+        hint = "预览模式 · 单指转 / 双指移"
+        viewDebug = "截图测试"
+    }
+
+    /// UI 测试用旋转： degrees 为正时角色转到侧面。
+    func previewRotate(by degrees: Float) {
+        character.previewRotate(by: degrees)
+    }
+
+    /// UI 测试用平移：把角色往右前方挪一段。
+    func previewMove() {
+        character.previewMove(right: 0.09, forward: 0.03)
+        lastPlacement = character.worldTransform
     }
 
     private func attachCoaching(to view: ARView) {
@@ -142,9 +204,17 @@ final class ARStageController: NSObject, ObservableObject {
 
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
         pan.minimumNumberOfTouches = 1
+        pan.maximumNumberOfTouches = 1
         view.addGestureRecognizer(pan)
-        // 在角色身上横滑是旋转；点按仍然触发说话，两者不冲突。
+
+        let movePan = UIPanGestureRecognizer(target: self, action: #selector(handleMove(_:)))
+        movePan.minimumNumberOfTouches = 2
+        movePan.maximumNumberOfTouches = 2
+        view.addGestureRecognizer(movePan)
+
+        // 单指横滑旋转，双指拖动平移；点按仍然触发说话，三者互不抢手势。
         tap.require(toFail: pan)
+        tap.require(toFail: movePan)
     }
 
     private func setupCharacterCallbacks() {
@@ -158,7 +228,7 @@ final class ARStageController: NSObject, ObservableObject {
                 self.phase = .placed
                 self.hint = usedPlaceholder
                     ? "灰模占位：放入 yinyue.usdz 后自动替换"
-                    : "点她说话 · 左右拖动转她 · 跳舞按钮"
+                    : "点她说话 · 单指转 · 双指移 · 跳舞按钮"
             case .failed(let message):
                 self.hint = "角色加载失败：\(message)"
             case .idle:
@@ -323,6 +393,44 @@ final class ARStageController: NSObject, ObservableObject {
         case .ended, .cancelled, .failed:
             isRotatingCharacter = false
             lastPanX = 0
+        default:
+            break
+        }
+    }
+
+    /// 双指拖动：在放置平面上平移角色。之前只有旋转，用户会觉得角色钉死在桌上。
+    @objc private func handleMove(_ recognizer: UIPanGestureRecognizer) {
+        guard let arView else { return }
+
+        if recognizer.state == .began {
+            isMovingCharacter = character.isPlaced
+            lastMovePoint = recognizer.location(in: arView)
+        }
+        guard isMovingCharacter else { return }
+
+        let point = recognizer.location(in: arView)
+        let dx = point.x - lastMovePoint.x
+        let dy = point.y - lastMovePoint.y
+        lastMovePoint = point
+
+        // 屏幕像素 -> 世界位移：相机的右向量是 columns.0，往前是 -columns.2 的水平投影。
+        let camera = arView.cameraTransform.matrix
+        var right = SIMD3<Float>(camera.columns.0.x, 0, camera.columns.0.z)
+        var forward = SIMD3<Float>(-camera.columns.2.x, 0, -camera.columns.2.z)
+        if simd_length(right) > 0.001 { right = simd_normalize(right) }
+        if simd_length(forward) > 0.001 { forward = simd_normalize(forward) }
+
+        // 0.24 m 高的角色大约占屏幕 1/3，1 pt 对应约 0.001 m。
+        let metersPerPoint = YinYueProfile.realWorldHeight * 0.0045
+        let delta = right * Float(dx) * metersPerPoint
+            - forward * Float(dy) * metersPerPoint
+        character.move(by: delta)
+        lastPlacement = character.worldTransform
+
+        switch recognizer.state {
+        case .ended, .cancelled, .failed:
+            isMovingCharacter = false
+            lastMovePoint = .zero
         default:
             break
         }
