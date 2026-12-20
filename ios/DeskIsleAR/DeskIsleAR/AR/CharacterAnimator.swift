@@ -71,22 +71,28 @@ final class CharacterAnimator: NSObject {
     /// 从 USDZ 骨架的 rest transform 直接读出的手臂局部旋转。
     /// 不依赖加载时那一帧的姿势，所以舞蹈结束后也能把手臂放回身侧。
     private let armRestQuats: [String: simd_quatf] = [
-        "肩P_L": simd_quatf(ix: 0.0959, iy: -0.7006, iz: -0.0959, r: 0.7006),
-        "肩_L": simd_quatf(ix: -0.0720, iy: 0.8080, iz: -0.5825, r: -0.0522),
-        "肩C_L": simd_quatf(ix: -0.5452, iy: -0.4503, iz: 0.6163, r: 0.3467),
-        "腕_L": simd_quatf(ix: 0.4001, iy: -0.1516, iz: 0.0291, r: 0.9034),
-        "腕捩_L": simd_quatf(ix: -0.0251, iy: 0.9603, iz: 0.0118, r: 0.2775),
-        "ひじ_L": simd_quatf(ix: 0.0075, iy: 0.9606, iz: 0.0017, r: 0.2780),
-        "手捩_L": simd_quatf(ix: -0.0034, iy: 0.9994, iz: 0.0020, r: 0.0339),
-        "手首_L": simd_quatf(ix: 0.0702, iy: 0.9747, iz: 0.2103, r: 0.0278),
-        "肩P_R": simd_quatf(ix: 0.0959, iy: -0.7006, iz: -0.0959, r: 0.7006),
-        "肩_R": simd_quatf(ix: -0.0503, iy: 0.5636, iz: 0.8213, r: 0.0733),
-        "肩C_R": simd_quatf(ix: 0.6163, iy: -0.3467, iz: -0.5452, r: 0.4503),
-        "腕_R": simd_quatf(ix: -0.4370, iy: 0.6066, iz: 0.6614, r: 0.0602),
-        "腕捩_R": simd_quatf(ix: 0.0054, iy: 0.9982, iz: 0.0025, r: 0.0596),
-        "ひじ_R": simd_quatf(ix: 0.0372, iy: 0.9975, iz: -0.0057, r: 0.0596),
-        "手捩_R": simd_quatf(ix: -0.0536, iy: 0.8404, iz: -0.0323, r: -0.5383),
-        "手首_R": simd_quatf(ix: -0.3798, iy: 0.7367, iz: -0.2032, r: -0.5213),
+        "mmd_bonetrack_494": simd_quatf(ix: 0.0959, iy: -0.7006, iz: -0.0959, r: 0.7006),
+        "mmd_bonetrack_495": simd_quatf(ix: -0.0720, iy: 0.8080, iz: -0.5825, r: -0.0522),
+        "mmd_bonetrack_496": simd_quatf(ix: -0.5452, iy: -0.4503, iz: 0.6163, r: 0.3467),
+        "mmd_bonetrack_497": simd_quatf(ix: 0.4001, iy: -0.1516, iz: 0.0291, r: 0.9034),
+        "mmd_bonetrack_498": simd_quatf(ix: -0.0251, iy: 0.9603, iz: 0.0118, r: 0.2775),
+        "mmd_bonetrack_499": simd_quatf(ix: 0.0075, iy: 0.9606, iz: 0.0017, r: 0.2780),
+        "mmd_bonetrack_500": simd_quatf(ix: -0.0034, iy: 0.9994, iz: 0.0020, r: 0.0339),
+        "mmd_bonetrack_501": simd_quatf(ix: 0.0702, iy: 0.9747, iz: 0.2103, r: 0.0278),
+        "mmd_bonetrack_557": simd_quatf(ix: 0.0959, iy: -0.7006, iz: -0.0959, r: 0.7006),
+        "mmd_bonetrack_558": simd_quatf(ix: -0.0503, iy: 0.5636, iz: 0.8213, r: 0.0733),
+        "mmd_bonetrack_559": simd_quatf(ix: 0.6163, iy: -0.3467, iz: -0.5452, r: 0.4503),
+        "mmd_bonetrack_560": simd_quatf(ix: -0.4370, iy: 0.6066, iz: 0.6614, r: 0.0602),
+        "mmd_bonetrack_561": simd_quatf(ix: 0.0054, iy: 0.9982, iz: 0.0025, r: 0.0596),
+        "mmd_bonetrack_562": simd_quatf(ix: 0.0372, iy: 0.9975, iz: -0.0057, r: 0.0596),
+        "mmd_bonetrack_563": simd_quatf(ix: -0.0536, iy: 0.8404, iz: -0.0323, r: -0.5383),
+        "mmd_bonetrack_564": simd_quatf(ix: -0.3798, iy: 0.7367, iz: -0.2032, r: -0.5213),
+    ]
+
+    /// RealityKit 把 USDZ 骨骼改名成 mmd_bonetrack_###，这里是腿骨对应的编号。
+    private let legTracks: [String: String] = [
+        "thighL": "mmd_bonetrack_015", "shinL": "mmd_bonetrack_016", "footL": "mmd_bonetrack_017",
+        "thighR": "mmd_bonetrack_031", "shinR": "mmd_bonetrack_032", "footR": "mmd_bonetrack_033",
     ]
 
     private var displayLink: CADisplayLink?
@@ -130,9 +136,7 @@ final class CharacterAnimator: NSObject {
                 }
             }
         } else {
-            let names = Array(armRestQuats.keys) + [
-                "足D_L", "足D_R", "ひざD_L", "ひざD_R", "足首D_L", "足首D_R", "下半身"
-            ]
+            let names = Array(armRestQuats.keys) + Array(legTracks.values) + ["mmd_bonetrack_004"]
             for name in names {
                 if let entity = findJoint(named: name, under: root) {
                     walkJoints[name] = entity
@@ -170,9 +174,8 @@ final class CharacterAnimator: NSObject {
         isPatrolling = enabled
         guard !enabled else { return }
         if let root { root.position = baseRootPosition }
-        for (name, entity) in walkJoints {
-            if name.hasPrefix("足D_") || name.hasPrefix("ひざD_") || name.hasPrefix("足首D_"),
-               let base = walkBase[ObjectIdentifier(entity)] {
+        for name in legTracks.values {
+            if let entity = walkJoints[name], let base = walkBase[ObjectIdentifier(entity)] {
                 entity.transform = base
             }
         }
@@ -328,13 +331,13 @@ final class CharacterAnimator: NSObject {
         let knee = max(0, -sin(phase)) * 0.55      // 抬腿时屈膝
 
         for (side, sign) in [("L", Float(1)), ("R", Float(-1))] {
-            if let thigh = walkJoints["足D_" + side],
+            if let thigh = walkJoints[legTracks["thigh" + side] ?? ""],
                let base = walkBase[ObjectIdentifier(thigh)] {
                 var t = base
                 t.rotation = base.rotation * simd_quatf(angle: swing * sign, axis: [1, 0, 0])
                 thigh.transform = t
             }
-            if let shin = walkJoints["ひざD_" + side],
+            if let shin = walkJoints[legTracks["shin" + side] ?? ""],
                let base = walkBase[ObjectIdentifier(shin)] {
                 var t = base
                 t.rotation = base.rotation * simd_quatf(angle: knee * sign, axis: [1, 0, 0])
