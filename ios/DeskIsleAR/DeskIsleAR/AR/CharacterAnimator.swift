@@ -39,6 +39,7 @@ final class CharacterAnimator: NSObject {
     private(set) var isPatrolling = false
     /// 截图测试诊断：实际找到的 MMD 骨骼关节数。
     var jointCount: Int { walkJoints.count }
+    var walkDebug: String { isPatrolling ? "walking" : "idle" }
 
     /// 截图测试诊断：看 RealityKit 实际给骨骼实体起了什么名字。
     var jointNamesDebug: String {
@@ -327,8 +328,8 @@ final class CharacterAnimator: NSObject {
     private func applyPatrol() {
         guard isPatrolling else { return }
         let phase = time * 2 * .pi / 1.05          // 约 1 秒一个完整步态循环
-        let swing = sin(phase) * 0.42              // 大腿前后摆
-        let knee = max(0, -sin(phase)) * 0.55      // 抬腿时屈膝
+        let swing = sin(phase) * 0.90              // 大腿前后摆
+        let knee = max(0, -sin(phase)) * 0.90      // 抬腿时屈膝
 
         for (side, sign) in [("L", Float(1)), ("R", Float(-1))] {
             if let thigh = walkJoints[legTracks["thigh" + side] ?? ""],
