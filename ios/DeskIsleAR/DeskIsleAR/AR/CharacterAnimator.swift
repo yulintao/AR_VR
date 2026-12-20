@@ -173,17 +173,11 @@ final class CharacterAnimator: NSObject {
 
     func setPatrolling(_ enabled: Bool) {
         isPatrolling = enabled
-        guard !enabled else { return }
+        // 骨骼资产由 CharacterController 播放 USDZ 里的 walk / idle 剪辑；
+        // 这里只保留状态标记，不再去写刚体 Xform。
+        guard !enabled, !hasSkeletalClips else { return }
         if let root { root.position = baseRootPosition }
-        for name in legTracks.values {
-            if let entity = walkJoints[name], let base = walkBase[ObjectIdentifier(entity)] {
-                entity.transform = base
-            }
-        }
-        applyArmDown()
-        if !hasSkeletalClips {
-            root?.transform.rotation = simd_quatf(angle: 0, axis: [0, 1, 0])
-        }
+        root?.transform.rotation = simd_quatf(angle: 0, axis: [0, 1, 0])
     }
 
     // MARK: - 驱动
@@ -220,8 +214,9 @@ final class CharacterAnimator: NSObject {
             updateGlanceTarget(dt: dt)
             return
         }
-        // 非舞蹈时手臂保持静止垂放，不被加载时那一帧的抬手姿势带偏。
-        if hasSkeletalClips { applyArmDown() }
+        // 有骨骼剪辑时，手臂/腿部姿势由 USDZ 的 idle / walk 剪辑独占。
+        // 之前这里写 mmd_bonetrack_###，那些其实是头发/裙摆刚体 Xform，
+        // 改它们既不会动骨架，还会把物理刚体推歪。
         applyBreathing()
         updateGlanceTarget(dt: dt)
         applyHead(dt: dt)
@@ -326,7 +321,7 @@ final class CharacterAnimator: NSObject {
     /// 走路：只驱动腿骨原地交替迈步，不再平移/旋转锚点或模型根节点。
     /// 之前移动根节点会把整个画面里的角色"推着走"，看起来像画面在动。
     private func applyPatrol() {
-        guard isPatrolling else { return }
+        guard isPatrolling, !hasSkeletalClips else { return }
         let phase = time * 2 * .pi / 1.05          // 约 1 秒一个完整步态循环
         let swing = sin(phase) * 0.90              // 大腿前后摆
         let knee = max(0, -sin(phase)) * 0.90      // 抬腿时屈膝

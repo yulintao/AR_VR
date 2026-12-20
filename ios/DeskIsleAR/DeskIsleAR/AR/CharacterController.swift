@@ -66,6 +66,8 @@ final class CharacterController {
     private var idlePlayback: AnimationPlaybackController?
     private var effectPlayback: AnimationPlaybackController?
     private var dancePlayback: AnimationPlaybackController?
+    /// 走路剪辑的播放控制器。walk 与 idle 同时播会互相抢骨架，必须显式停掉。
+    private var walkPlayback: AnimationPlaybackController?
 
     /// 诊断用：当前实际会用的舞蹈剪辑来源。
     private var danceClipSource: String = "根舞"
@@ -314,9 +316,29 @@ final class CharacterController {
         anchor.setTransformMatrix(worldTransform, relativeTo: nil)
     }
 
-    /// 开/关「绕桌踱步」。走得太远会掉下桌子，半径在 animator 里收着。
+    /// 开/关「走路」。骨骼资产播放 USDZ 里烘焙好的 walk 剪辑：
+    /// 只有腿部骨架在动，锚点和画面都不平移；idle 剪辑则让双臂自然垂放。
     func setPatrolling(_ enabled: Bool) {
         animator.setPatrolling(enabled)
+        guard let root else { return }
+
+        if enabled {
+            if isDancing { stopDance() }
+            guard let clip = root.availableAnimations.first(where: {
+                ($0.name?.lowercased() ?? "").contains("walk")
+            }) else { return }
+            idlePlayback?.stop()
+            idlePlayback = nil
+            effectPlayback?.stop()
+            effectPlayback = nil
+            walkPlayback?.stop()
+            walkPlayback = root.playAnimation(clip.repeat(), transitionDuration: 0.25)
+            print("[Character] 播放走路剪辑：\(clip.name ?? "walk")")
+        } else {
+            walkPlayback?.stop()
+            walkPlayback = nil
+            playIdle()
+        }
     }
 
     /// 低版本系统或碰撞体没命中时的点击判定。
@@ -458,6 +480,8 @@ final class CharacterController {
         effectPlayback = nil
         dancePlayback?.stop()
         dancePlayback = nil
+        walkPlayback?.stop()
+        walkPlayback = nil
     }
 
     private func tickDance() {
@@ -706,6 +730,8 @@ final class CharacterController {
     func playIdle() {
         guard let root else { return }
         animator.play(.idle)
+        walkPlayback?.stop()
+        walkPlayback = nil
         idlePlayback?.stop()
         // 只播名字确实是 idle 的剪辑；动画 USDZ 里唯一的 IRIS_OUT 不能当待机播放。
         let idle = root.availableAnimations.first { $0.name?.lowercased().contains("idle") == true }
