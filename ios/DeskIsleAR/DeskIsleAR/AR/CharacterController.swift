@@ -347,7 +347,8 @@ final class CharacterController {
     func move(by worldDelta: SIMD3<Float>) {
         guard let anchor = currentAnchor else { return }
         var matrix = anchor.transform.matrix
-        matrix.translation += worldDelta
+        let moved = matrix.translation + worldDelta
+        matrix.columns.3 = SIMD4<Float>(moved.x, moved.y, moved.z, 1)
         anchor.setTransformMatrix(matrix, relativeTo: nil)
     }
 
