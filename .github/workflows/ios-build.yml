@@ -159,6 +159,18 @@ jobs:
             -only-testing:DeskIsleARUITests \
             2>&1 | tee screenshot-test.log | tail -160
 
+      - name: Collect screenshots from simulator
+        if: always()
+        run: |
+          set -euo pipefail
+          NAME="${{ steps.sim.outputs.name }}"
+          APP_DATA=$(xcrun simctl get_app_container "$NAME" com.deskaisle.ar data || true)
+          mkdir -p ios/DeskIsleAR/screenshots
+          if [ -n "$APP_DATA" ] && [ -d "$APP_DATA/Desktop/DeskIsleAR-screenshots" ]; then
+            cp -R "$APP_DATA/Desktop/DeskIsleAR-screenshots/." ios/DeskIsleAR/screenshots/
+          fi
+          ls -lh ios/DeskIsleAR/screenshots || true
+
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
