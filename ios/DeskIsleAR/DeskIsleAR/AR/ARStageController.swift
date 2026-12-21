@@ -56,7 +56,7 @@ final class ARStageController: NSObject, ObservableObject {
             rotatePan?.isEnabled = !isDrawingRoute
             movePanGesture?.isEnabled = !isDrawingRoute
             if isDrawingRoute {
-                hint = "点桌面添加路点（至少 2 个），再点「沿路线走」"
+                hint = "点桌面添加路点（至少 2 个），再在菜单里点「沿路线走」"
             }
         }
     }
@@ -346,7 +346,7 @@ final class ARStageController: NSObject, ObservableObject {
                 self.phase = .placed
                 self.hint = usedPlaceholder
                     ? "灰模占位：放入 yinyue.usdz 后自动替换"
-                    : "点她说话 · 单指转 · 双指移 · 跳舞按钮"
+                    : "点她说话 · 单指转 · 双指移 · 更多操作在菜单"
             case .failed(let message):
                 self.hint = "角色加载失败：\(message)"
             case .idle:
@@ -708,7 +708,7 @@ final class ARStageController: NSObject, ObservableObject {
             isDrawingRoute = false
             if character.hasRoute {
                 beginRouteWalk()
-                hint = "沿路线行走中 · 再点「画路线」可重画"
+                hint = "沿路线行走中 · 菜单里点「画路线」可重画"
             } else {
                 hint = "路点不足 2 个，路线未生效"
             }
@@ -747,7 +747,7 @@ final class ARStageController: NSObject, ObservableObject {
     /// HUD「沿路线走」：有路线就走路线，没有则提示先画。
     func startRouteWalk() {
         if !character.hasRoute {
-            hint = "先点「画路线」设至少 2 个路点"
+            hint = "先在菜单里点「画路线」设至少 2 个路点"
             return
         }
         isDrawingRoute = false
@@ -845,7 +845,7 @@ final class ARStageController: NSObject, ObservableObject {
             // HUD 上「走动 / 跳舞」因为这些按钮要求 phase == .placed 而点不动。
             if character.isPlaced {
                 phase = .placed
-                hint = "点她说话 · 单指转 · 双指移 · 跳舞按钮"
+                hint = "点她说话 · 单指转 · 双指移 · 更多操作在菜单"
             } else {
                 phase = .readyToPlace
                 hint = "点屏幕放置安娜丝塔夏"
@@ -893,7 +893,7 @@ final class ARStageController: NSObject, ObservableObject {
             weatherScene.build(in: worldRoot, center: center)
         }
         weatherScene.apply(mode: mode)
-        hint = "3D 天气场景已显示 · 再点一次可隐藏"
+        hint = "3D 天气场景已显示 · 再点天气卡片可隐藏"
     }
 
     /// 把海滩放在角色"相机右侧稍前方"，并尽量落在同一个已识别平面内。

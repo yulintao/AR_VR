@@ -250,9 +250,12 @@ struct StageHUD: View {
                 Text("菜单")
                     .font(.system(size: 14, weight: .semibold))
                 Spacer()
-                if stage.isPatrolling || stage.isDrawingRoute || stage.isScanningToPlace {
-                    Text("进行中")
+                if let status = menuStatus {
+                    Text(status)
                         .font(.system(size: 11, weight: .medium))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(YinYueProfile.silver.opacity(0.22), in: Capsule())
                 }
                 Image(systemName: "chevron.up")
                     .font(.system(size: 12, weight: .semibold))
@@ -265,6 +268,16 @@ struct StageHUD: View {
         .buttonStyle(.plain)
         .padding(.bottom, 24)
         .accessibilityIdentifier("menu.main")
+    }
+
+    /// 菜单按钮上显示当前正在进行的操作，不用展开菜单也能知道状态。
+    private var menuStatus: String? {
+        if stage.isScanningToPlace { return "扫描放置" }
+        if stage.isDrawingRoute { return "画路线" }
+        if stage.isPatrolling { return stage.routeCount >= 2 ? "沿路线走" : "走动中" }
+        if stage.isImageTracking { return "扫图" }
+        if stage.isWeatherSceneVisible { return "3D天气" }
+        return nil
     }
 
     private var mainMenu: some View {
