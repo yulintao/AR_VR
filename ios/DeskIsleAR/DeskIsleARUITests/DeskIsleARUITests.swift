@@ -62,6 +62,10 @@ final class DeskIsleARUITests: XCTestCase {
             planeScan.tap()
             Thread.sleep(forTimeInterval: 0.6)
             capture("12-plane-scan-place", window)
+            // 扫到平面后立刻退出扫描模式，否则青色网格和扫描提示会一直留在
+            // 后面的路线/舞蹈截图里，干扰对角色位置和动画的判断。
+            app.buttons["scan.place"].tap()
+            Thread.sleep(forTimeInterval: 0.3)
         }
 
         // 回正后走一次真正的 UIPanGestureRecognizer，验证单指横滑绑定生效。
