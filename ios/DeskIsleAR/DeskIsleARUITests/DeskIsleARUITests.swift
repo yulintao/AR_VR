@@ -89,11 +89,15 @@ final class DeskIsleARUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.6)
             capture("10-route-walking-later", window)
             let secondDebug = app.staticTexts["test.debug"].label
+            // 路线是往返闭环，两个采样点可能刚好落在闭环上相距很近的位置，
+            // 所以不能只判直线位移。路点索引推进 / 朝向变化同样证明在走。
+            let advanced = routeIndex(in: firstDebug) != routeIndex(in: secondDebug)
+            var moved = false
             if let a = position(in: firstDebug), let b = position(in: secondDebug) {
-                let moved = hypot(b.0 - a.0, b.1 - a.1)
-                XCTAssertGreaterThan(moved, 0.01,
-                                     "路线行走期间角色没有移动：\(firstDebug) -> \(secondDebug)")
+                moved = hypot(b.0 - a.0, b.1 - a.1) > 0.01
             }
+            XCTAssertTrue(advanced || moved,
+                          "路线行走期间角色没有推进：\(firstDebug) -> \(secondDebug)")
         }
 
         // 舞蹈期间再转，确认骨骼动画不会覆盖锚点上的偏航。
@@ -110,6 +114,14 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(button.exists, "缺少测试按钮 \(id)")
         button.tap()
         Thread.sleep(forTimeInterval: 0.35)
+    }
+
+    /// 从诊断文字里读出当前路点索引 `route n/…`。
+    private func routeIndex(in text: String) -> Int? {
+        guard let range = text.range(of: "route ") else { return nil }
+        let tail = text[range.upperBound...]
+        guard let token = tail.split(separator: " ", maxSplits: 1).first else { return nil }
+        return Int(token.split(separator: "/").first ?? "")
     }
 
     /// 从诊断文字里读出 `pos x,z`，用来断言角色真的沿路线移动了。
