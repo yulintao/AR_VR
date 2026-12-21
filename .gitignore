@@ -34,3 +34,9 @@ ios/DeskIsleAR/Rigged/
 
 # GNM 动捕任务的中间产物（视频/JSON/日志/烘焙 USDZ）
 server/jobs/
+
+# MMD 原始模型/纹理与中间文件：体积大（数百 MB），不入库。
+# 最终交付的骨骼 USDZ 在 ios/DeskIsleAR/DeskIsleAR/Content/ 下，已单独放行。
+assets/mmd/anastasia/
+assets/mmd/iva/
+ios/DeskIsleAR/DeskIsleAR/Resources/

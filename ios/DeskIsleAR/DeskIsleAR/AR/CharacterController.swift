@@ -439,7 +439,12 @@ final class CharacterController {
             patrolCenter = nil
             isFollowingRoute = false
             if !isDancing { playIdle() }
-            if idlePlayback == nil, dancePlayback == nil { stopClipLoopTimer() }
+            // playIdle() 会创建 idlePlayback，旧条件 `idlePlayback == nil` 永远不成立，
+            // 导致走路停止后这个 120Hz 的循环检查器一直空转。没有巡逻/骨骼舞蹈时
+            // 它没有工作可做，必须停掉，否则待机也持续耗电。
+            if !animator.isPatrolling && !(isDancing && usesSkeletalDance) {
+                stopClipLoopTimer()
+            }
         }
     }
 
@@ -690,6 +695,10 @@ final class CharacterController {
         if let root, root.availableAnimations.isEmpty {
             startBreathFallback(root)
         }
+        // 舞蹈停了以后不需要再每帧检查骨骼剪辑是否到尾，及时释放 display link。
+        if !animator.isPatrolling && !(isDancing && usesSkeletalDance) {
+            stopClipLoopTimer()
+        }
     }
 
     private func stopAllAnimations() {
@@ -739,7 +748,8 @@ final class CharacterController {
         // 侧面和背面，而不是换贴图。动作只给呼吸起伏和极慢的左右摆动。
         if isVolume {
             guard let anchor = currentAnchor, yawPivot != nil else { return }
-            let origin = anchor.transform.translation
+            // 走路后 mover 已经把角色带离锚点，算朝向要用实际站位，不然会朝旧位置。
+            let origin = worldPosition ?? anchor.transform.translation
             let camera = cameraTransform.translation
             let cameraYaw = atan2(camera.x - origin.x, camera.z - origin.z)
             if frontYaw == nil {
@@ -768,7 +778,8 @@ final class CharacterController {
 
         if isBillboard {
             guard let anchor = currentAnchor else { return }
-            let origin = anchor.transform.translation
+            // 同上：立牌视角切换按角色当前位置算，不能拿没有位移的锚点。
+            let origin = worldPosition ?? anchor.transform.translation
             let camera = cameraTransform.translation
             let cameraYaw = atan2(camera.x - origin.x, camera.z - origin.z)
 
@@ -793,7 +804,7 @@ final class CharacterController {
 
         guard followsCameraYaw,
               let anchor = currentAnchor else { return }
-        let origin = anchor.transform.translation
+        let origin = worldPosition ?? anchor.transform.translation
         let camera = cameraTransform.translation
         let yaw = atan2(camera.x - origin.x, camera.z - origin.z)
         root.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])

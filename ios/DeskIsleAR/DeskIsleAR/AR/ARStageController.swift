@@ -544,6 +544,12 @@ final class ARStageController: NSObject, ObservableObject {
             return
         }
         let previous = routePoints.last
+        // 和 CharacterController.setRoute 的清洗阈值保持一致，避免 HUD 路点数
+        // 与实际生效路点数对不上，也省得点在原地冒出一堆重叠绿点。
+        if let previous, simd_distance(previous, world) < 0.006 {
+            hint = "这个路点太靠近上一个 · 换个位置再点"
+            return
+        }
         routePoints.append(world)
         routeCount = routePoints.count
         addRouteMarker(at: world, in: arView)
@@ -637,8 +643,13 @@ final class ARStageController: NSObject, ObservableObject {
     /// 单纯再写一次 `true` 不会重新设置 isFollowingRoute，角色就继续绕圈。
     /// 所以这里显式调用 character.setPatrolling，保证每次都按新路线重算。
     private func beginRouteWalk() {
-        character.setPatrolling(true)
-        isPatrolling = true
+        // didSet 只在值变化时触发：已经在走路时显式重算路线，
+        // 没在走路时交给 didSet 调用一次，避免同帧两次重启走步剪辑。
+        if isPatrolling {
+            character.setPatrolling(true)
+        } else {
+            isPatrolling = true
+        }
     }
 
     /// HUD「沿路线走」：有路线就走路线，没有则提示先画。
@@ -775,7 +786,10 @@ final class ARStageController: NSObject, ObservableObject {
     /// 场景挂在 worldRoot 下，相机/角色都不动。
     func showWeatherScene(_ mode: WeatherService.WeatherMode) {
         guard let worldRoot else { return }
-        weatherScene.build(in: worldRoot)
+        // 场景放在角色旁边，而不是世界原点：用户可以把角色放在任意桌面上。
+        // 角色还没放时用原点右侧作为默认位置。
+        let center = (character.worldPosition ?? .zero) + SIMD3<Float>(0.13, 0, -0.02)
+        weatherScene.build(in: worldRoot, center: center)
         weatherScene.apply(mode: mode)
         hint = "3D 天气场景已显示 · 再点一次可隐藏"
     }
