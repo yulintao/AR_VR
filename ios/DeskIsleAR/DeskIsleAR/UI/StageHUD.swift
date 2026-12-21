@@ -68,6 +68,8 @@ struct StageHUD: View {
                         .accessibilityIdentifier("test.gesturePinchRight")
                     Button("左捏") { stage.previewGesturePinch(hand: "左手") }
                         .accessibilityIdentifier("test.gesturePinchLeft")
+                    Button("手势自检") { stage.previewGestureSelfCheck() }
+                        .accessibilityIdentifier("test.gestureCheck")
                     Button("正0") { stage.previewSetYaw(0) }
                         .accessibilityIdentifier("test.yaw0")
                     Button("正90") { stage.previewSetYaw(90) }

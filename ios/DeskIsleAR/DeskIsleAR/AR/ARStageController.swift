@@ -83,8 +83,9 @@ final class ARStageController: NSObject, ObservableObject {
     private let planeScan = PlaneScanManager()
     /// 手势检测。非主线程使用，只把结果（值类型）抛回主线程。
     nonisolated(unsafe) private let handTracker = HandTrackingManager()
-    /// 手势检测节流：10 fps，独立于角色朝向的 30 fps 派发。
-    nonisolated(unsafe) private var lastHandDispatch: TimeInterval = 0
+    /// 连续没检出手的帧数：累计几帧才收起圆盘，避免单帧漏检导致闪烁。
+    private var consecutiveNoHand = 0
+    private let noHandGraceFrames = 3
     /// isGesturePlacement 的非隔离镜像，供 ARSession 回调线程读取（避免跨 actor 读）。
     nonisolated(unsafe) private var gestureEnabledPlain = false
     /// ARView 屏幕尺寸镜像，供回调线程做指尖坐标映射，避免跨 actor 读 view。
@@ -358,6 +359,59 @@ final class ARStageController: NSObject, ObservableObject {
     func previewGesturePinch(hand: String = "右手") {
         guard let target = pickedTarget else { return }
         confirmGesturePlacement(atWorld: target, hand: hand)
+    }
+
+    /// UI 测试用：驱动手势核心算法（掌宽归一化/平滑/防连发/手锁定）自检。
+    /// 真机 Vision 无法在模拟器里跑，这里用可注入的纯逻辑覆盖最容易出问题的分支。
+    func previewGestureSelfCheck() {
+        let t = HandTrackingManager()
+        let res = CGSize(width: 1920, height: 1440)
+        let ori: CGImagePropertyOrientation = .right
+
+        // 1. 掌宽归一化：远近两种尺度、同一捏合姿态应得到一致比例。
+        let near = HandTrackingManager.pinchRatio(
+            indexTip: CGPoint(x: 0.50, y: 0.50),
+            thumbTip: CGPoint(x: 0.46, y: 0.46),
+            indexMCP: CGPoint(x: 0.50, y: 0.35),
+            littleMCP: CGPoint(x: 0.20, y: 0.35),
+            imageResolution: res, orientation: ori)
+        let far = HandTrackingManager.pinchRatio(
+            indexTip: CGPoint(x: 0.50, y: 0.50),
+            thumbTip: CGPoint(x: 0.48, y: 0.48),
+            indexMCP: CGPoint(x: 0.50, y: 0.425),
+            littleMCP: CGPoint(x: 0.35, y: 0.425),
+            imageResolution: res, orientation: ori)
+        let pinchScales = abs(near - far) < 0.03
+
+        // 2. 指尖平滑：单帧大位移应被平滑，而不是直接跳到新位置。
+        t.reset()
+        _ = t.smoothedTip(for: CGPoint(x: 100, y: 100), hand: "右手")
+        let sm = t.smoothedTip(for: CGPoint(x: 200, y: 100), hand: "右手")
+        let smoothing = sm.x > 100 && sm.x < 200
+
+        // 3. 捏合迟滞：捏合触发一次后，持续捏合不再连发。
+        t.reset()
+        let pinchSample = HandTrackingManager.HandSample(
+            fingertip: .zero, confidence: 0.9, handName: "右手", pinchRatio: 0.10)
+        var fired = 0
+        for _ in 0..<6 { if t.isPinch(pinchSample) { fired += 1 } }
+        let hysteresis = fired == 1
+
+        // 4. 手锁定：换手需连续两帧确认，避免单帧误判让圆盘跳手。
+        t.reset()
+        let right = HandTrackingManager.HandSample(
+            fingertip: .zero, confidence: 0.90, handName: "右手", pinchRatio: 0.8)
+        let left = HandTrackingManager.HandSample(
+            fingertip: .zero, confidence: 0.95, handName: "左手", pinchRatio: 0.8)
+        _ = t.selectHand(from: [right])
+        let hold = t.selectHand(from: [left])
+        let switch1 = t.selectHand(from: [left])
+        let handLock = hold == nil && switch1?.handName == "左手"
+
+        let ok = pinchScales && smoothing && hysteresis && handLock
+        viewDebug = ok
+            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/防连发/手锁定）"
+            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) hyst=\(hysteresis) lock=\(handLock)"
     }
 
     func previewRouteWalk() {
@@ -931,9 +985,11 @@ final class ARStageController: NSObject, ObservableObject {
     /// 菜单开关：开手势放置时，与触摸选点/扫描/画路线互斥；关时清掉圆盘与状态。
     private func applyGestureMode() {
         gestureEnabledPlain = isGesturePlacement
+        consecutiveNoHand = 0
         if isGesturePlacement {
             // ARView 全屏，用主屏尺寸做指尖坐标映射（makeUIView 时 view.bounds 还是 0）。
             handViewSize = UIScreen.main.bounds.size
+            handTracker.reset()
             isPickingTarget = false
             isScanningToPlace = false
             isDrawingRoute = false
@@ -960,28 +1016,31 @@ final class ARStageController: NSObject, ObservableObject {
     /// - Parameters:
     ///   - frame: 当前帧
     ///   - viewSize: ARView 屏幕尺寸
+    ///   - imageResolution: 摄像头真实分辨率，用于坐标映射与捏合归一化
     ///   - orientation: 设备朝向，用于旋正摄像头画面
     nonisolated func pollHandGesture(
         frame: ARFrame,
         viewSize: CGSize,
+        imageResolution: CGSize,
         orientation: CGImagePropertyOrientation
     ) {
         // 开关没开就直接返回，一帧 Vision 都不跑，零开销。
+        // 节流统一由 HandTrackingManager 内部按单调时钟做（10 fps）。
         guard gestureEnabledPlain else { return }
-        let now = frame.timestamp
-        guard now - lastHandDispatch >= 0.1 else { return }
-        lastHandDispatch = now
 
         guard let sample = handTracker.detect(
             in: frame,
             viewSize: viewSize,
+            imageResolution: imageResolution,
             orientation: orientation
         ) else {
             Task { @MainActor [weak self] in
                 guard let self, self.isGesturePlacement else { return }
-                if self.gestureStatus != "没检测到手 · 把手伸进画面" {
-                    self.gestureStatus = "没检测到手 · 把手伸进画面"
-                }
+                self.consecutiveNoHand += 1
+                // 单帧漏检不收圆盘，连续几帧没手才提示，避免闪烁。
+                guard self.consecutiveNoHand >= self.noHandGraceFrames else { return }
+                let text = "没检测到手 · 把手伸进画面"
+                if self.gestureStatus != text { self.gestureStatus = text }
                 self.planeScan.hideReticle()
             }
             return
@@ -990,9 +1049,11 @@ final class ARStageController: NSObject, ObservableObject {
         let pinch = handTracker.isPinch(sample)
         let fingertip = sample.fingertip
         let name = sample.handName
-        let confidence = sample.confidence
+        // 置信度按 5% 分档，避免数字每帧跳动让 SwiftUI 反复重排。
+        let confidence = Float(min(max(Int(sample.confidence * 20), 0), 20) * 5) / 100.0
         Task { @MainActor [weak self] in
             guard let self, self.isGesturePlacement else { return }
+            self.consecutiveNoHand = 0
             self.updateGestureReticle(at: fingertip, hand: name, confidence: confidence)
             if pinch {
                 self.confirmGesturePlacement(at: fingertip, hand: name)
@@ -1466,6 +1527,7 @@ extension ARStageController: ARSessionDelegate {
             self.pollHandGesture(
                 frame: frame,
                 viewSize: self.handViewSize,
+                imageResolution: frame.camera.imageResolution,
                 orientation: self.handOrientationPlain
             )
         }

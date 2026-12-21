@@ -110,6 +110,12 @@ final class DeskIsleARUITests: XCTestCase {
                       "右手捏合没有确认放置：\(status.label)")
         capture("15-gesture-right-placed", window)
 
+        // 手势核心算法自检：掌宽归一化 / 平滑 / 防连发 / 手锁定。
+        app.buttons["test.gestureCheck"].tap()
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertTrue(debug.label.contains("手势自检通过"),
+                      "手势核心算法自检未通过：\(debug.label)")
+
         // 关闭手势模式，避免状态条挡住后续截图。
         menuAction("gesture.toggle")
 
