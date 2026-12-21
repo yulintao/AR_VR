@@ -43,9 +43,10 @@ enum ARStageConfiguration {
     static func make(tracking referenceImage: ARReferenceImage? = nil) -> ARWorldTrackingConfiguration {
         let config = ARWorldTrackingConfiguration()
 
-        // 桌面是水平面，墙面留一个是为了让用户在会议室也能立起来看。
-        // 图片追踪模式下不需要平面，关掉能省一部分算力。
-        config.planeDetection = referenceImage == nil ? [.horizontal, .vertical] : []
+        // 桌面场景只需要水平面。竖平面之前是给"靠墙立着看"用的，但画路线
+        // 现在直接按相机射线投影，不再依赖平面命中；关掉竖平面能明显降低
+        // ARKit 的平面追踪负载和耗电。
+        config.planeDetection = referenceImage == nil ? [.horizontal] : []
 
         // 图片追踪：只追一张图，追得越久越稳；同时追多张会让每张的更新频率掉下来。
         // ARKit 没有"是否支持图片追踪"的能力位——所有支持 world tracking 的机型都支持，
@@ -68,9 +69,10 @@ enum ARStageConfiguration {
         }
         config.frameSemantics = semantics
 
-        // LiDAR：网格 + 分类（floor / seat / table / wall），后面做“避让桌面杂物”要用分类。
+        // LiDAR：只重建网格做遮挡。分类（floor/table/wall）目前没有任何代码读取，
+        // 却要多跑一遍语义推理，是耗电大头；等真要用分类时再打开。
         if ARDeviceCapability.hasLiDAR {
-            config.sceneReconstruction = .meshWithClassification
+            config.sceneReconstruction = .mesh
         }
 
         return config

@@ -40,6 +40,10 @@ final class ARStageController: NSObject, ObservableObject {
     /// 画路线模式：开启后每次单指点屏幕都往路线里加一个路点，而不是放置角色。
     @Published var isDrawingRoute: Bool = false {
         didSet {
+            // 画路线时关掉单指旋转/双指平移，否则轻微手抖会被 pan 吃掉，
+            // 点按手势永远不触发，用户会觉得"点了没反应"。
+            rotatePan?.isEnabled = !isDrawingRoute
+            movePanGesture?.isEnabled = !isDrawingRoute
             if isDrawingRoute {
                 hint = "点桌面添加路点（至少 2 个），再点「沿路线走」"
             }
@@ -60,6 +64,9 @@ final class ARStageController: NSObject, ObservableObject {
     private var coaching: ARCoachingOverlayView?
     private var lineTask: Task<Void, Never>?
     private var lastDebugUpdate: CFTimeInterval = 0
+    /// 相机帧回调本身是 60fps，每帧都派发一个 Task 到主线程很耗电。
+    /// 角色朝向和诊断 30fps 足够，省一半主线程调度。
+    nonisolated(unsafe) private var lastFrameDispatch: TimeInterval = 0
     private var worldRoot: Entity?
     private var activeReference: ARReferenceImage?
     private var placedImageAnchors: Set<UUID> = []
@@ -69,6 +76,9 @@ final class ARStageController: NSObject, ObservableObject {
     /// 双指拖动平移角色的状态。
     private var isMovingCharacter = false
     private var lastMovePoint: CGPoint = .zero
+    /// 画路线时临时禁用这两个 pan，保证点按一定能生成路点。
+    private weak var rotatePan: UIPanGestureRecognizer?
+    private weak var movePanGesture: UIPanGestureRecognizer?
     /// GitHub Actions 截图测试模式：用 nonAR 场景 + 固定相机，绕开真机摄像头。
     private let screenshotTestMode = ProcessInfo.processInfo.arguments.contains("--screenshot-test")
 
@@ -209,8 +219,7 @@ final class ARStageController: NSObject, ObservableObject {
             origin + SIMD3<Float>(0, 0, 0.08),
         ]
         character.setRoute(pts)
-        character.setPatrolling(true)
-        isPatrolling = true
+        beginRouteWalk()
         viewDebug = "截图测试 · 路线 \(character.routeCount) 点"
     }
 
@@ -247,11 +256,13 @@ final class ARStageController: NSObject, ObservableObject {
         pan.minimumNumberOfTouches = 1
         pan.maximumNumberOfTouches = 1
         view.addGestureRecognizer(pan)
+        rotatePan = pan
 
         let movePan = UIPanGestureRecognizer(target: self, action: #selector(handleMove(_:)))
         movePan.minimumNumberOfTouches = 2
         movePan.maximumNumberOfTouches = 2
         view.addGestureRecognizer(movePan)
+        movePanGesture = movePan
 
         // 单指横滑旋转，双指拖动平移；点按仍然触发说话，三者互不抢手势。
         tap.require(toFail: pan)
@@ -491,21 +502,27 @@ final class ARStageController: NSObject, ObservableObject {
 
     // MARK: - 屏幕画路线
 
-    /// 把屏幕点投影到桌面，追加一个路点并放一个可见的小圆点。
+    /// 把屏幕点精确投影到角色脚下的桌面，追加一个路点并放一个可见的小圆点。
+    /// 投影高度取角色锚点的 y，这样路点必定在角色走的那一层桌面上，
+    /// 不会出现"点在这里、绿点却飘到别处、角色也走不过去"。
     private func addRoutePoint(at point: CGPoint, in arView: ARView) {
-        guard let result = placement.placement(at: point, in: arView) else {
-            hint = "没找到桌面，换个位置点"
+        let planeY = character.worldTransform?.translation.y ?? 0
+        guard let world = placement.routePoint(at: point, in: arView, planeY: planeY) else {
+            hint = "这个方向点不到桌面，往下一点再试"
             return
         }
-        let world = result.transform.translation
+        let previous = routePoints.last
         routePoints.append(world)
         routeCount = routePoints.count
         addRouteMarker(at: world, in: arView)
+        if let previous {
+            addRouteSegment(from: previous, to: world, in: arView)
+        }
         character.setRoute(routePoints)
         hint = routePoints.count < 2
             ? "路点 1：再点几个点连成路线"
             : "已设 \(routePoints.count) 个路点，点「沿路线走」开始"
-        print("[Route] 路点 \(routePoints.count): \(world.x),\(world.y),\(world.z)")
+        print("[Route] 路点 \(routePoints.count): \(world.x),\(world.y),\(world.z) screen \(point.x),\(point.y)")
     }
 
     /// 世界坐标处放一个绿色发光小圆点，标出用户点的路点。
@@ -527,12 +544,39 @@ final class ARStageController: NSObject, ObservableObject {
         routeMarkerAnchor?.addChild(disc)
     }
 
+    /// 在两个路点之间画一条细线，让用户一眼看到自己指定的路线。
+    private func addRouteSegment(from a: SIMD3<Float>, to b: SIMD3<Float>, in arView: ARView) {
+        let delta = b - a
+        let length = simd_length(delta)
+        guard length > 0.002 else { return }
+        // 画路线时锚点已确保存在，这里只负责补线。
+        if routeMarkerAnchor == nil {
+            let anchor = AnchorEntity(world: .zero)
+            anchor.name = "route.markers"
+            arView.scene.addAnchor(anchor)
+            routeMarkerAnchor = anchor
+        }
+        let material = SimpleMaterial(
+            color: UIColor(red: 0.29, green: 0.80, blue: 0.66, alpha: 0.85),
+            isMetallic: false
+        )
+        let line = ModelEntity(
+            mesh: .generateCylinder(height: length, radius: 0.0015),
+            materials: [material]
+        )
+        line.name = "route.segment"
+        line.position = (a + b) / 2 + SIMD3<Float>(0, 0.005, 0)
+        // 圆柱默认沿 Y 轴，转到线段方向。
+        line.orientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: delta / length)
+        routeMarkerAnchor?.addChild(line)
+    }
+
     /// HUD「画路线」：进入/退出画路线模式。退出时若已有 ≥2 点则自动开走。
     func toggleRouteDrawing() {
         if isDrawingRoute {
             isDrawingRoute = false
             if character.hasRoute {
-                isPatrolling = true
+                beginRouteWalk()
                 hint = "沿路线行走中 · 再点「画路线」可重画"
             } else {
                 hint = "路点不足 2 个，路线未生效"
@@ -555,6 +599,15 @@ final class ARStageController: NSObject, ObservableObject {
         routeMarkerAnchor = nil
     }
 
+    /// 真正把路线交给角色层。
+    /// `isPatrolling` 的 didSet 只在值变化时触发；如果用户本来就在绕圈走，
+    /// 单纯再写一次 `true` 不会重新设置 isFollowingRoute，角色就继续绕圈。
+    /// 所以这里显式调用 character.setPatrolling，保证每次都按新路线重算。
+    private func beginRouteWalk() {
+        character.setPatrolling(true)
+        isPatrolling = true
+    }
+
     /// HUD「沿路线走」：有路线就走路线，没有则提示先画。
     func startRouteWalk() {
         if !character.hasRoute {
@@ -562,7 +615,7 @@ final class ARStageController: NSObject, ObservableObject {
             return
         }
         isDrawingRoute = false
-        isPatrolling = true
+        beginRouteWalk()
         hint = "沿路线行走中"
     }
 
@@ -768,6 +821,11 @@ final class ARStageController: NSObject, ObservableObject {
 extension ARStageController: ARSessionDelegate {
 
     nonisolated func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        // 60fps 全量派发到主线程是耗电大头；30fps 对朝向/诊断完全够用。
+        let now = frame.timestamp
+        guard now - lastFrameDispatch >= 1.0 / 30 else { return }
+        lastFrameDispatch = now
+
         let cameraTransform = frame.camera.transform
         let trackingState = frame.camera.trackingState
 

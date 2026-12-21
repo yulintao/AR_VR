@@ -63,15 +63,24 @@ final class DeskIsleARUITests: XCTestCase {
         // 屏幕画路线 → 沿路线行走：测试入口直接给一条折线路线，
         // 验证锚点沿路点移动、朝向跟着切线转，而不是整屏移动。
         if walk.exists {
-            walk.tap() // 先停掉绕圈
+            // 故意再开一次绕圈：验证"已经走动时切换到指定路线"也能生效，
+            // 这正是之前 isPatrolling didSet 不触发导致路线不走的场景。
+            walk.tap()
         }
         let routeWalk = app.buttons["test.routewalk"]
         if routeWalk.exists {
             routeWalk.tap()
             Thread.sleep(forTimeInterval: 1.0)
             capture("09-route-walking", window)
+            let firstDebug = app.staticTexts["test.debug"].label
             Thread.sleep(forTimeInterval: 1.6)
             capture("10-route-walking-later", window)
+            let secondDebug = app.staticTexts["test.debug"].label
+            if let a = position(in: firstDebug), let b = position(in: secondDebug) {
+                let moved = hypot(b.0 - a.0, b.1 - a.1)
+                XCTAssertGreaterThan(moved, 0.01,
+                                     "路线行走期间角色没有移动：\(firstDebug) -> \(secondDebug)")
+            }
         }
 
         // 舞蹈期间再转，确认骨骼动画不会覆盖锚点上的偏航。
@@ -88,6 +97,17 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(button.exists, "缺少测试按钮 \(id)")
         button.tap()
         Thread.sleep(forTimeInterval: 0.35)
+    }
+
+    /// 从诊断文字里读出 `pos x,z`，用来断言角色真的沿路线移动了。
+    private func position(in text: String) -> (Double, Double)? {
+        guard let range = text.range(of: "pos ") else { return nil }
+        let tail = text[range.upperBound...]
+        guard let token = tail.split(separator: " ", maxSplits: 1).first else { return nil }
+        let nums = token.split(separator: ",")
+        guard nums.count == 2,
+              let x = Double(nums[0]), let z = Double(nums[1]) else { return nil }
+        return (x, z)
     }
 
     private func capture(_ name: String, _ element: XCUIElement) {

@@ -108,6 +108,48 @@ struct PlacementController {
         return Placement(transform: transform, surface: .fallback, distance: distance)
     }
 
+    /// 画路线专用：把屏幕上的点精确投到角色脚下的水平面。
+    ///
+    /// 不用 `raycast` 的平面吸附：那会把路点吸到最近的墙面/别的平面上，
+    /// 再用 `eye.y - 0.25` 猜桌面高度更会让路点浮在桌面上方半米。
+    /// 这里直接用相机投影矩阵反算射线，与用户手指点位求交，
+    /// 所以绿点必然出现在手指点的位置，角色也会沿着这条线走。
+    func routePoint(at point: CGPoint, in arView: ARView, planeY: Float) -> SIMD3<Float>? {
+        guard let frame = arView.session.currentFrame else { return nil }
+        let camera = frame.camera.transform
+        let size = arView.bounds.size
+        let w = max(size.width, 1)
+        let h = max(size.height, 1)
+        let ndc = SIMD4<Float>(
+            Float(point.x / w) * 2 - 1,
+            1 - Float(point.y / h) * 2,
+            -1,
+            1
+        )
+        var cameraPoint = simd_mul(simd_inverse(frame.camera.projectionMatrix), ndc)
+        guard abs(cameraPoint.w) > 0.000001 else { return nil }
+        cameraPoint /= cameraPoint.w
+
+        let dirCamera = SIMD3<Float>(cameraPoint.x, cameraPoint.y, cameraPoint.z)
+        let col0 = camera.columns.0
+        let col1 = camera.columns.1
+        let col2 = camera.columns.2
+        let dirWorld = SIMD3<Float>(
+            col0.x * dirCamera.x + col1.x * dirCamera.y + col2.x * dirCamera.z,
+            col0.y * dirCamera.x + col1.y * dirCamera.y + col2.y * dirCamera.z,
+            col0.z * dirCamera.x + col1.z * dirCamera.y + col2.z * dirCamera.z
+        )
+        guard simd_length(dirWorld) > 0.0001 else { return nil }
+        let direction = simd_normalize(dirWorld)
+
+        // 手指点在屏幕上半部时射线朝上，和水平面没有交点。
+        guard direction.y < -0.01 else { return nil }
+        let eye = camera.translation
+        let t = (planeY - eye.y) / direction.y
+        guard t > 0.05, t < 5.0 else { return nil }
+        return eye + direction * t
+    }
+
     /// 让角色的朝向对准用户，而不是沿用平面的随机朝向。
     static func facingCamera(
         base transform: simd_float4x4,

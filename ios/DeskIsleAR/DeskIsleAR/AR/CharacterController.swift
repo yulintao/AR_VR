@@ -110,6 +110,12 @@ final class CharacterController {
         }
         routePoints = cleaned
         routeIndex = 0
+        // 画路线时角色可能已经在绕圈走。马上切到路线模式，
+        // 不要等用户再点一次「沿路线走」才发现没反应。
+        if animator.isPatrolling {
+            isFollowingRoute = hasRoute
+            lastClipTick = CACurrentMediaTime()
+        }
     }
     func clearRoute() {
         routePoints.removeAll()
@@ -149,9 +155,13 @@ final class CharacterController {
         }
         let parent = root?.parent?.name ?? "nil"
         let clips = root?.availableAnimations.compactMap { $0.name }.joined(separator: "/") ?? "-"
-        return String(format: "yaw %.0f+%.0f°/q%.0f pos %.2f,%.2f parent=%@ joints=%d(%@) clips=%@ scale[%@]",
+        let routeState = routePoints.isEmpty ? "" :
+            String(format: " route %d/%d(%@) walkT%.2f",
+                   routeIndex, routePoints.count,
+                   isFollowingRoute ? "on" : "off", walkPlayback?.time ?? -1)
+        return String(format: "yaw %.0f+%.0f°/q%.0f pos %.2f,%.2f parent=%@ joints=%d(%@) clips=%@ scale[%@]%@",
                       front, manual, pivotAngle, pos.x, pos.y, parent,
-                      animator.jointCount, animator.walkDebug, clips, debugScaleInfo)
+                      animator.jointCount, animator.walkDebug, clips, debugScaleInfo, routeState)
     }
 
     /// 截图测试用：把偏航角设成绝对值（不是增量），便于验证 pivot 是否真的驱动渲染。
@@ -407,6 +417,8 @@ final class CharacterController {
         let target = PatrolLinkTarget()
         target.owner = self
         let link = CADisplayLink(target: target, selector: #selector(PatrolLinkTarget.tick(_:)))
+        // 30fps 足够驱动 24cm 小人的步态与路线位移；60fps 只是白烧 GPU 调度。
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 30, preferred: 30)
         link.add(to: .main, forMode: .common)
         patrolLinkTarget = target
         patrolDisplayLink = link

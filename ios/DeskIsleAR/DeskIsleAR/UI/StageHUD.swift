@@ -17,10 +17,14 @@ struct StageHUD: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if ProcessInfo.processInfo.arguments.contains("--screenshot-test") {
-                Text("\(stage.viewDebug) | \(stage.interactionDebug)")
-                    .font(.system(size: 9, design: .monospaced))
-                    .foregroundStyle(.yellow)
-                    .accessibilityIdentifier("test.debug")
+                // 每 0.25 秒重算一次诊断文字，否则 SwiftUI 不重绘时
+                // 走路/路线的位置会是点击那一刻的旧快照，截图看不出角色有没有动。
+                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                    Text("\(stage.viewDebug) | \(stage.interactionDebug)")
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundStyle(.yellow)
+                        .accessibilityIdentifier("test.debug")
+                }
                 HStack(spacing: 10) {
                     Button("转90°") { stage.previewRotate(by: 90) }
                         .accessibilityIdentifier("test.rotate")
