@@ -45,6 +45,10 @@ final class CharacterController {
     var followsCameraYaw: Bool = false
 
     private var currentAnchor: AnchorEntity?
+    /// 路线行走专用移动层。真机上 AnchorEntity(world:) 的 transform 会被 ARKit
+    /// 的锚点更新循环覆盖，每帧写它会出现"角色走两步又被拉回原位"。
+    /// 改成锚点固定不动，移动这个普通 Entity，transform 由 RealityKit 稳定应用。
+    private weak var routeMover: Entity?
     /// 用户手动旋转的专用父节点。角色模型挂在它下面，骨骼动画/呼吸/舞步都只写
     /// 子节点，永远碰不到这个 pivot，所以手指拖动转到哪个角度就稳定停在哪。
     private weak var yawPivot: Entity?
@@ -80,7 +84,9 @@ final class CharacterController {
     private final class PatrolLinkTarget: NSObject {
         weak var owner: CharacterController?
         @objc func tick(_ link: CADisplayLink) {
-            Task { @MainActor in owner?.checkClipLoops() }
+            // CADisplayLink 已加在 .main，回调本身就在主线程；
+            // 之前每帧再包一层 Task 会多一次调度+分配，120Hz 下就是每秒 120 次抖动源。
+            owner?.checkClipLoops()
         }
     }
     private var patrolDisplayLink: CADisplayLink?
@@ -96,19 +102,29 @@ final class CharacterController {
     /// 用户屏幕上画的巡游路线（世界坐标路点）。非空时「走动」沿路线行走，
     /// 否则退回原来的绕小圈。速度刻意放慢，桌面微缩场景更像散步。
     private var routePoints: [SIMD3<Float>] = []
+    private var userRouteCount: Int = 0
     private var routeIndex: Int = 0
     private var isFollowingRoute = false
     private let routeSpeed: Float = 0.055
     var hasRoute: Bool { routePoints.count >= 2 }
-    var routeCount: Int { routePoints.count }
+    var routeCount: Int { userRouteCount }
     /// 已经被替换成的新路线会整体覆盖；重复的相邻点会被忽略。
+    /// 用户画的开放折线会"展开"成往返闭环：A→B→C→B→A，
+    /// 这样走到末端会沿原路折返，而不是从 C 直_line_ 跳回 A 抄近路。
     func setRoute(_ points: [SIMD3<Float>]) {
         var cleaned: [SIMD3<Float>] = []
         for p in points {
             if let last = cleaned.last, simd_distance(last, p) < 0.006 { continue }
             cleaned.append(p)
         }
-        routePoints = cleaned
+        userRouteCount = cleaned.count
+        // 展开成往返路径：原路点 + 反向的内部点（不含两端）。
+        // [A,B,C] -> [A,B,C,B]；首尾相接时最后一段 B→A 正是返程。
+        var expanded = cleaned
+        if cleaned.count > 2 {
+            expanded.append(contentsOf: cleaned.dropFirst().dropLast().reversed())
+        }
+        routePoints = expanded
         routeIndex = 0
         // 画路线时角色可能已经在绕圈走。马上切到路线模式，
         // 不要等用户再点一次「沿路线走」才发现没反应。
@@ -119,6 +135,7 @@ final class CharacterController {
     }
     func clearRoute() {
         routePoints.removeAll()
+        userRouteCount = 0
         routeIndex = 0
         isFollowingRoute = false
     }
@@ -139,14 +156,24 @@ final class CharacterController {
     /// 当前桌前是否已经站着人。自动放置逻辑靠它判断要不要再放一次。
     var isPlaced: Bool { root != nil }
     /// 当前角色锚点的世界矩阵，移动后给控制器回写 lastPlacement 用。
-    var worldTransform: simd_float4x4? { currentAnchor?.transform.matrix }
+    /// 角色真实的世界变换。走路时位置写在 routeMover 上，不能只读锚点，
+    /// 否则画路线/截图测试拿到的 origin 会落后于角色实际位置。
+    var worldTransform: simd_float4x4? {
+        guard let anchor = currentAnchor else { return nil }
+        if let mover = routeMover {
+            return anchor.transform.matrix * mover.transform.matrix
+        }
+        return anchor.transform.matrix
+    }
+    /// 角色脚下的世界位置（含路线位移）。
+    var worldPosition: SIMD3<Float>? { worldTransform?.translation }
 
     /// 截图测试诊断：把 pivot 的真实偏航角与锚点位置暴露给 HUD，
     /// 用来区分"按钮没触发"和"旋转被动画覆盖"两种故障。
     var interactionDebug: String {
         let front = (frontYaw ?? 0) * 180 / .pi
         let manual = manualYaw * 180 / .pi
-        let pos = currentAnchor?.transform.translation ?? SIMD3<Float>(repeating: .nan)
+        let pos = worldPosition ?? SIMD3<Float>(repeating: .nan)
         // 回读 pivot 的真实四元数，判断"写了 yawPivot 但实体没跟着转"是哪种故障。
         var pivotAngle: Float = 0
         if let p = yawPivot {
@@ -360,6 +387,7 @@ final class CharacterController {
         stopBreathFallback()
         currentAnchor?.removeFromParent()
         currentAnchor = nil
+        routeMover = nil
         yawPivot = nil
         root = nil
         isBillboard = false
@@ -385,8 +413,13 @@ final class CharacterController {
 
         if enabled {
             if isDancing { stopDance() }
-            patrolCenter = currentAnchor?.transform.translation
+            // 起点取角色当前真实位置（含上一次的 mover 位移）。
+            let start = worldPosition ?? currentAnchor?.transform.translation ?? .zero
+            // 绕圈圆心往后退一个半径，让第 0 帧的目标正好是 start，
+            // 不会一开走就瞬移 8cm 到圆周上。
+            patrolCenter = start - SIMD3<Float>(patrolRadius, 0, 0)
             patrolAngle = 0
+            // 保留 mover 当前位移：角色从她站着的地方出发，不跳回锚点。
             // 有画好的路线就沿路线走，否则退回绕小圈。
             isFollowingRoute = hasRoute
             routeIndex = 0
@@ -417,8 +450,8 @@ final class CharacterController {
         let target = PatrolLinkTarget()
         target.owner = self
         let link = CADisplayLink(target: target, selector: #selector(PatrolLinkTarget.tick(_:)))
-        // 30fps 足够驱动 24cm 小人的步态与路线位移；60fps 只是白烧 GPU 调度。
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 30, preferred: 30)
+        // 不锁 30fps：这个 link 同时负责舞蹈动画的循环边界检查，
+        // 锁帧会让 120Hz 屏上的 RealityKit 动画一起掉到 30fps，看起来一顿一顿。
         link.add(to: .main, forMode: .common)
         patrolLinkTarget = target
         patrolDisplayLink = link
@@ -451,29 +484,49 @@ final class CharacterController {
         }
     }
 
-    /// 绕圈走：只改角色锚点的世界位置与独立 pivot 的朝向，相机和场景都不动。
+    /// 把世界坐标位置写到 mover 的本地坐标。锚点本身保持不动，
+    /// 避免真机上 ARKit 重置 AnchorEntity 的 transform 把角色拉回起点。
+    private func moveMover(to world: SIMD3<Float>) {
+        guard let anchor = currentAnchor, let mover = routeMover else { return }
+        // 用逆矩阵把世界点换到锚点本地，兼容锚点带旋转的情况。
+        let local = simd_mul(simd_inverse(anchor.transform.matrix),
+                             SIMD4<Float>(world.x, world.y, world.z, 1))
+        mover.position = SIMD3<Float>(local.x, local.y, local.z)
+    }
+
+    /// 平滑转向：直接写目标 yaw 会在路点折角处瞬间转身；按角速度缓动更像真人。
+    /// 用弧度最短路径插值（处理 ±π 环绕），比四元数 slerp 更可控且不依赖额外 API。
+    private func face(_ targetYaw: Float, dt: Float) {
+        guard let pivot = yawPivot else { return }
+        let q = pivot.transform.rotation
+        let currentYaw = 2 * atan2(q.imag.y, q.real)
+        var delta = targetYaw - currentYaw
+        while delta > .pi { delta -= 2 * .pi }
+        while delta < -.pi { delta += 2 * .pi }
+        let step = delta * min(1.0, dt * 8.0)
+        pivot.transform.rotation = simd_quatf(angle: currentYaw + step, axis: [0, 1, 0])
+    }
+
+    /// 绕圈走：只改 mover 的位置与 pivot 的朝向，相机和场景都不动。
     /// 切线方向即前进方向，所以转身和脚步是同步的。
     private func advancePatrol(dt: Float) {
-        guard let anchor = currentAnchor, let center = patrolCenter else { return }
+        guard let center = patrolCenter else { return }
         patrolAngle += dt * 2 * .pi / patrolPeriod
         let x = center.x + patrolRadius * cos(patrolAngle)
         let z = center.z + patrolRadius * sin(patrolAngle)
-        var matrix = anchor.transform.matrix
-        matrix.columns.3 = SIMD4<Float>(x, center.y, z, 1)
-        anchor.setTransformMatrix(matrix, relativeTo: nil)
+        moveMover(to: SIMD3<Float>(x, center.y, z))
 
         let tangent = SIMD3<Float>(-sin(patrolAngle), 0, cos(patrolAngle))
-        let yaw = atan2(tangent.x, tangent.z)
-        yawPivot?.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])
+        face(atan2(tangent.x, tangent.z), dt: dt)
     }
 
-    /// 沿用户在屏幕上画出的路线行走。锚点位置沿相邻路点之间的线段推进，
-    /// pivot 朝向始终对准前进方向；走到最后一个点后回到起点循环。
-    /// 同样只改锚点和 pivot，不碰相机，也不碰骨骼动画。
+    /// 沿用户在屏幕上画出的路线行走。位置写在 mover（不是锚点），
+    /// 朝向用 slerp 平滑转向。路线是"展开"过的：走到末端会原路折返，
+    /// 不会从终点直接拉一条直线跳回起点（那不是用户画的轨迹）。
     private func advanceAlongRoute(dt: Float) {
-        guard let anchor = currentAnchor, routePoints.count >= 2 else { return }
+        guard routePoints.count >= 2, let start = worldPosition else { return }
         var remaining = routeSpeed * dt
-        var position = anchor.transform.translation
+        var position = start
         var facing = SIMD3<Float>(0, 0, 1)
 
         // 一帧可能跨过多个很近的路点，用 while 把剩余步长走完。
@@ -485,8 +538,8 @@ final class CharacterController {
             // 路点都落在桌面上，忽略高度差，只按水平距离推进。
             let flat = SIMD3<Float>(delta.x, 0, delta.z)
             let dist = simd_length(flat)
-            if dist < 0.008 {
-                routeIndex = (routeIndex + 1) % routePoints.count
+            if dist < 0.006 {
+                routeIndex = advanceRouteIndex(routeIndex)
                 continue
             }
             facing = flat / dist
@@ -494,16 +547,18 @@ final class CharacterController {
             position += facing * step
             remaining -= step
             if step >= dist - 0.0001 {
-                routeIndex = (routeIndex + 1) % routePoints.count
+                routeIndex = advanceRouteIndex(routeIndex)
             }
         }
 
-        var matrix = anchor.transform.matrix
-        matrix.columns.3 = SIMD4<Float>(position.x, position.y, position.z, 1)
-        anchor.setTransformMatrix(matrix, relativeTo: nil)
+        moveMover(to: position)
+        face(atan2(facing.x, facing.z), dt: dt)
+    }
 
-        let yaw = atan2(facing.x, facing.z)
-        yawPivot?.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])
+    /// 展开路线上的下一个路点索引。展开后的数组首尾相接就是往返闭环，
+    /// 所以简单地 +1 取模即可；单独留这个函数便于以后换成"走完停住"。
+    private func advanceRouteIndex(_ index: Int) -> Int {
+        (index + 1) % routePoints.count
     }
 
     /// 低版本系统或碰撞体没命中时的点击判定。
@@ -696,16 +751,17 @@ final class CharacterController {
             // 巡逻时朝向交给动画层，这里不写，避免每帧被慢摆覆盖。
             guard !animator.isPatrolling else { return }
 
-            // 舞蹈中只保留用户手动转到的角度，不再叠加待机摆动——骨骼剪辑正在
-            // 逐帧驱动模型，pivot 保持稳定才能让手指转到的角度一直看得见。
+            // 舞蹈期间 pivot 完全交给 rotate() 的手动角度：这里每帧再写一次
+            // 会和骨骼剪辑的渲染抢 transform，表现为掉帧/抖动。手指转动走
+            // rotate() 直写 applyYaw，不受这里早退影响。
+            guard !isDancing else { return }
+
             var yaw = (frontYaw ?? cameraYaw) + manualYaw
-            if !isDancing {
-                let now = CACurrentMediaTime()
-                let t = Float(now - billboardStartedAt)
-                let nod = now < speakUntil ? sin(Float(now) * 6.0) * 0.010 : 0
-                // 慢速左右摆幅加大到 ±7°，让赛璐璐贴图下的侧面厚度一眼可见。
-                yaw += sin(t * 0.35) * 0.12 + nod
-            }
+            let now = CACurrentMediaTime()
+            let t = Float(now - billboardStartedAt)
+            let nod = now < speakUntil ? sin(Float(now) * 6.0) * 0.010 : 0
+            // 慢速左右摆幅加大到 ±7°，让赛璐璐贴图下的侧面厚度一眼可见。
+            yaw += sin(t * 0.35) * 0.12 + nod
             applyYaw(yaw)
             return
         }
@@ -1045,11 +1101,16 @@ final class CharacterController {
         stopAllAnimations()
         danceClipSource = "根舞"
 
-        // 把模型挂到独立的 yaw pivot 下：手动旋转只写 pivot，骨骼剪辑只写模型，
-        // 两者分离， RealityKit 逐帧播放动画时就不会把手指转好的角度冲掉。
+        // 三层结构：anchor 固定（ARKit 管）→ mover 走路移动 → pivot 手动旋转 → 模型。
+        // 以前把位移写在 anchor 上，真机里 ARKit 会覆盖它，角色走两步就被拉回。
+        let mover = Entity()
+        mover.name = "character.routeMover"
+        anchor.addChild(mover)
+        routeMover = mover
+
         let pivot = Entity()
         pivot.name = "character.yawPivot"
-        anchor.addChild(pivot)
+        mover.addChild(pivot)
         pivot.addChild(entity)
         yawPivot = pivot
         root = entity

@@ -35,6 +35,19 @@ final class DeskIsleARUITests: XCTestCase {
         setYaw(270, id: "test.yaw270")
         capture("03-side-yaw270", window)
 
+        // 天气预报卡片：截图模式下是固定数据，验证卡片与城市都渲染出来。
+        let weatherCard = app.buttons["weather.card"]
+        XCTAssertTrue(weatherCard.waitForExistence(timeout: 10), "天气卡片没有渲染")
+        XCTAssertTrue(weatherCard.label.contains("22"), "天气卡片没有显示固定数据：\(weatherCard.label)")
+        let weatherButton = app.buttons["weather.button"]
+        XCTAssertTrue(weatherButton.exists, "缺少天气按钮")
+        weatherButton.tap()
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertTrue(app.navigationBars["天气预报"].exists, "天气明细页没有打开")
+        let doneButton = app.buttons["完成"]
+        if doneButton.exists { doneButton.tap() }
+        Thread.sleep(forTimeInterval: 0.3)
+
         // 回正后走一次真正的 UIPanGestureRecognizer，验证单指横滑绑定生效。
         setYaw(0, id: "test.yaw0")
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.48))

@@ -3,14 +3,17 @@ import SwiftUI
 /// 操作层。桌面 AR 的 UI 必须“贴在边上”，中间要留给场景本身。
 struct StageHUD: View {
     @ObservedObject var stage: ARStageController
+    @ObservedObject var weather: WeatherService
     @State private var showsStudio = false
     @State private var showsMarker = false
     @State private var showsPhoto = false
     @State private var showsMocap = false
+    @State private var showsWeather = false
 
     var body: some View {
         VStack {
             topBar
+            weatherCard
             Spacer()
             if let line = stage.spokenLine {
                 lineBubble(line)
@@ -74,6 +77,94 @@ struct StageHUD: View {
                 stage.startImageTracking(with: image, physicalWidth: width)
             }
         }
+        .sheet(isPresented: $showsWeather) {
+            weatherSheet
+        }
+    }
+
+    // MARK: - 天气卡片
+
+    private var weatherCard: some View {
+        Button {
+            showsWeather = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: weather.symbolName)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(YinYueProfile.silver)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Text("\(weather.cityName) · \(weather.temperature)")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text(weather.condition)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                    if !weather.humidity.isEmpty {
+                        Text(weather.humidity)
+                            .font(.system(size: 10, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                }
+                Spacer(minLength: 0)
+                if weather.isLoading {
+                    ProgressView().tint(.white).scaleEffect(0.8)
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.black.opacity(0.45), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 2)
+        .accessibilityIdentifier("weather.card")
+    }
+
+    private var weatherSheet: some View {
+        NavigationStack {
+            List {
+                Section("当前") {
+                    HStack {
+                        Image(systemName: weather.symbolName)
+                            .foregroundStyle(YinYueProfile.silver)
+                        Text("\(weather.cityName) \(weather.temperature) \(weather.condition)")
+                        Spacer()
+                        Button("刷新") { weather.refresh() }
+                    }
+                    if let error = weather.errorMessage {
+                        Text(error).font(.caption).foregroundStyle(.orange)
+                    }
+                }
+                Section("切换城市") {
+                    ForEach(WeatherService.City.presets) { city in
+                        Button {
+                            weather.select(city)
+                        } label: {
+                            HStack {
+                                Text(city.name)
+                                Spacer()
+                                if city.name == weather.cityName {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(YinYueProfile.silver)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("天气预报")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showsWeather = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 
     // MARK: - 顶部
@@ -216,6 +307,13 @@ struct StageHUD: View {
                 actionButton(title: "面部动捕", icon: "waveform.path.ecg") {
                     showsMocap = true
                 }
+            }
+
+            HStack(spacing: 6) {
+                actionButton(title: "天气预报", icon: "cloud.sun") {
+                    showsWeather = true
+                }
+                .accessibilityIdentifier("weather.button")
 
                 actionButton(title: "转3D", icon: "square.and.arrow.up.on.square") {
                     showsStudio = true

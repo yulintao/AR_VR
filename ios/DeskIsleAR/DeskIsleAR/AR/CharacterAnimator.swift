@@ -26,10 +26,8 @@ final class CharacterAnimator: NSObject {
 
     // MARK: - 配置
 
-    /// 待机帧率。骨骼USDZ 待机时只有一个 8mm 的重心浮动，15fps 足够，
-    /// 省下一半 displaylink 唤醒；走动时才升到 30fps。
-    var idleFrameRate: Int = 15
-    var walkFrameRate: Int = 30
+    /// 不锁 displaylink 帧率：锁 15/30fps 会把 ProMotion 屏的整个渲染
+    /// 一起拖到 30Hz，骨骼动画看起来掉帧。真正省电靠减少无用写入，不靠降刷新。
 
     /// 巡逻半径（米）。桌面小，别走太远。
     var patrolRadius: Float = 0.075
@@ -175,7 +173,6 @@ final class CharacterAnimator: NSObject {
 
     func setPatrolling(_ enabled: Bool) {
         isPatrolling = enabled
-        applyFrameRate()
         // 骨骼资产由 CharacterController 播放 USDZ 里的 walk / idle 剪辑；
         // 这里只保留状态标记，不再去写刚体 Xform。
         guard !enabled, !hasSkeletalClips else { return }
@@ -183,22 +180,11 @@ final class CharacterAnimator: NSObject {
         root?.transform.rotation = simd_quatf(angle: 0, axis: [0, 1, 0])
     }
 
-    /// 走动时 30fps 保证步态顺滑，待机降到 15fps 省电。
-    private func applyFrameRate() {
-        guard let displayLink else { return }
-        let rate = Float(isPatrolling ? walkFrameRate : idleFrameRate)
-        displayLink.preferredFrameRateRange = CAFrameRateRange(
-            minimum: rate, maximum: rate, preferred: rate)
-    }
-
     // MARK: - 驱动
 
     private func start() {
         guard displayLink == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(step(_:)))
-        let initialRate = Float(isPatrolling ? walkFrameRate : idleFrameRate)
-        link.preferredFrameRateRange = CAFrameRateRange(
-            minimum: initialRate, maximum: initialRate, preferred: initialRate)
         link.add(to: .main, forMode: .common)
         displayLink = link
         isRunning = true

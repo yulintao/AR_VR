@@ -22,6 +22,7 @@ targets:
         CFBundleName: 初心小岛
         NSCameraUsageDescription: 用于在相机画面中叠加 3D 角色，以及拍一张照片生成新角色。照片只会发到你配置的自建服务。
         NSPhotoLibraryUsageDescription: 选择一张照片用来生成 3D 角色。
+        NSLocationWhenInUseUsageDescription: 只用于获取当前位置附近城市的天气预报，不会上传或保存位置。
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
