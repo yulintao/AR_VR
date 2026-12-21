@@ -13,11 +13,6 @@ final class MeshOcclusionManager {
     /// 网格重建很频繁（每秒数次），全部重算会掉帧。这个阈值控制最小重建间隔。
     var minInterval: TimeInterval = 0.4
 
-    /// 调试时可打开，用线框把重建网格画出来。
-    var showsWireframe: Bool = false {
-        didSet { entries.values.forEach { applyMaterial(to: $0.entity) } }
-    }
-
     private struct Entry {
         let entity: ModelEntity
         var lastVertexCount: Int
@@ -28,9 +23,6 @@ final class MeshOcclusionManager {
     private var entries: [UUID: Entry] = [:]
 
     private let occlusionMaterial = OcclusionMaterial()
-    private lazy var wireframeMaterial: UnlitMaterial = {
-        UnlitMaterial(color: UIColor(red: 0.35, green: 0.85, blue: 1.0, alpha: 0.18))
-    }()
 
     // MARK: - 生命周期
 
@@ -61,7 +53,6 @@ final class MeshOcclusionManager {
         let entity = ModelEntity(mesh: mesh, materials: [occlusionMaterial])
         entity.transform = Transform(matrix: anchor.transform)
         entity.name = "lidar.mesh.\(anchor.identifier.uuidString.prefix(8))"
-        applyMaterial(to: entity)
 
         // 遮挡体只关心深度，不参与阴影与射线检测，省一点渲染开销。
         root.addChild(entity)
@@ -85,10 +76,6 @@ final class MeshOcclusionManager {
     }
 
     // MARK: - 内部
-
-    private func applyMaterial(to entity: ModelEntity) {
-        entity.model?.materials = [showsWireframe ? wireframeMaterial : occlusionMaterial]
-    }
 
     private static func makeMesh(from geometry: ARMeshGeometry) -> MeshResource? {
         // RealityKit 没有 ARMeshGeometry → MeshResource 的直接通道，

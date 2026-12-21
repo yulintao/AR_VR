@@ -16,12 +16,15 @@ final class PlaneScanManager {
         var transform: simd_float4x4
     }
 
-    /// 是否正在显示扫描可视化（只在扫描放置模式下显示）。
+    /// 是否显示已识别平面的大青色圆盘（只在扫描放置模式下显示）。
     var showsPlanes: Bool = false {
-        didSet {
-            entries.values.forEach { $0.entity.isEnabled = showsPlanes }
-            if !showsPlanes { hideReticle() }
-        }
+        didSet { entries.values.forEach { $0.entity.isEnabled = showsPlanes } }
+    }
+
+    /// 是否允许显示指尖/手指落点的小圆盘。
+    /// 与 showsPlanes 解耦：手势放置只需要小圆盘，不需要旧的大平面圆盘。
+    var showsReticle: Bool = false {
+        didSet { if !showsReticle { hideReticle() } }
     }
 
     private var entries: [UUID: Entry] = [:]
@@ -85,7 +88,7 @@ final class PlaneScanManager {
 
     /// 把落点圆盘移动到指定世界坐标。传 nil 或不可放置就隐藏。
     func updateReticle(to point: SIMD3<Float>?, valid: Bool = true, in root: Entity) {
-        guard showsPlanes, let point, valid else {
+        guard showsReticle, let point, valid else {
             hideReticle()
             return
         }

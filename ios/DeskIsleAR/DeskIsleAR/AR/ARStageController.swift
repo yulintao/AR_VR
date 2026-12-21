@@ -42,9 +42,6 @@ final class ARStageController: NSObject, ObservableObject {
     @Published private(set) var placementDiagnostics: String = "还没有点击记录"
     /// 图片追踪模式：角色站在一张现实里的图上，而不是靠平面点击。
     @Published private(set) var isImageTracking: Bool = false
-    @Published var showsMesh: Bool = false {
-        didSet { occlusion.showsWireframe = showsMesh }
-    }
     @Published var isPatrolling: Bool = false {
         didSet { character.setPatrolling(isPatrolling) }
     }
@@ -318,6 +315,8 @@ final class ARStageController: NSObject, ObservableObject {
         isDrawingRoute = false
         isScanningToPlace = false
         isPickingTarget = true
+        planeScan.showsPlanes = false
+        planeScan.showsReticle = true
         let target = character.worldPosition ?? SIMD3<Float>(0, 0, 0)
         pickedTarget = target
         if let worldRoot {
@@ -327,30 +326,38 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试 · 选点定位"
     }
 
-    /// UI 测试用：非 AR 模式没有摄像头画面跑 Vision，直接模拟"指尖落点 + 捏合"，
-    /// 验证手势模式的圆盘显示与确认放置链路。
-    func previewGesturePlacement() {
+    /// UI 测试用：非 AR 模式没有摄像头画面跑 Vision，直接模拟"指尖落点 + 捏合"。
+    /// 只显示指尖小圆盘，不再显示旧的大平面圆盘。
+    func previewGesturePlacement(hand: String = "右手", confidence: Float = 0.92) {
         guard let worldRoot else { return }
         handViewSize = UIScreen.main.bounds.size
         isGesturePlacement = true
-        // 模拟一块桌面，供圆盘显示与 hitTest 使用。
+        // 模拟一块桌面，只供 hitTest 用；平面圆盘保持隐藏。
         planeScan.removeAll()
-        planeScan.showsPlanes = true
+        planeScan.showsPlanes = false
+        planeScan.showsReticle = true
         planeScan.addSimulatedPlane(in: worldRoot,
                                      center: SIMD3<Float>(0, 0, -0.03),
                                      size: SIMD2<Float>(0.28, 0.22))
         let target = SIMD3<Float>(0.04, 0, -0.04)
         planeScan.updateReticle(to: target, valid: true, in: worldRoot)
         pickedTarget = target
-        gestureStatus = "右手指尖对准桌面 · 捏合确认（置信度 92%）"
+        gestureStatus = "\(hand)指尖对准桌面 · 捏合确认（置信度 \(Int(confidence * 100))%）"
         hint = "手势放置：食指指向落点，捏合确认"
-        viewDebug = "截图测试 · 手势放置"
+        viewDebug = "截图测试 · 手势放置 · 平面圆盘隐藏"
+    }
+
+    /// UI 测试用：模拟 Vision 没检测到手，验证状态与圆盘收起。
+    func previewGestureNoHand() {
+        guard isGesturePlacement else { return }
+        planeScan.hideReticle()
+        gestureStatus = "没检测到手 · 把手伸进画面"
     }
 
     /// UI 测试用：模拟一次捏合确认，把当前指尖落点放成人物。
-    func previewGesturePinch() {
+    func previewGesturePinch(hand: String = "右手") {
         guard let target = pickedTarget else { return }
-        confirmGesturePlacement(atWorld: target, hand: "右手")
+        confirmGesturePlacement(atWorld: target, hand: hand)
     }
 
     func previewRouteWalk() {
@@ -933,12 +940,13 @@ final class ARStageController: NSObject, ObservableObject {
             pickedTarget = nil
             gestureStatus = "手势放置已开 · 举起手，让食指指尖对准桌面"
             hint = "手势放置：食指指向落点，捏合确认"
-            // 圆盘和青色平面都要显示，否则 updateReticle 的 guard showsPlanes 会挡住。
-            planeScan.showsPlanes = true
+            // 手势只需要指尖小圆盘；旧的大平面圆盘不再显示，避免误以为那是落点。
+            planeScan.showsPlanes = false
+            planeScan.showsReticle = true
         } else {
             handTracker.reset()
             gestureStatus = ""
-            planeScan.hideReticle()
+            planeScan.showsReticle = false
             planeScan.showsPlanes = isScanningToPlace
             if character.isPlaced {
                 hint = "点她说话 · 单指转 · 双指移 · 更多操作在菜单"
@@ -1046,6 +1054,8 @@ final class ARStageController: NSObject, ObservableObject {
             isScanningToPlace = false
             isGesturePlacement = false
             pickedTarget = nil
+            planeScan.showsPlanes = false
+            planeScan.showsReticle = true
             guard let arView, let worldRoot else { return }
             coaching?.isHidden = false
             coaching?.activatesAutomatically = true
@@ -1060,7 +1070,7 @@ final class ARStageController: NSObject, ObservableObject {
         } else {
             coaching?.activatesAutomatically = false
             coaching?.isHidden = true
-            planeScan.hideReticle()
+            planeScan.showsReticle = false
             pickedTarget = nil
             hint = character.isPlaced
                 ? "点她说话 · 单指转 · 双指移 · 更多操作在菜单"
@@ -1173,8 +1183,9 @@ final class ARStageController: NSObject, ObservableObject {
 
     private func applyScanMode() {
         guard let arView else { return }
-        // 手势模式也要显示平面圆盘；两种模式互斥，取并集即可。
-        planeScan.showsPlanes = isScanningToPlace || isGesturePlacement
+        // 大平面圆盘只属于扫描放置；小落点圆盘在扫描/选点/手势模式下都可用。
+        planeScan.showsPlanes = isScanningToPlace
+        planeScan.showsReticle = isScanningToPlace || isGesturePlacement || isPickingTarget
         if isScanningToPlace {
             // 关掉画路线/天气场景，避免点击语义冲突。
             isDrawingRoute = false
@@ -1206,6 +1217,7 @@ final class ARStageController: NSObject, ObservableObject {
         guard let worldRoot else { return }
         planeScan.removeAll()
         planeScan.showsPlanes = true
+        planeScan.showsReticle = true
         planeScan.addSimulatedPlane(in: worldRoot,
                                      center: SIMD3<Float>(0, 0, -0.03),
                                      size: SIMD2<Float>(0.28, 0.22))

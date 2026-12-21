@@ -74,21 +74,44 @@ final class DeskIsleARUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.2)
         }
 
-        // 手势放置：模拟指尖落点 -> 圆盘 -> 捏合确认放人物。
-        let gesture = app.buttons["test.gesture"]
-        if gesture.exists {
-            gesture.tap()
-            let status = app.staticTexts["gesture.status"]
-            XCTAssertTrue(status.waitForExistence(timeout: 8), "手势状态没有显示")
-            XCTAssertTrue(status.label.contains("捏合确认"), "手势状态没有提示捏合：\(status.label)")
-            capture("14-gesture-reticle", window)
-            app.buttons["test.gesturePinch"].tap()
-            Thread.sleep(forTimeInterval: 0.4)
-            XCTAssertTrue(status.label.contains("已放到指尖位置"), "捏合后没有确认放置：\(status.label)")
-            capture("15-gesture-placed", window)
-            // 关闭手势模式，避免状态条挡住后续截图。
-            menuAction("gesture.toggle")
-        }
+        // 手势放置：左右手、无手、捏合确认全部走一遍，确认分支都可用。
+        // 大平面圆盘已隐藏，只保留指尖小圆盘。
+        let status = app.staticTexts["gesture.status"]
+        let debug = app.staticTexts["test.debug"]
+
+        app.buttons["test.gestureRight"].tap()
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertTrue(status.waitForExistence(timeout: 8), "手势状态没有显示")
+        XCTAssertTrue(status.label.contains("右手指尖对准桌面"), "右手指尖状态不对：\(status.label)")
+        XCTAssertTrue(debug.label.contains("平面圆盘隐藏"), "手势模式仍显示旧的大平面圆盘：\(debug.label)")
+        capture("14-gesture-right", window)
+
+        app.buttons["test.gestureNoHand"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(status.label.contains("没检测到手"), "无手状态不对：\(status.label)")
+        capture("14b-gesture-no-hand", window)
+
+        app.buttons["test.gestureLeft"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(status.label.contains("左手指尖对准桌面"), "左手指尖状态不对：\(status.label)")
+        capture("14c-gesture-left", window)
+
+        app.buttons["test.gesturePinchLeft"].tap()
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertTrue(status.label.contains("左手捏合确认 · 已放到指尖位置"),
+                      "左手捏合没有确认放置：\(status.label)")
+        capture("15-gesture-left-placed", window)
+
+        app.buttons["test.gestureRight"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        app.buttons["test.gesturePinchRight"].tap()
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertTrue(status.label.contains("右手捏合确认 · 已放到指尖位置"),
+                      "右手捏合没有确认放置：\(status.label)")
+        capture("15-gesture-right-placed", window)
+
+        // 关闭手势模式，避免状态条挡住后续截图。
+        menuAction("gesture.toggle")
 
         // 回正后走一次真正的 UIPanGestureRecognizer，验证单指横滑绑定生效。
         setYaw(0, id: "test.yaw0")

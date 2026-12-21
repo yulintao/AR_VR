@@ -58,10 +58,16 @@ struct StageHUD: View {
                         .accessibilityIdentifier("test.planescan")
                     Button("选点") { stage.previewTargetPicking() }
                         .accessibilityIdentifier("test.targetpick")
-                    Button("手势") { stage.previewGesturePlacement() }
-                        .accessibilityIdentifier("test.gesture")
-                    Button("捏合") { stage.previewGesturePinch() }
-                        .accessibilityIdentifier("test.gesturePinch")
+                    Button("右手") { stage.previewGesturePlacement(hand: "右手") }
+                        .accessibilityIdentifier("test.gestureRight")
+                    Button("左手") { stage.previewGesturePlacement(hand: "左手") }
+                        .accessibilityIdentifier("test.gestureLeft")
+                    Button("无手") { stage.previewGestureNoHand() }
+                        .accessibilityIdentifier("test.gestureNoHand")
+                    Button("右捏") { stage.previewGesturePinch(hand: "右手") }
+                        .accessibilityIdentifier("test.gesturePinchRight")
+                    Button("左捏") { stage.previewGesturePinch(hand: "左手") }
+                        .accessibilityIdentifier("test.gesturePinchLeft")
                     Button("正0") { stage.previewSetYaw(0) }
                         .accessibilityIdentifier("test.yaw0")
                     Button("正90") { stage.previewSetYaw(90) }
@@ -313,12 +319,6 @@ struct StageHUD: View {
                             } else {
                                 openMenuChild { showsMarker = true }
                             }
-                        }
-                        menuRow("网格",
-                                icon: "square.grid.3x3",
-                                active: stage.showsMesh,
-                                id: "menu.mesh") {
-                            stage.showsMesh.toggle()
                         }
                         menuRow("重扫", icon: "arrow.triangle.2.circlepath", id: "menu.reset") {
                             stage.resetScene()
