@@ -84,9 +84,8 @@ final class CharacterController {
     private final class PatrolLinkTarget: NSObject {
         weak var owner: CharacterController?
         @objc func tick(_ link: CADisplayLink) {
-            // CADisplayLink 已加在 .main，回调本身就在主线程；
-            // 之前每帧再包一层 Task 会多一次调度+分配，120Hz 下就是每秒 120 次抖动源。
-            owner?.checkClipLoops()
+            // checkClipLoops 是 @MainActor，必须经 Task 跳回主线程（Swift 并发要求）。
+            Task { @MainActor in owner?.checkClipLoops() }
         }
     }
     private var patrolDisplayLink: CADisplayLink?
