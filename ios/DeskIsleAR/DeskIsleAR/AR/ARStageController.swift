@@ -1243,7 +1243,7 @@ final class ARStageController: NSObject, ObservableObject {
     }
 
     private func applyScanMode() {
-        guard let arView else { return }
+        guard arView != nil else { return }
         // 大平面圆盘只属于扫描放置；小落点圆盘在扫描/选点/手势模式下都可用。
         planeScan.showsPlanes = isScanningToPlace
         planeScan.showsReticle = isScanningToPlace || isGesturePlacement || isPickingTarget
