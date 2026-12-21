@@ -375,7 +375,7 @@ struct StageHUD: View {
                         }
                     }
 
-                    menu                Section("选点") {
+                Section("选点") {
                     menuRow(stage.isPickingTarget ? "退出选点" : "选点定位",
                             icon: "scope",
                             active: stage.isPickingTarget,
