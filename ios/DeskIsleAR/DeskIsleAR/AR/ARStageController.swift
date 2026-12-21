@@ -497,6 +497,7 @@ final class ARStageController: NSObject, ObservableObject {
             probe.projectedHit = arView.project(hit)
             probe.surface = "扫描命中"
             refreshPlacementDiagnostics()
+            if let worldRoot { planeScan.updateReticle(to: hit, valid: true, in: worldRoot) }
             let result = placement.placement(onPlaneAt: hit, in: arView)
             placeCharacter(at: result, in: arView)
             // 放置成功后退出扫描模式，恢复常规点击放置。
@@ -551,6 +552,11 @@ final class ARStageController: NSObject, ObservableObject {
 
     @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
         guard let arView else { return }
+        // 扫描放置模式：单指移动只更新落点圆盘，不旋转角色（此时角色还没放）。
+        if isScanningToPlace {
+            updateScanReticle(at: recognizer.location(in: arView), in: arView)
+            return
+        }
         // 画路线时单指拖动不旋转角色，避免和点路点混淆。
         guard !isDrawingRoute else { return }
 
@@ -820,6 +826,18 @@ final class ARStageController: NSObject, ObservableObject {
 
     // MARK: - 扫描放置
 
+    /// 手指在扫描模式下移动：把射线打到已识别平面上的点作为落点圆盘位置。
+    /// 没扫到平面就隐藏圆盘，明确告诉用户"这里不能放"。
+    private func updateScanReticle(at point: CGPoint, in arView: ARView) {
+        guard let worldRoot else { return }
+        guard let ray = placement.cameraRay(at: point, in: arView),
+              let hit = planeScan.hitTest(origin: ray.origin, direction: ray.direction) else {
+            planeScan.hideReticle()
+            return
+        }
+        planeScan.updateReticle(to: hit, valid: true, in: worldRoot)
+    }
+
     /// 进入/退出扫描放置模式。进入时显示 AR 扫描引导和已识别平面网格。
     func toggleScanToPlace() {
         isScanningToPlace.toggle()
@@ -836,8 +854,8 @@ final class ARStageController: NSObject, ObservableObject {
             coaching?.activatesAutomatically = true
             phase = .scanning
             hint = detectedPlaneCount > 0
-                ? "已识别 \(detectedPlaneCount) 个平面 · 点击桌面放置人物"
-                : "缓慢移动手机扫描桌面 · 出现青色网格后可点击放置"
+                ? "已识别 \(detectedPlaneCount) 个平面 · 移动手指看圆盘落点，点击放置"
+                : "缓慢移动手机扫描桌面 · 出现青色圆盘后可点击放置"
         } else {
             coaching?.activatesAutomatically = false
             coaching?.isHidden = true
@@ -864,7 +882,8 @@ final class ARStageController: NSObject, ObservableObject {
                                      size: SIMD2<Float>(0.28, 0.22))
         detectedPlaneCount = planeScan.horizontalPlaneCount
         isScanningToPlace = true
-        hint = "已识别 \(detectedPlaneCount) 个平面 · 点击青色网格放置人物"
+        planeScan.showDefaultReticle(in: worldRoot)
+        hint = "已识别 \(detectedPlaneCount) 个平面 · 圆盘标出落点，点击放置"
         viewDebug = "截图测试 · 扫描放置 \(detectedPlaneCount) 平面"
     }
 
@@ -876,7 +895,8 @@ final class ARStageController: NSObject, ObservableObject {
             detectedPlaneCount = count
         }
         if isScanningToPlace, count > 0 {
-            hint = "已识别 \(count) 个平面 · 点击桌面放置人物"
+            if let worldRoot { planeScan.showDefaultReticle(in: worldRoot) }
+            hint = "已识别 \(count) 个平面 · 移动手指看圆盘落点，点击放置"
         }
     }
 
@@ -1175,13 +1195,13 @@ extension ARStageController: ARSessionDelegate {
 // MARK: - ARCoachingOverlayViewDelegate
 
 extension ARStageController: ARCoachingOverlayViewDelegate {
-    /// 扫描引导完成（识别到水平面）：隐藏引导层，露出青色平面网格让用户点击放置。
+    /// 扫描引导完成（识别到水平面）：隐藏引导层，露出青色圆盘让用户点击放置。
     nonisolated func coachingOverlayViewDidDeactivate(_ coachingOverlayView: ARCoachingOverlayView) {
         Task { @MainActor [weak self] in
             guard let self, self.isScanningToPlace else { return }
             self.coaching?.isHidden = true
             if self.detectedPlaneCount > 0 {
-                self.hint = "已识别 \(self.detectedPlaneCount) 个平面 · 点击青色网格放置人物"
+                self.hint = "已识别 \(self.detectedPlaneCount) 个平面 · 移动手指看圆盘落点，点击放置"
             }
         }
     }

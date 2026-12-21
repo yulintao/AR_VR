@@ -3,8 +3,8 @@ import ARKit
 import RealityKit
 import UIKit
 
-/// 平面扫描可视化：把 ARKit 识别到的水平面画成半透明青色薄片，
-/// 让用户明确看到"扫到了哪块桌面"，点击该区域即可放置角色。
+/// 平面扫描可视化：把 ARKit 识别到的水平面画成青色圆盘，
+/// 并用一个跟随手指的「落点圆盘」精确指示角色会放在哪里。
 @MainActor
 final class PlaneScanManager {
 
@@ -16,14 +16,30 @@ final class PlaneScanManager {
         var transform: simd_float4x4
     }
 
-    /// 是否正在显示扫描网格（只在扫描放置模式下显示）。
+    /// 是否正在显示扫描可视化（只在扫描放置模式下显示）。
     var showsPlanes: Bool = false {
-        didSet { entries.values.forEach { $0.entity.isEnabled = showsPlanes } }
+        didSet {
+            entries.values.forEach { $0.entity.isEnabled = showsPlanes }
+            if !showsPlanes { hideReticle() }
+        }
     }
 
     private var entries: [UUID: Entry] = [:]
     private let material = UnlitMaterial(
-        color: UIColor(red: 0.29, green: 0.80, blue: 0.66, alpha: 0.30)
+        color: UIColor(red: 0.29, green: 0.80, blue: 0.66, alpha: 0.22)
+    )
+
+    // MARK: - 落点圆盘（reticle）
+    /// 一个亮色圆环 + 中心实心小圆，跟随手指射线在已识别平面上的落点。
+    private weak var reticleRoot: Entity?
+    private var reticleRing: ModelEntity?
+    private var reticleCore: ModelEntity?
+    private let reticleRadius: Float = 0.055   // 角色脚底占地直径约 11 cm，和角色比例匹配
+    private let ringMaterial = UnlitMaterial(
+        color: UIColor(red: 0.36, green: 0.95, blue: 0.78, alpha: 0.90)
+    )
+    private let coreMaterial = UnlitMaterial(
+        color: UIColor(red: 0.36, green: 0.95, blue: 0.78, alpha: 0.35)
     )
 
     /// 已识别的水平面数量（供 HUD 提示）。
@@ -65,6 +81,46 @@ final class PlaneScanManager {
         return bestPoint
     }
 
+    // MARK: - 落点圆盘
+
+    /// 把落点圆盘移动到指定世界坐标。传 nil 或不可放置就隐藏。
+    func updateReticle(to point: SIMD3<Float>?, valid: Bool = true, in root: Entity) {
+        guard showsPlanes, let point, valid else {
+            hideReticle()
+            return
+        }
+        if reticleRoot == nil {
+            let anchor = AnchorEntity(world: .zero)
+            anchor.name = "plane.scan.reticle"
+            let ring = ModelEntity(mesh: Self.makeRing(inner: reticleRadius - 0.004,
+                                                       outer: reticleRadius),
+                                   materials: [ringMaterial])
+            ring.name = "plane.scan.reticle.ring"
+            let core = ModelEntity(mesh: Self.makeDisc(radius: reticleRadius - 0.005),
+                                   materials: [coreMaterial])
+            core.name = "plane.scan.reticle.core"
+            anchor.addChild(ring)
+            anchor.addChild(core)
+            root.addChild(anchor)
+            reticleRoot = anchor
+            reticleRing = ring
+            reticleCore = core
+        }
+        // 抬高 1.5 mm，避免和平面圆盘 z-fighting。
+        reticleRoot?.position = point + SIMD3<Float>(0, 0.0015, 0)
+        reticleRoot?.isEnabled = true
+    }
+
+    func hideReticle() {
+        reticleRoot?.isEnabled = false
+    }
+
+    /// 有平面却没有手指落点时，把圆盘放在第一块平面的中心，给用户一个明确起点。
+    func showDefaultReticle(in root: Entity) {
+        guard let first = entries.values.first else { return }
+        updateReticle(to: first.center, valid: true, in: root)
+    }
+
     // MARK: - 生命周期
 
     func upsert(_ anchor: ARPlaneAnchor, in root: Entity) {
@@ -75,8 +131,8 @@ final class PlaneScanManager {
         let extent = SIMD2<Float>(anchor.planeExtent.width, anchor.planeExtent.height)
 
         if var entry = entries[anchor.identifier] {
-            // 平面范围会随着扫描扩大，更新网格尺寸与位置。
-            entry.entity.model?.mesh = Self.makeMesh(width: extent.x, depth: extent.y)
+            // 平面范围会随着扫描扩大，更新圆盘尺寸与位置。
+            entry.entity.model?.mesh = Self.makeDisc(radius: Self.discRadius(extent))
             entry.entity.transform = Transform(matrix: anchor.transform)
             entry.center = center
             entry.extent = extent
@@ -86,7 +142,7 @@ final class PlaneScanManager {
         }
 
         let entity = ModelEntity(
-            mesh: Self.makeMesh(width: extent.x, depth: extent.y),
+            mesh: Self.makeDisc(radius: Self.discRadius(extent)),
             materials: [material]
         )
         entity.name = "plane.scan.\(anchor.identifier.uuidString.prefix(8))"
@@ -105,12 +161,16 @@ final class PlaneScanManager {
     func removeAll() {
         entries.values.forEach { $0.entity.removeFromParent() }
         entries.removeAll()
+        reticleRoot?.removeFromParent()
+        reticleRoot = nil
+        reticleRing = nil
+        reticleCore = nil
     }
 
     /// 截图测试用：非 AR 模式下没有真实平面锚点，手动放一块模拟平面验证可视化。
     func addSimulatedPlane(in root: Entity, center: SIMD3<Float>, size: SIMD2<Float>) {
         let entity = ModelEntity(
-            mesh: Self.makeMesh(width: size.x, depth: size.y),
+            mesh: Self.makeDisc(radius: Self.discRadius(size)),
             materials: [material]
         )
         entity.name = "plane.scan.simulated"
@@ -125,8 +185,49 @@ final class PlaneScanManager {
 
     // MARK: - 内部
 
-    private static func makeMesh(width: Float, depth: Float) -> MeshResource {
-        // 给一个最小尺寸，避免刚识别时 extent 为 0 导致网格退化。
-        .generatePlane(width: max(width, 0.02), depth: max(depth, 0.02))
+    /// 圆盘取平面的内切圆，保证整块圆盘都落在已识别平面内。
+    private static func discRadius(_ extent: SIMD2<Float>) -> Float {
+        max(min(extent.x, extent.y) * 0.45, 0.02)
+    }
+
+    /// 用三角扇生成水平圆盘（XZ 平面，法线朝 +Y），不依赖 iOS 18 的 generateCylinder。
+    private static func makeDisc(radius: Float, segments: Int = 48) -> MeshResource {
+        var vertices: [SIMD3<Float>] = [.zero]
+        for i in 0..<segments {
+            let angle = Float(i) / Float(segments) * 2 * .pi
+            vertices.append(SIMD3<Float>(cos(angle) * radius, 0, sin(angle) * radius))
+        }
+        var indices: [UInt32] = []
+        for i in 0..<segments {
+            let next = (i + 1) % segments + 1
+            // (0, next, i) 让法线朝 +Y，从上方俯视可见。
+            indices.append(0)
+            indices.append(UInt32(next))
+            indices.append(UInt32(i + 1))
+        }
+        return try! MeshResource(indices: indices, vertices: vertices)
+    }
+
+    /// 生成圆环（内半径到外半径之间的一圈），作为落点圆盘的高亮边框。
+    private static func makeRing(inner: Float, outer: Float, segments: Int = 48) -> MeshResource {
+        var vertices: [SIMD3<Float>] = []
+        for i in 0..<segments {
+            let angle = Float(i) / Float(segments) * 2 * .pi
+            let c = cos(angle), s = sin(angle)
+            vertices.append(SIMD3<Float>(c * inner, 0, s * inner))
+            vertices.append(SIMD3<Float>(c * outer, 0, s * outer))
+        }
+        var indices: [UInt32] = []
+        for i in 0..<segments {
+            let cur = i * 2
+            let next = ((i + 1) % segments) * 2
+            indices.append(UInt32(cur))
+            indices.append(UInt32(next + 1))
+            indices.append(UInt32(cur + 1))
+            indices.append(UInt32(cur))
+            indices.append(UInt32(next))
+            indices.append(UInt32(next + 1))
+        }
+        return try! MeshResource(indices: indices, vertices: vertices)
     }
 }
