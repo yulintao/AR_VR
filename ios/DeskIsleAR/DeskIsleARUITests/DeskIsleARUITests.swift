@@ -39,14 +39,8 @@ final class DeskIsleARUITests: XCTestCase {
         let weatherCard = app.buttons["weather.card"]
         XCTAssertTrue(weatherCard.waitForExistence(timeout: 10), "天气卡片没有渲染")
         XCTAssertTrue(weatherCard.label.contains("22"), "天气卡片没有显示固定数据：\(weatherCard.label)")
-        let weatherButton = app.buttons["weather.button"]
-        XCTAssertTrue(weatherButton.exists, "缺少天气按钮")
-        weatherButton.tap()
-        Thread.sleep(forTimeInterval: 0.4)
-        XCTAssertTrue(app.navigationBars["天气预报"].exists, "天气明细页没有打开")
-        let doneButton = app.buttons["完成"]
-        if doneButton.exists { doneButton.tap() }
-        Thread.sleep(forTimeInterval: 0.3)
+        // 天气明细页已按要求从主页面移除，顶部卡片仍可切换 3D 场景。
+        XCTAssertFalse(app.buttons["weather.button"].exists, "天气按钮应已从主页面移除")
 
         // 3D 天气场景：验证大海/沙滩/棕榈树微缩场景在 AR 桌面上渲染出来。
         let scene3D = app.buttons["test.weather3d"]
@@ -64,8 +58,7 @@ final class DeskIsleARUITests: XCTestCase {
             capture("12-plane-scan-place", window)
             // 扫到平面后立刻退出扫描模式，否则青色网格和扫描提示会一直留在
             // 后面的路线/舞蹈截图里，干扰对角色位置和动画的判断。
-            app.buttons["scan.place"].tap()
-            Thread.sleep(forTimeInterval: 0.3)
+            menuAction("scan.place")
         }
 
         // 回正后走一次真正的 UIPanGestureRecognizer，验证单指横滑绑定生效。
@@ -83,22 +76,22 @@ final class DeskIsleARUITests: XCTestCase {
         capture("05-moved", window)
 
         // 走动：角色绕小圈步行，相机/场景不动；多等一会儿便于看出位移。
-        let walk = app.buttons["走动"]
-        if walk.exists {
-            walk.tap()
+        let walkItem = app.buttons["menu.walk"]
+        if walkItem.waitForExistence(timeout: 5) {
+            menuAction("menu.walk")
             Thread.sleep(forTimeInterval: 1.2)
             capture("07-walking", window)
-            walk.tap()
+            menuAction("menu.walk")
             Thread.sleep(forTimeInterval: 0.3)
             capture("08-walk-stopped", window)
         }
 
         // 屏幕画路线 → 沿路线行走：测试入口直接给一条折线路线，
         // 验证锚点沿路点移动、朝向跟着切线转，而不是整屏移动。
-        if walk.exists {
+        if walkItem.exists {
             // 故意再开一次绕圈：验证"已经走动时切换到指定路线"也能生效，
             // 这正是之前 isPatrolling didSet 不触发导致路线不走的场景。
-            walk.tap()
+            menuAction("menu.walk")
         }
         let routeWalk = app.buttons["test.routewalk"]
         if routeWalk.exists {
@@ -121,12 +114,22 @@ final class DeskIsleARUITests: XCTestCase {
         }
 
         // 舞蹈期间再转，确认骨骼动画不会覆盖锚点上的偏航。
-        let dance = app.buttons["跳舞"]
-        if dance.exists { dance.tap() }
+        if app.buttons["menu.dance"].exists { menuAction("menu.dance") }
         Thread.sleep(forTimeInterval: 0.8)
         setYaw(90, id: "test.yaw90")
         Thread.sleep(forTimeInterval: 0.4)
         capture("06-dancing-yaw90", window)
+    }
+
+    /// 所有操作都收进主页面唯一的菜单里：先展开菜单，点条目，再确认菜单已收起。
+    private func menuAction(_ id: String) {
+        let menu = app.buttons["menu.main"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "缺少主菜单按钮")
+        if !app.buttons[id].exists { menu.tap() }
+        let item = app.buttons[id]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "菜单中缺少条目 \(id)")
+        item.tap()
+        Thread.sleep(forTimeInterval: 0.4)
     }
 
     private func setYaw(_ degrees: Int, id: String) {

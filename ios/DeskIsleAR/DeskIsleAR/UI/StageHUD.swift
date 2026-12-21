@@ -8,7 +8,7 @@ struct StageHUD: View {
     @State private var showsMarker = false
     @State private var showsPhoto = false
     @State private var showsMocap = false
-    @State private var showsWeather = false
+    @State private var showsMainMenu = false
 
     var body: some View {
         VStack {
@@ -84,8 +84,8 @@ struct StageHUD: View {
                 stage.startImageTracking(with: image, physicalWidth: width)
             }
         }
-        .sheet(isPresented: $showsWeather) {
-            weatherSheet
+        .sheet(isPresented: $showsMainMenu) {
+            mainMenu
         }
     }
 
@@ -93,7 +93,7 @@ struct StageHUD: View {
 
     private var weatherCard: some View {
         Button {
-            // 点天气卡片直接切换 3D 场景；明细页仍可从底部「天气预报」进入。
+            // 点天气卡片直接切换 3D 场景；城市明细已从主页面移除。
             if stage.isWeatherSceneVisible {
                 stage.hideWeatherScene()
             } else {
@@ -138,59 +138,6 @@ struct StageHUD: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 2)
         .accessibilityIdentifier("weather.card")
-    }
-
-    private var weatherSheet: some View {
-        NavigationStack {
-            List {
-                Section("当前") {
-                    HStack {
-                        Image(systemName: weather.symbolName)
-                            .foregroundStyle(YinYueProfile.silver)
-                        Text("\(weather.cityName) \(weather.temperature) \(weather.condition)")
-                        Spacer()
-                        Button("刷新") { weather.refresh() }
-                    }
-                    if let error = weather.errorMessage {
-                        Text(error).font(.caption).foregroundStyle(.orange)
-                    }
-                    Button {
-                        if stage.isWeatherSceneVisible {
-                            stage.hideWeatherScene()
-                        } else {
-                            stage.showWeatherScene(weather.mode)
-                        }
-                    } label: {
-                        Label(stage.isWeatherSceneVisible ? "隐藏 3D 天气场景" : "显示 3D 天气场景（大海·沙滩）",
-                              systemImage: "cube")
-                    }
-                    .accessibilityIdentifier("weather.scene3d")
-                }
-                Section("切换城市") {
-                    ForEach(WeatherService.City.presets) { city in
-                        Button {
-                            weather.select(city)
-                        } label: {
-                            HStack {
-                                Text(city.name)
-                                Spacer()
-                                if city.name == weather.cityName {
-                                    Image(systemName: "checkmark")
-                                        .foregroundStyle(YinYueProfile.silver)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("天气预报")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { showsWeather = false }
-                }
-            }
-        }
-        .presentationDetents([.medium])
     }
 
     // MARK: - 顶部
@@ -289,129 +236,174 @@ struct StageHUD: View {
         .accessibilityIdentifier("debug.placement.text")
     }
 
-    // MARK: - 底部控制
+    // MARK: - 唯一入口：菜单
 
+    /// 主页面只保留一个按钮，所有操作都在同一个列表里。
+    /// 「说话」「天气预报」已按要求移除：说话可直接点角色，天气看顶部卡片。
     private var controls: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 6) {
-                actionButton(title: "说话", icon: "bubble.left") {
-                    stage.poke()
+        Button {
+            showsMainMenu = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 16, weight: .semibold))
+                Text("菜单")
+                    .font(.system(size: 14, weight: .semibold))
+                Spacer()
+                if stage.isPatrolling || stage.isDrawingRoute || stage.isScanningToPlace {
+                    Text("进行中")
+                        .font(.system(size: 11, weight: .medium))
                 }
-                .disabled(stage.phase != .placed)
-
-                actionButton(title: "走动",
-                             icon: "figure.walk",
-                             active: stage.isPatrolling && stage.routeCount < 2) {
-                    stage.isPatrolling.toggle()
-                }
-                .disabled(stage.phase != .placed)
-
-                actionButton(title: stage.isDrawingRoute ? "完成" : "画路线",
-                             icon: "map",
-                             active: stage.isDrawingRoute) {
-                    stage.toggleRouteDrawing()
-                }
-                .disabled(stage.phase != .placed)
-
-                actionButton(title: "沿路线走",
-                             icon: "figure.walk.circle",
-                             active: stage.isPatrolling && stage.routeCount >= 2) {
-                    stage.startRouteWalk()
-                }
-                .disabled(stage.phase != .placed || stage.routeCount < 2)
-
-                actionButton(title: stage.routeCount > 0 ? "清线\(stage.routeCount)" : "清线",
-                             icon: "xmark.circle") {
-                    stage.clearRoute()
-                }
-                .disabled(stage.routeCount == 0)
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 12, weight: .semibold))
             }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(.black.opacity(0.55), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.bottom, 24)
+        .accessibilityIdentifier("menu.main")
+    }
 
-            HStack(spacing: 6) {
-                actionButton(title: "扫图",
-                             icon: "viewfinder",
-                             active: stage.isImageTracking) {
-                    if stage.isImageTracking {
-                        stage.stopImageTracking()
-                    } else {
-                        showsMarker = true
+    private var mainMenu: some View {
+        NavigationStack {
+            List {
+                Section("角色") {
+                    menuRow("走动",
+                            icon: "figure.walk",
+                            active: stage.isPatrolling && stage.routeCount < 2,
+                            disabled: stage.phase != .placed,
+                            id: "menu.walk") {
+                        stage.isPatrolling.toggle()
+                    }
+                    menuRow(stage.isDrawingRoute ? "完成画路线" : "画路线",
+                            icon: "map",
+                            active: stage.isDrawingRoute,
+                            disabled: stage.phase != .placed,
+                            id: "menu.route") {
+                        stage.toggleRouteDrawing()
+                    }
+                    menuRow("沿路线走",
+                            icon: "figure.walk.circle",
+                            active: stage.isPatrolling && stage.routeCount >= 2,
+                            disabled: stage.phase != .placed || stage.routeCount < 2,
+                            id: "menu.routeWalk") {
+                        stage.startRouteWalk()
+                    }
+                    menuRow(stage.routeCount > 0 ? "清线 \(stage.routeCount)" : "清线",
+                            icon: "xmark.circle",
+                            disabled: stage.routeCount == 0,
+                            id: "menu.clearRoute") {
+                        stage.clearRoute()
+                    }
+                    menuRow("跳舞",
+                            icon: "music.note",
+                            disabled: stage.phase != .placed,
+                            id: "menu.dance") {
+                        stage.dance()
                     }
                 }
 
-                actionButton(title: "网格",
-                             icon: "square.grid.3x3",
-                             active: stage.showsMesh) {
-                    stage.showsMesh.toggle()
+                Section("场景") {
+                    menuRow(stage.isImageTracking ? "停止扫图" : "扫图",
+                            icon: "viewfinder",
+                            active: stage.isImageTracking,
+                            id: "menu.imageTracking") {
+                        if stage.isImageTracking {
+                            stage.stopImageTracking()
+                        } else {
+                            openMenuChild { showsMarker = true }
+                        }
+                    }
+                    menuRow("网格",
+                            icon: "square.grid.3x3",
+                            active: stage.showsMesh,
+                            id: "menu.mesh") {
+                        stage.showsMesh.toggle()
+                    }
+                    menuRow("重扫", icon: "arrow.triangle.2.circlepath", id: "menu.reset") {
+                        stage.resetScene()
+                    }
+                    menuRow(stage.isScanningToPlace ? "取消扫描" : "扫描放置",
+                            icon: "viewfinder.circle",
+                            active: stage.isScanningToPlace,
+                            id: "scan.place") {
+                        stage.toggleScanToPlace()
+                    }
                 }
 
-                actionButton(title: "重扫", icon: "arrow.triangle.2.circlepath") {
-                    stage.resetScene()
-                }
-
-                actionButton(title: "跳舞", icon: "music.note") {
-                    stage.dance()
-                }
-                .disabled(stage.phase != .placed)
-
-                actionButton(title: "拍照造", icon: "camera.badge.ellipsis") {
-                    showsPhoto = true
-                }
-
-                actionButton(title: "面部动捕", icon: "waveform.path.ecg") {
-                    showsMocap = true
+                Section("工具") {
+                    menuRow("拍照造", icon: "camera.badge.ellipsis", id: "menu.photo") {
+                        openMenuChild { showsPhoto = true }
+                    }
+                    menuRow("面部动捕", icon: "waveform.path.ecg", id: "menu.mocap") {
+                        openMenuChild { showsMocap = true }
+                    }
+                    menuRow("转3D", icon: "square.and.arrow.up.on.square", id: "menu.studio") {
+                        openMenuChild { showsStudio = true }
+                    }
+                    menuRow(stage.showsPlacementDiagnostics ? "关诊断" : "定位诊断",
+                            icon: "location",
+                            active: stage.showsPlacementDiagnostics,
+                            id: "debug.placement.toggle") {
+                        stage.togglePlacementDiagnostics()
+                    }
                 }
             }
-
-            HStack(spacing: 6) {
-                actionButton(title: stage.isScanningToPlace ? "取消扫描" : "扫描放置",
-                             icon: "viewfinder.circle",
-                             active: stage.isScanningToPlace) {
-                    stage.toggleScanToPlace()
+            .navigationTitle("菜单")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showsMainMenu = false }
                 }
-                .accessibilityIdentifier("scan.place")
-
-                actionButton(title: "天气预报", icon: "cloud.sun") {
-                    showsWeather = true
-                }
-                .accessibilityIdentifier("weather.button")
-
-                actionButton(title: "转3D", icon: "square.and.arrow.up.on.square") {
-                    showsStudio = true
-                }
-
-                actionButton(title: stage.showsPlacementDiagnostics ? "关诊断" : "定位诊断",
-                             icon: "location",
-                             active: stage.showsPlacementDiagnostics) {
-                    stage.togglePlacementDiagnostics()
-                }
-                .accessibilityIdentifier("debug.placement.toggle")
             }
         }
-        .padding(.bottom, 24)
+        .presentationDetents([.medium, .large])
     }
 
-    private func actionButton(
-        title: String,
+    /// 菜单项执行后自动收起，让用户立刻看到 AR 场景里的效果。
+    private func closeMenu(then action: (() -> Void)? = nil) {
+        showsMainMenu = false
+        guard let action else { return }
+        // 等主菜单 dismissal 结束再弹出下一个 sheet，避免两次 present 冲突。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: action)
+    }
+
+    /// 需要弹出下一级页面时用这个，普通操作直接关菜单即可。
+    private func openMenuChild(_ present: @escaping () -> Void) {
+        closeMenu(then: present)
+    }
+
+    private func menuRow(
+        _ title: String,
         icon: String,
         active: Bool = false,
+        disabled: Bool = false,
+        id: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 11, weight: .semibold))
-                Text(title).font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+        Button {
+            closeMenu(then: action)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(active ? YinYueProfile.silver : .primary)
+                    .frame(width: 24)
+                Text(title)
+                    .font(.system(size: 14, weight: .medium))
+                Spacer()
+                if active {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(YinYueProfile.silver)
+                }
             }
-            .foregroundStyle(active ? Color.black : Color.white)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity)
-            .background(
-                Capsule().fill(active ? YinYueProfile.silver : Color.black.opacity(0.45))
-            )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(stage.phase == .placed || active ? 1 : 0.75)
+        .disabled(disabled)
+        .opacity(disabled ? 0.4 : 1)
+        .accessibilityIdentifier(id)
     }
 }
