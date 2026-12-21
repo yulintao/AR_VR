@@ -264,7 +264,8 @@ struct StageHUD: View {
         .foregroundStyle(.white)
         .padding(12)
         .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
-        .accessibilityIdentifier("target.picking.panel")
+        // 不要给这个容器 VStack 设 accessibilityIdentifier：SwiftUI 会把子按钮
+        // 合并进容器，导致 target.place / target.route 在 XCTest 无障碍树里消失。
     }
 
     // MARK: - 定位诊断
