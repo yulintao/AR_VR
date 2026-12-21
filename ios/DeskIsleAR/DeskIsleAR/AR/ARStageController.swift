@@ -415,17 +415,39 @@ final class ARStageController: NSObject, ObservableObject {
             : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) hyst=\(hysteresis) follow=\(handFollow)"
     }
 
+    /// UI 测试用：给一条带高度变化的折线路线并开走，验证 3D 跟随（含 Y 方向）。
     func previewRouteWalk() {
         let origin = character.worldTransform?.translation ?? SIMD3<Float>(0, 0, 0)
         let pts = [
             origin,
-            origin + SIMD3<Float>(0.10, 0, 0),
-            origin + SIMD3<Float>(0.10, 0, 0.08),
+            origin + SIMD3<Float>(0.10, 0.03, 0),
+            origin + SIMD3<Float>(0.10, 0.03, 0.08),
             origin + SIMD3<Float>(0, 0, 0.08),
         ]
         character.setRoute(pts)
         beginRouteWalk()
         viewDebug = "截图测试 · 路线 \(character.routeCount) 点"
+    }
+
+    /// UI 测试用：直接用固定输入驱动 3D 路线跟随算法，验证不同高度路点真的会爬升/下降。
+    /// 不依赖 CADisplayLink 的真实帧间隔，能保证确定性，覆盖之前"忽略 Y"的回归。
+    func previewRouteSelfCheck() {
+        let route = [
+            SIMD3<Float>(0, 0, 0),
+            SIMD3<Float>(0.05, 0.05, 0),     // 爬升 5 cm
+            SIMD3<Float>(0.05, 0.05, 0.05),  // 平移
+            SIMD3<Float>(0, 0, 0.05),        // 回到 0 高度
+        ]
+        let a = CharacterController.advanceRouteStep(
+            from: route[0], route: route, index: 0, step: 0.02)
+        let b = CharacterController.advanceRouteStep(
+            from: a.position, route: route, index: a.index, step: 0.02)
+        let climbed = a.position.y > 0.001 && b.position.y > a.position.y
+        let moved = simd_length(a.position - route[0]) > 0.01
+        let ok = climbed && moved
+        viewDebug = ok
+            ? "截图测试 · 3D路线自检通过（含高度变化）"
+            : "截图测试 · 3D路线自检失败 climb=\(climbed) move=\(moved)"
     }
 
     private func attachCoaching(to view: ARView) {
@@ -783,6 +805,13 @@ final class ARStageController: NSObject, ObservableObject {
         guard let world = placement.routePoint(at: point, in: arView, planeY: planeY) else {
             hint = "这个方向点不到桌面，往下一点再试"
             return
+        }
+        // 第一个路点：把角色当前站位也作为路线起点并画出连接线，
+        // 这样角色起步就踩在绿色连线上，不会凭空斜穿到第一个点。
+        if routePoints.isEmpty, let start = character.worldPosition,
+           simd_distance(start, world) >= 0.006 {
+            routePoints.append(start)
+            addRouteMarker(at: start, in: arView)
         }
         let previous = routePoints.last
         // 和 CharacterController.setRoute 的清洗阈值保持一致，避免 HUD 路点数
@@ -1194,6 +1223,13 @@ final class ARStageController: NSObject, ObservableObject {
     /// 把确认的位置追加为行走路线的路点。
     func addPickedTargetToRoute() {
         guard let target = pickedTarget else { return }
+        // 第一个路点：把角色当前站位也作为路线起点并画出连接线，
+        // 让绿色连线从角色脚下开始，角色起步就沿着自己画出的线走。
+        if routePoints.isEmpty, let start = character.worldPosition,
+           simd_distance(start, target) >= 0.006 {
+            routePoints.append(start)
+            if let arView { addRouteMarker(at: start, in: arView) }
+        }
         let previous = routePoints.last
         if let previous, simd_distance(previous, target) < 0.006 {
             hint = "这个点和上一个路点太近 · 换个位置再选"

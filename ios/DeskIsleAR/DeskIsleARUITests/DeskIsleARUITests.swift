@@ -151,24 +151,51 @@ final class DeskIsleARUITests: XCTestCase {
             // 这正是之前 isPatrolling didSet 不触发导致路线不走的场景。
             menuAction("menu.walk")
         }
+        // 3D 路线跟随自检：固定输入验证不同高度路点会真的爬升/下降，不依赖真实帧间隔。
+        let routeCheck = app.buttons["test.routeselfcheck"]
+        if routeCheck.exists {
+            routeCheck.tap()
+            Thread.sleep(forTimeInterval: 0.3)
+            let checkDebug = app.staticTexts["test.debug"].label
+            XCTAssertTrue(checkDebug.contains("3D路线自检通过"),
+                          "3D 路线跟随自检未通过：\(checkDebug)")
+        }
+
         let routeWalk = app.buttons["test.routewalk"]
         if routeWalk.exists {
             routeWalk.tap()
-            Thread.sleep(forTimeInterval: 1.0)
+            Thread.sleep(forTimeInterval: 0.8)
             capture("09-route-walking", window)
             let firstDebug = app.staticTexts["test.debug"].label
-            Thread.sleep(forTimeInterval: 1.6)
+            let firstPos = position(in: firstDebug)
+            Thread.sleep(forTimeInterval: 0.9)
+            let midDebug = app.staticTexts["test.debug"].label
+            let midPos = position(in: midDebug)
+            Thread.sleep(forTimeInterval: 0.9)
             capture("10-route-walking-later", window)
             let secondDebug = app.staticTexts["test.debug"].label
+            let secondPos = position(in: secondDebug)
             // 路线是往返闭环，两个采样点可能刚好落在闭环上相距很近的位置，
             // 所以不能只判直线位移。路点索引推进 / 朝向变化同样证明在走。
             let advanced = routeIndex(in: firstDebug) != routeIndex(in: secondDebug)
             var moved = false
-            if let a = position(in: firstDebug), let b = position(in: secondDebug) {
-                moved = hypot(b.0 - a.0, b.1 - a.1) > 0.01
+            var heightChanged = false
+            let samples = [firstPos, midPos, secondPos].compactMap { $0 }
+            if samples.count >= 2 {
+                for i in 0..<(samples.count - 1) {
+                    let a = samples[i], b = samples[i + 1]
+                    if hypot(b.0 - a.0, b.1 - a.1) > 0.01 { moved = true }
+                }
+                let ys = samples.map { $0.1 }
+                if let minY = ys.min(), let maxY = ys.max(), maxY - minY > 0.005 {
+                    heightChanged = true
+                }
             }
             XCTAssertTrue(advanced || moved,
                           "路线行走期间角色没有推进：\(firstDebug) -> \(secondDebug)")
+            // 预览路线带 3 cm 高度变化：角色必须真的沿 3D 折线爬升，而不是只走 XZ 投影。
+            XCTAssertTrue(heightChanged,
+                          "角色没有沿路线高度变化（只走了水平投影）：\(firstDebug) / \(midDebug) / \(secondDebug)")
         }
 
         // 舞蹈期间再转，确认骨骼动画不会覆盖锚点上的偏航。
@@ -205,7 +232,7 @@ final class DeskIsleARUITests: XCTestCase {
         return Int(token.split(separator: "/").first ?? "")
     }
 
-    /// 从诊断文字里读出 `pos x,z`，用来断言角色真的沿路线移动了。
+    /// 从诊断文字里读出 `pos x,y`（第二个分量是高度 Y），用来断言角色真的沿 3D 路线移动了。
     private func position(in text: String) -> (Double, Double)? {
         guard let range = text.range(of: "pos ") else { return nil }
         let tail = text[range.upperBound...]

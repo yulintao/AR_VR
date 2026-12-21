@@ -52,6 +52,8 @@ struct StageHUD: View {
                         .accessibilityIdentifier("test.move")
                     Button("路线走") { stage.previewRouteWalk() }
                         .accessibilityIdentifier("test.routewalk")
+                    Button("3D路线自检") { stage.previewRouteSelfCheck() }
+                        .accessibilityIdentifier("test.routeselfcheck")
                     Button("3D天气") { stage.showWeatherScene(weather.mode) }
                         .accessibilityIdentifier("test.weather3d")
                     Button("扫描放置") { stage.previewScanToPlace() }

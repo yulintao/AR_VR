@@ -186,12 +186,13 @@ final class CharacterController {
         var routeState = ""
         if !routePoints.isEmpty {
             let target = routePoints[routeIndex]
-            let remain = simd_length(SIMD2<Float>(target.x - pos.x, target.z - pos.z))
+            // 3D 剩余距离：选点定位的路线可能跨桌面/地面，只看 XZ 会误判"已到达"。
+            let remain = simd_length(target - pos)
             routeState = String(format: " route %d/%d(%@) remain %.3f walkT%@",
                                 routeIndex, routePoints.count,
                                 isFollowingRoute ? "on" : "off", remain, walkTime)
         }
-        return String(format: "yaw %.0f+%.0f°/q%.0f pos %.2f,%.2f parent=%@ joints=%d(%@) clips=%@ scale[%@]%@",
+        return String(format: "yaw %.0f+%.0f°/q%.0f pos %.3f,%.3f parent=%@ joints=%d(%@) clips=%@ scale[%@]%@",
                       front, manual, pivotAngle, pos.x, pos.y, parent,
                       animator.jointCount, animator.walkDebug, clips, debugScaleInfo, routeState)
     }
@@ -414,7 +415,6 @@ final class CharacterController {
     func setPatrolling(_ enabled: Bool) {
         animator.setPatrolling(enabled)
         guard let root else { return }
-        guard let clip = root.availableAnimations.first else { return }
 
         if enabled {
             if isDancing { stopDance() }
@@ -429,15 +429,22 @@ final class CharacterController {
             isFollowingRoute = hasRoute
             routeIndex = 0
             lastClipTick = CACurrentMediaTime()
+            // 路线位移由显示链接驱动，必须与"资产有没有可播骨骼剪辑"解耦：
+            // 以前在 availableAnimations.first 为空时提前 return，导致 isFollowingRoute
+            // 不置位、显示链接也不启动，点了「沿路线走」角色纹丝不动。
+            startClipLoopTimer()
             idlePlayback?.stop()
             idlePlayback = nil
             effectPlayback?.stop()
             effectPlayback = nil
             walkPlayback?.stop()
-            walkPlayback = root.playAnimation(clip, transitionDuration: 0.2)
-            walkPlayback?.time = walkStart
-            startClipLoopTimer()
-            print("[Character] 播放走路帧段 \(walkStart)-\(walkEnd)s")
+            if let clip = root.availableAnimations.first {
+                walkPlayback = root.playAnimation(clip, transitionDuration: 0.2)
+                walkPlayback?.time = walkStart
+                print("[Character] 播放走路帧段 \(walkStart)-\(walkEnd)s")
+            } else {
+                print("[Character] 无骨骼走路剪辑，仅按路线移动")
+            }
         } else {
             walkPlayback?.stop()
             walkPlayback = nil
@@ -535,40 +542,52 @@ final class CharacterController {
     /// 不会从终点直接拉一条直线跳回起点（那不是用户画的轨迹）。
     private func advanceAlongRoute(dt: Float) {
         guard routePoints.count >= 2, let start = worldPosition else { return }
-        var remaining = routeSpeed * dt
-        var position = start
-        var facing = SIMD3<Float>(0, 0, 1)
-
-        // 一帧可能跨过多个很近的路点，用 while 把剩余步长走完。
-        var guardCount = 0
-        while remaining > 0, guardCount < routePoints.count + 2 {
-            guardCount += 1
-            let target = routePoints[routeIndex]
-            let delta = target - position
-            // 路点都落在桌面上，忽略高度差，只按水平距离推进。
-            let flat = SIMD3<Float>(delta.x, 0, delta.z)
-            let dist = simd_length(flat)
-            if dist < 0.006 {
-                routeIndex = advanceRouteIndex(routeIndex)
-                continue
-            }
-            facing = flat / dist
-            let step = min(remaining, dist)
-            position += facing * step
-            remaining -= step
-            if step >= dist - 0.0001 {
-                routeIndex = advanceRouteIndex(routeIndex)
-            }
+        let result = Self.advanceRouteStep(
+            from: start, route: routePoints, index: routeIndex, step: routeSpeed * dt)
+        routeIndex = result.index
+        moveMover(to: result.position)
+        // 朝向只看水平投影：跨桌面/地面时身体不会跟着路线前倾或后仰。
+        let flat = SIMD3<Float>(result.facing.x, 0, result.facing.z)
+        if simd_length(flat) > 0.0001 {
+            face(atan2(flat.x, flat.z), dt: dt)
         }
-
-        moveMover(to: position)
-        face(atan2(facing.x, facing.z), dt: dt)
     }
 
-    /// 展开路线上的下一个路点索引。展开后的数组首尾相接就是往返闭环，
-    /// 所以简单地 +1 取模即可；单独留这个函数便于以后换成"走完停住"。
-    private func advanceRouteIndex(_ index: Int) -> Int {
-        (index + 1) % routePoints.count
+    /// 纯逻辑：从当前世界位置沿 3D 折线推进 `step` 米，返回新位置、新路点索引与前进方向。
+    /// 选点定位命中的是不同高度的水平面（桌面 / 地面），路点是完整 3D 坐标，
+    /// 必须按三维距离推进，否则角色只在桌面高度走 XZ 投影，视觉上脱离绿色连线。
+    /// 拆成静态方法便于自检/UI 测试用固定输入验证不同高度路点的跟随，不依赖真实帧间隔。
+    static func advanceRouteStep(
+        from position: SIMD3<Float>,
+        route: [SIMD3<Float>],
+        index: Int,
+        step: Float
+    ) -> (position: SIMD3<Float>, index: Int, facing: SIMD3<Float>) {
+        var remaining = step
+        var pos = position
+        var idx = index
+        var facing = SIMD3<Float>(0, 0, 1)
+        guard route.count >= 2 else { return (pos, idx, facing) }
+        // 一帧可能跨过多个很近的路点，用 while 把剩余步长走完。
+        var guardCount = 0
+        while remaining > 0, guardCount < route.count + 2 {
+            guardCount += 1
+            let target = route[idx]
+            let delta = target - pos
+            let dist = simd_length(delta)
+            if dist < 0.006 {
+                idx = (idx + 1) % route.count
+                continue
+            }
+            facing = delta / dist
+            let s = min(remaining, dist)
+            pos += facing * s
+            remaining -= s
+            if s >= dist - 0.0001 {
+                idx = (idx + 1) % route.count
+            }
+        }
+        return (pos, idx, facing)
     }
 
     /// 低版本系统或碰撞体没命中时的点击判定。
