@@ -269,88 +269,94 @@ struct StageHUD: View {
 
     private var mainMenu: some View {
         NavigationStack {
-            List {
-                Section("角色") {
-                    menuRow("走动",
-                            icon: "figure.walk",
-                            active: stage.isPatrolling && stage.routeCount < 2,
-                            disabled: stage.phase != .placed,
-                            id: "menu.walk") {
-                        stage.isPatrolling.toggle()
-                    }
-                    menuRow(stage.isDrawingRoute ? "完成画路线" : "画路线",
-                            icon: "map",
-                            active: stage.isDrawingRoute,
-                            disabled: stage.phase != .placed,
-                            id: "menu.route") {
-                        stage.toggleRouteDrawing()
-                    }
-                    menuRow("沿路线走",
-                            icon: "figure.walk.circle",
-                            active: stage.isPatrolling && stage.routeCount >= 2,
-                            disabled: stage.phase != .placed || stage.routeCount < 2,
-                            id: "menu.routeWalk") {
-                        stage.startRouteWalk()
-                    }
-                    menuRow(stage.routeCount > 0 ? "清线 \(stage.routeCount)" : "清线",
-                            icon: "xmark.circle",
-                            disabled: stage.routeCount == 0,
-                            id: "menu.clearRoute") {
-                        stage.clearRoute()
-                    }
-                    menuRow("跳舞",
-                            icon: "music.note",
-                            disabled: stage.phase != .placed,
-                            id: "menu.dance") {
-                        stage.dance()
-                    }
-                }
-
-                Section("场景") {
-                    menuRow(stage.isImageTracking ? "停止扫图" : "扫图",
-                            icon: "viewfinder",
-                            active: stage.isImageTracking,
-                            id: "menu.imageTracking") {
-                        if stage.isImageTracking {
-                            stage.stopImageTracking()
-                        } else {
-                            openMenuChild { showsMarker = true }
+            // 用 ScrollView 而不是 List：List 会懒加载，屏幕外的条目在
+            // XCTest 的可访问性树里不存在，扫描放置等靠下的条目会点不到。
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    menuSection("角色") {
+                        menuRow("走动",
+                                icon: "figure.walk",
+                                active: stage.isPatrolling && stage.routeCount < 2,
+                                disabled: stage.phase != .placed,
+                                id: "menu.walk") {
+                            stage.isPatrolling.toggle()
+                        }
+                        menuRow(stage.isDrawingRoute ? "完成画路线" : "画路线",
+                                icon: "map",
+                                active: stage.isDrawingRoute,
+                                disabled: stage.phase != .placed,
+                                id: "menu.route") {
+                            stage.toggleRouteDrawing()
+                        }
+                        menuRow("沿路线走",
+                                icon: "figure.walk.circle",
+                                active: stage.isPatrolling && stage.routeCount >= 2,
+                                disabled: stage.phase != .placed || stage.routeCount < 2,
+                                id: "menu.routeWalk") {
+                            stage.startRouteWalk()
+                        }
+                        menuRow(stage.routeCount > 0 ? "清线 \(stage.routeCount)" : "清线",
+                                icon: "xmark.circle",
+                                disabled: stage.routeCount == 0,
+                                id: "menu.clearRoute") {
+                            stage.clearRoute()
+                        }
+                        menuRow("跳舞",
+                                icon: "music.note",
+                                disabled: stage.phase != .placed,
+                                id: "menu.dance") {
+                            stage.dance()
                         }
                     }
-                    menuRow("网格",
-                            icon: "square.grid.3x3",
-                            active: stage.showsMesh,
-                            id: "menu.mesh") {
-                        stage.showsMesh.toggle()
-                    }
-                    menuRow("重扫", icon: "arrow.triangle.2.circlepath", id: "menu.reset") {
-                        stage.resetScene()
-                    }
-                    menuRow(stage.isScanningToPlace ? "取消扫描" : "扫描放置",
-                            icon: "viewfinder.circle",
-                            active: stage.isScanningToPlace,
-                            id: "scan.place") {
-                        stage.toggleScanToPlace()
-                    }
-                }
 
-                Section("工具") {
-                    menuRow("拍照造", icon: "camera.badge.ellipsis", id: "menu.photo") {
-                        openMenuChild { showsPhoto = true }
+                    menuSection("场景") {
+                        menuRow(stage.isImageTracking ? "停止扫图" : "扫图",
+                                icon: "viewfinder",
+                                active: stage.isImageTracking,
+                                id: "menu.imageTracking") {
+                            if stage.isImageTracking {
+                                stage.stopImageTracking()
+                            } else {
+                                openMenuChild { showsMarker = true }
+                            }
+                        }
+                        menuRow("网格",
+                                icon: "square.grid.3x3",
+                                active: stage.showsMesh,
+                                id: "menu.mesh") {
+                            stage.showsMesh.toggle()
+                        }
+                        menuRow("重扫", icon: "arrow.triangle.2.circlepath", id: "menu.reset") {
+                            stage.resetScene()
+                        }
+                        menuRow(stage.isScanningToPlace ? "取消扫描" : "扫描放置",
+                                icon: "viewfinder.circle",
+                                active: stage.isScanningToPlace,
+                                id: "scan.place") {
+                            stage.toggleScanToPlace()
+                        }
                     }
-                    menuRow("面部动捕", icon: "waveform.path.ecg", id: "menu.mocap") {
-                        openMenuChild { showsMocap = true }
-                    }
-                    menuRow("转3D", icon: "square.and.arrow.up.on.square", id: "menu.studio") {
-                        openMenuChild { showsStudio = true }
-                    }
-                    menuRow(stage.showsPlacementDiagnostics ? "关诊断" : "定位诊断",
-                            icon: "location",
-                            active: stage.showsPlacementDiagnostics,
-                            id: "debug.placement.toggle") {
-                        stage.togglePlacementDiagnostics()
+
+                    menuSection("工具") {
+                        menuRow("拍照造", icon: "camera.badge.ellipsis", id: "menu.photo") {
+                            openMenuChild { showsPhoto = true }
+                        }
+                        menuRow("面部动捕", icon: "waveform.path.ecg", id: "menu.mocap") {
+                            openMenuChild { showsMocap = true }
+                        }
+                        menuRow("转3D", icon: "square.and.arrow.up.on.square", id: "menu.studio") {
+                            openMenuChild { showsStudio = true }
+                        }
+                        menuRow(stage.showsPlacementDiagnostics ? "关诊断" : "定位诊断",
+                                icon: "location",
+                                active: stage.showsPlacementDiagnostics,
+                                id: "debug.placement.toggle") {
+                            stage.togglePlacementDiagnostics()
+                        }
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
             .navigationTitle("菜单")
             .toolbar {
@@ -359,7 +365,17 @@ struct StageHUD: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
+    }
+
+    private func menuSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
+            content()
+        }
     }
 
     /// 菜单项执行后自动收起，让用户立刻看到 AR 场景里的效果。
@@ -399,7 +415,13 @@ struct StageHUD: View {
                         .foregroundStyle(YinYueProfile.silver)
                 }
             }
+            .padding(.vertical, 10)
+            .padding(.horizontal, 8)
             .contentShape(Rectangle())
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(active ? YinYueProfile.silver.opacity(0.18) : Color.primary.opacity(0.05))
+            )
         }
         .buttonStyle(.plain)
         .disabled(disabled)
