@@ -60,6 +60,20 @@ final class DeskIsleARUITests: XCTestCase {
             capture("08-walk-stopped", window)
         }
 
+        // 屏幕画路线 → 沿路线行走：测试入口直接给一条折线路线，
+        // 验证锚点沿路点移动、朝向跟着切线转，而不是整屏移动。
+        if walk.exists {
+            walk.tap() // 先停掉绕圈
+        }
+        let routeWalk = app.buttons["test.routewalk"]
+        if routeWalk.exists {
+            routeWalk.tap()
+            Thread.sleep(forTimeInterval: 1.0)
+            capture("09-route-walking", window)
+            Thread.sleep(forTimeInterval: 1.6)
+            capture("10-route-walking-later", window)
+        }
+
         // 舞蹈期间再转，确认骨骼动画不会覆盖锚点上的偏航。
         let dance = app.buttons["跳舞"]
         if dance.exists { dance.tap() }

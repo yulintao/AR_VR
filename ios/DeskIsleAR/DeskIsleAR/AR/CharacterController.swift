@@ -93,6 +93,30 @@ final class CharacterController {
     private let patrolPeriod: Float = 5.0
     private var lastClipTick: CFTimeInterval = 0
 
+    /// 用户屏幕上画的巡游路线（世界坐标路点）。非空时「走动」沿路线行走，
+    /// 否则退回原来的绕小圈。速度刻意放慢，桌面微缩场景更像散步。
+    private var routePoints: [SIMD3<Float>] = []
+    private var routeIndex: Int = 0
+    private var isFollowingRoute = false
+    private let routeSpeed: Float = 0.055
+    var hasRoute: Bool { routePoints.count >= 2 }
+    var routeCount: Int { routePoints.count }
+    /// 已经被替换成的新路线会整体覆盖；重复的相邻点会被忽略。
+    func setRoute(_ points: [SIMD3<Float>]) {
+        var cleaned: [SIMD3<Float>] = []
+        for p in points {
+            if let last = cleaned.last, simd_distance(last, p) < 0.006 { continue }
+            cleaned.append(p)
+        }
+        routePoints = cleaned
+        routeIndex = 0
+    }
+    func clearRoute() {
+        routePoints.removeAll()
+        routeIndex = 0
+        isFollowingRoute = false
+    }
+
     /// 诊断用：当前实际会用的舞蹈剪辑来源。
     private var danceClipSource: String = "根舞"
 
@@ -319,6 +343,7 @@ final class CharacterController {
             danceTimer?.invalidate()
             danceTimer = nil
         }
+        clearRoute()
         stopAllAnimations()
         danceClipSource = "根舞"
         animator.stop()
@@ -352,6 +377,9 @@ final class CharacterController {
             if isDancing { stopDance() }
             patrolCenter = currentAnchor?.transform.translation
             patrolAngle = 0
+            // 有画好的路线就沿路线走，否则退回绕小圈。
+            isFollowingRoute = hasRoute
+            routeIndex = 0
             lastClipTick = CACurrentMediaTime()
             idlePlayback?.stop()
             idlePlayback = nil
@@ -366,6 +394,7 @@ final class CharacterController {
             walkPlayback?.stop()
             walkPlayback = nil
             patrolCenter = nil
+            isFollowingRoute = false
             if !isDancing { playIdle() }
             if idlePlayback == nil, dancePlayback == nil { stopClipLoopTimer() }
         }
@@ -396,7 +425,11 @@ final class CharacterController {
         lastClipTick = now
 
         if animator.isPatrolling {
-            advancePatrol(dt: dt)
+            if isFollowingRoute {
+                advanceAlongRoute(dt: dt)
+            } else {
+                advancePatrol(dt: dt)
+            }
             if let playback = walkPlayback, playback.time >= walkEnd {
                 playback.time = walkStart
             }
@@ -419,6 +452,45 @@ final class CharacterController {
 
         let tangent = SIMD3<Float>(-sin(patrolAngle), 0, cos(patrolAngle))
         let yaw = atan2(tangent.x, tangent.z)
+        yawPivot?.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])
+    }
+
+    /// 沿用户在屏幕上画出的路线行走。锚点位置沿相邻路点之间的线段推进，
+    /// pivot 朝向始终对准前进方向；走到最后一个点后回到起点循环。
+    /// 同样只改锚点和 pivot，不碰相机，也不碰骨骼动画。
+    private func advanceAlongRoute(dt: Float) {
+        guard let anchor = currentAnchor, routePoints.count >= 2 else { return }
+        var remaining = routeSpeed * dt
+        var position = anchor.transform.translation
+        var facing = SIMD3<Float>(0, 0, 1)
+
+        // 一帧可能跨过多个很近的路点，用 while 把剩余步长走完。
+        var guardCount = 0
+        while remaining > 0, guardCount < routePoints.count + 2 {
+            guardCount += 1
+            let target = routePoints[routeIndex]
+            let delta = target - position
+            // 路点都落在桌面上，忽略高度差，只按水平距离推进。
+            let flat = SIMD3<Float>(delta.x, 0, delta.z)
+            let dist = simd_length(flat)
+            if dist < 0.008 {
+                routeIndex = (routeIndex + 1) % routePoints.count
+                continue
+            }
+            facing = flat / dist
+            let step = min(remaining, dist)
+            position += facing * step
+            remaining -= step
+            if step >= dist - 0.0001 {
+                routeIndex = (routeIndex + 1) % routePoints.count
+            }
+        }
+
+        var matrix = anchor.transform.matrix
+        matrix.columns.3 = SIMD4<Float>(position.x, position.y, position.z, 1)
+        anchor.setTransformMatrix(matrix, relativeTo: nil)
+
+        let yaw = atan2(facing.x, facing.z)
         yawPivot?.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])
     }
 
@@ -509,11 +581,13 @@ final class CharacterController {
         danceBaseRotation = root.transform.rotation
         danceBaseScale = root.scale
 
-        // USDZ 里 walk 与 IRIS 已合并成同一条动画；第 26 帧之后才是舞蹈。
+        // USDZ 里 walk 与 IRIS 合并成同一条动画；84 帧之后才是舞蹈。
+        // 过渡时长必须为 0：非零过渡会从时间 0（走路段）开始混合，
+        // 结果就是跳舞开头先闪一下多余的走路动作。零过渡直接跳到舞蹈段。
         if let mainClip = root.availableAnimations.first {
             usesSkeletalDance = true
             danceClipSource = "包内"
-            dancePlayback = root.playAnimation(mainClip, transitionDuration: 0.15)
+            dancePlayback = root.playAnimation(mainClip, transitionDuration: 0)
             dancePlayback?.time = danceStart
             startClipLoopTimer()
             print("[Character] 播放骨骼动画舞蹈帧段 \(danceStart)-\(danceEnd)s")

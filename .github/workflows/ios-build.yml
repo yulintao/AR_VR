@@ -70,7 +70,10 @@ jobs:
           APP=$(find build-device/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
           test -f "$APP/yinyue_animated.usdz" || { echo "yinyue_animated.usdz 没有进 bundle"; find "$APP" -maxdepth 1; exit 1; }
           test -d "$APP/DepthAnythingV2SmallF16.mlmodelc" || { echo "深度模型没有编译进 bundle"; ls "$APP" | head -40; exit 1; }
-          ls -lh "$APP/yinyue_animated.usdz"
+          test -f "$APP/logo.png" || { echo "logo 没有进 bundle"; ls "$APP" | head -40; exit 1; }
+          test -f "$APP/Assets.car" || { echo "AppIcon 没有编译进 bundle"; ls "$APP" | head -40; exit 1; }
+          echo "logo + AppIcon 已进 bundle"
+          ls -lh "$APP/yinyue_animated.usdz" "$APP/logo.png" "$APP/Assets.car"
           du -sh "$APP"
 
       - name: Package unsigned device IPA

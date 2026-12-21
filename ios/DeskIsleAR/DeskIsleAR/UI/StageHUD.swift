@@ -28,6 +28,8 @@ struct StageHUD: View {
                         .accessibilityIdentifier("test.rotate180")
                     Button("移动") { stage.previewMove() }
                         .accessibilityIdentifier("test.move")
+                    Button("路线走") { stage.previewRouteWalk() }
+                        .accessibilityIdentifier("test.routewalk")
                     Button("正0") { stage.previewSetYaw(0) }
                         .accessibilityIdentifier("test.yaw0")
                     Button("正90") { stage.previewSetYaw(90) }
@@ -142,54 +144,78 @@ struct StageHUD: View {
     // MARK: - 底部控制
 
     private var controls: some View {
-        HStack(spacing: 6) {
-            actionButton(title: "说话", icon: "bubble.left") {
-                stage.poke()
-            }
-            .disabled(stage.phase != .placed)
-
-            actionButton(title: "走动",
-                         icon: "figure.walk",
-                         active: stage.isPatrolling) {
-                stage.isPatrolling.toggle()
-            }
-            .disabled(stage.phase != .placed)
-
-            actionButton(title: "扫图",
-                         icon: "viewfinder",
-                         active: stage.isImageTracking) {
-                if stage.isImageTracking {
-                    stage.stopImageTracking()
-                } else {
-                    showsMarker = true
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                actionButton(title: "说话", icon: "bubble.left") {
+                    stage.poke()
                 }
+                .disabled(stage.phase != .placed)
+
+                actionButton(title: "走动",
+                             icon: "figure.walk",
+                             active: stage.isPatrolling && stage.routeCount < 2) {
+                    stage.isPatrolling.toggle()
+                }
+                .disabled(stage.phase != .placed)
+
+                actionButton(title: stage.isDrawingRoute ? "完成" : "画路线",
+                             icon: "map",
+                             active: stage.isDrawingRoute) {
+                    stage.toggleRouteDrawing()
+                }
+                .disabled(stage.phase != .placed)
+
+                actionButton(title: "沿路线走",
+                             icon: "figure.walk.circle",
+                             active: stage.isPatrolling && stage.routeCount >= 2) {
+                    stage.startRouteWalk()
+                }
+                .disabled(stage.phase != .placed || stage.routeCount < 2)
+
+                actionButton(title: stage.routeCount > 0 ? "清线\(stage.routeCount)" : "清线",
+                             icon: "xmark.circle") {
+                    stage.clearRoute()
+                }
+                .disabled(stage.routeCount == 0)
             }
 
-            actionButton(title: "网格",
-                         icon: "square.grid.3x3",
-                         active: stage.showsMesh) {
-                stage.showsMesh.toggle()
-            }
+            HStack(spacing: 6) {
+                actionButton(title: "扫图",
+                             icon: "viewfinder",
+                             active: stage.isImageTracking) {
+                    if stage.isImageTracking {
+                        stage.stopImageTracking()
+                    } else {
+                        showsMarker = true
+                    }
+                }
 
-            actionButton(title: "重扫", icon: "arrow.triangle.2.circlepath") {
-                stage.resetScene()
-            }
+                actionButton(title: "网格",
+                             icon: "square.grid.3x3",
+                             active: stage.showsMesh) {
+                    stage.showsMesh.toggle()
+                }
 
-            actionButton(title: "跳舞", icon: "music.note") {
-                stage.dance()
-            }
-            .disabled(stage.phase != .placed)
+                actionButton(title: "重扫", icon: "arrow.triangle.2.circlepath") {
+                    stage.resetScene()
+                }
 
-            actionButton(title: "拍照造", icon: "camera.badge.ellipsis") {
-                showsPhoto = true
-            }
+                actionButton(title: "跳舞", icon: "music.note") {
+                    stage.dance()
+                }
+                .disabled(stage.phase != .placed)
 
-            actionButton(title: "面部动捕", icon: "waveform.path.ecg") {
-                showsMocap = true
-            }
+                actionButton(title: "拍照造", icon: "camera.badge.ellipsis") {
+                    showsPhoto = true
+                }
 
-            actionButton(title: "转3D", icon: "square.and.arrow.up.on.square") {
-                showsStudio = true
+                actionButton(title: "面部动捕", icon: "waveform.path.ecg") {
+                    showsMocap = true
+                }
+
+                actionButton(title: "转3D", icon: "square.and.arrow.up.on.square") {
+                    showsStudio = true
+                }
             }
         }
         .padding(.bottom, 24)

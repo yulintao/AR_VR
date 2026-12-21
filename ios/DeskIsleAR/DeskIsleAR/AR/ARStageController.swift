@@ -37,6 +37,19 @@ final class ARStageController: NSObject, ObservableObject {
     @Published var isPatrolling: Bool = false {
         didSet { character.setPatrolling(isPatrolling) }
     }
+    /// 画路线模式：开启后每次单指点屏幕都往路线里加一个路点，而不是放置角色。
+    @Published var isDrawingRoute: Bool = false {
+        didSet {
+            if isDrawingRoute {
+                hint = "点桌面添加路点（至少 2 个），再点「沿路线走」"
+            }
+        }
+    }
+    /// 已画路点数，HUD 上提示用。
+    @Published private(set) var routeCount: Int = 0
+    private var routePoints: [SIMD3<Float>] = []
+    /// 路点可视化：一个小圆盘 + 连线，放在世界锚点下，不随角色移动。
+    private var routeMarkerAnchor: AnchorEntity?
 
     // MARK: - 组件
 
@@ -186,6 +199,21 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试 · \(character.interactionDebug)"
     }
 
+    /// UI 测试用：直接给一条往返路线并开走，绕开真机的点屏幕投影。
+    func previewRouteWalk() {
+        let origin = character.worldTransform?.translation ?? SIMD3<Float>(0, 0, 0)
+        let pts = [
+            origin,
+            origin + SIMD3<Float>(0.10, 0, 0),
+            origin + SIMD3<Float>(0.10, 0, 0.08),
+            origin + SIMD3<Float>(0, 0, 0.08),
+        ]
+        character.setRoute(pts)
+        character.setPatrolling(true)
+        isPatrolling = true
+        viewDebug = "截图测试 · 路线 \(character.routeCount) 点"
+    }
+
     private func attachCoaching(to view: ARView) {
         let overlay = ARCoachingOverlayView()
         overlay.session = view.session
@@ -275,6 +303,7 @@ final class ARStageController: NSObject, ObservableObject {
         didAutoPlace = false
         spokenLine = nil
         isPatrolling = false
+        clearRoute()
         character.remove()
         occlusion.removeAll()
         runSession()
@@ -358,6 +387,12 @@ final class ARStageController: NSObject, ObservableObject {
         guard let arView else { return }
         let point = recognizer.location(in: arView)
 
+        // 画路线模式：每次点桌面加一个路点，放一个可见的小圆点，不放置角色。
+        if isDrawingRoute {
+            addRoutePoint(at: point, in: arView)
+            return
+        }
+
         // 先判断是不是点在角色身上：命中就只做反应，不重放。
         // iOS 18 走碰撞体命中，低版本走屏幕投影距离判定。
         let hitEntity = arView.entity(at: point)
@@ -379,6 +414,8 @@ final class ARStageController: NSObject, ObservableObject {
             modelOffset: YinYueProfile.modelFacingOffset
         )
         lastPlacement = facing
+        // 换位置放人：旧路线/路点不再对应新站位，清掉避免残留。
+        clearRoute()
         character.place(into: arView, worldTransform: facing, assetURL: customModelURL)
         surfaceText = "\(result.surface.rawValue) · \(String(format: "%.2f", result.distance)) m"
         phase = .loading
@@ -387,6 +424,8 @@ final class ARStageController: NSObject, ObservableObject {
 
     @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
         guard let arView else { return }
+        // 画路线时单指拖动不旋转角色，避免和点路点混淆。
+        guard !isDrawingRoute else { return }
 
         if recognizer.state == .began {
             // 桌面上只有一个角色。蒙皮网格的射线命中很不可靠，之前要求"必须按在
@@ -414,6 +453,7 @@ final class ARStageController: NSObject, ObservableObject {
     /// 双指拖动：在放置平面上平移角色。之前只有旋转，用户会觉得角色钉死在桌上。
     @objc private func handleMove(_ recognizer: UIPanGestureRecognizer) {
         guard let arView else { return }
+        guard !isDrawingRoute else { return }
 
         if recognizer.state == .began {
             isMovingCharacter = character.isPlaced
@@ -447,6 +487,83 @@ final class ARStageController: NSObject, ObservableObject {
         default:
             break
         }
+    }
+
+    // MARK: - 屏幕画路线
+
+    /// 把屏幕点投影到桌面，追加一个路点并放一个可见的小圆点。
+    private func addRoutePoint(at point: CGPoint, in arView: ARView) {
+        guard let result = placement.placement(at: point, in: arView) else {
+            hint = "没找到桌面，换个位置点"
+            return
+        }
+        let world = result.transform.translation
+        routePoints.append(world)
+        routeCount = routePoints.count
+        addRouteMarker(at: world, in: arView)
+        character.setRoute(routePoints)
+        hint = routePoints.count < 2
+            ? "路点 1：再点几个点连成路线"
+            : "已设 \(routePoints.count) 个路点，点「沿路线走」开始"
+        print("[Route] 路点 \(routePoints.count): \(world.x),\(world.y),\(world.z)")
+    }
+
+    /// 世界坐标处放一个绿色发光小圆点，标出用户点的路点。
+    private func addRouteMarker(at world: SIMD3<Float>, in arView: ARView) {
+        if routeMarkerAnchor == nil {
+            let anchor = AnchorEntity(world: .zero)
+            anchor.name = "route.markers"
+            arView.scene.addAnchor(anchor)
+            routeMarkerAnchor = anchor
+        }
+        let radius: Float = 0.008
+        let disc = ModelEntity(
+            mesh: .generateSphere(radius: radius),
+            materials: [SimpleMaterial(color: UIColor(red: 0.29, green: 0.80, blue: 0.66, alpha: 1.0),
+                                       isMetallic: false)]
+        )
+        disc.name = "route.marker"
+        disc.position = world + SIMD3<Float>(0, 0.006, 0)
+        routeMarkerAnchor?.addChild(disc)
+    }
+
+    /// HUD「画路线」：进入/退出画路线模式。退出时若已有 ≥2 点则自动开走。
+    func toggleRouteDrawing() {
+        if isDrawingRoute {
+            isDrawingRoute = false
+            if character.hasRoute {
+                isPatrolling = true
+                hint = "沿路线行走中 · 再点「画路线」可重画"
+            } else {
+                hint = "路点不足 2 个，路线未生效"
+            }
+        } else {
+            clearRoute()
+            isDrawingRoute = true
+            hint = "点桌面添加路点（至少 2 个）"
+        }
+    }
+
+    /// 清掉所有路点与可视化小圆点。
+    func clearRoute() {
+        isDrawingRoute = false
+        isPatrolling = false
+        routePoints.removeAll()
+        routeCount = 0
+        character.clearRoute()
+        routeMarkerAnchor?.removeFromParent()
+        routeMarkerAnchor = nil
+    }
+
+    /// HUD「沿路线走」：有路线就走路线，没有则提示先画。
+    func startRouteWalk() {
+        if !character.hasRoute {
+            hint = "先点「画路线」设至少 2 个路点"
+            return
+        }
+        isDrawingRoute = false
+        isPatrolling = true
+        hint = "沿路线行走中"
     }
 
     /// HUD「跳舞」按钮：再点一次停止。
