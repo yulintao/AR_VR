@@ -181,10 +181,11 @@ final class CharacterController {
         }
         let parent = root?.parent?.name ?? "nil"
         let clips = root?.availableAnimations.compactMap { $0.name }.joined(separator: "/") ?? "-"
+        let walkTime = walkPlayback.map { $0.time.isFinite ? String(format: "%.2f", $0.time) : "-" } ?? "-"
         let routeState = routePoints.isEmpty ? "" :
-            String(format: " route %d/%d(%@) walkT%.2f",
+            String(format: " route %d/%d(%@) walkT%@",
                    routeIndex, routePoints.count,
-                   isFollowingRoute ? "on" : "off", walkPlayback?.time ?? -1)
+                   isFollowingRoute ? "on" : "off", walkTime)
         return String(format: "yaw %.0f+%.0f°/q%.0f pos %.2f,%.2f parent=%@ joints=%d(%@) clips=%@ scale[%@]%@",
                       front, manual, pivotAngle, pos.x, pos.y, parent,
                       animator.jointCount, animator.walkDebug, clips, debugScaleInfo, routeState)
