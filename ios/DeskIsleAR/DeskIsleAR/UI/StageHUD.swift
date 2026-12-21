@@ -37,6 +37,8 @@ struct StageHUD: View {
                         .accessibilityIdentifier("test.move")
                     Button("路线走") { stage.previewRouteWalk() }
                         .accessibilityIdentifier("test.routewalk")
+                    Button("3D天气") { stage.showWeatherScene(weather.mode) }
+                        .accessibilityIdentifier("test.weather3d")
                     Button("正0") { stage.previewSetYaw(0) }
                         .accessibilityIdentifier("test.yaw0")
                     Button("正90") { stage.previewSetYaw(90) }
@@ -86,7 +88,12 @@ struct StageHUD: View {
 
     private var weatherCard: some View {
         Button {
-            showsWeather = true
+            // 点天气卡片直接切换 3D 场景；明细页仍可从底部「天气预报」进入。
+            if stage.isWeatherSceneVisible {
+                stage.hideWeatherScene()
+            } else {
+                stage.showWeatherScene(weather.mode)
+            }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: weather.symbolName)
@@ -107,6 +114,9 @@ struct StageHUD: View {
                     }
                 }
                 Spacer(minLength: 0)
+                Image(systemName: stage.isWeatherSceneVisible ? "eye.slash" : "cube")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.75))
                 if weather.isLoading {
                     ProgressView().tint(.white).scaleEffect(0.8)
                 } else {
@@ -139,6 +149,17 @@ struct StageHUD: View {
                     if let error = weather.errorMessage {
                         Text(error).font(.caption).foregroundStyle(.orange)
                     }
+                    Button {
+                        if stage.isWeatherSceneVisible {
+                            stage.hideWeatherScene()
+                        } else {
+                            stage.showWeatherScene(weather.mode)
+                        }
+                    } label: {
+                        Label(stage.isWeatherSceneVisible ? "隐藏 3D 天气场景" : "显示 3D 天气场景（大海·沙滩）",
+                              systemImage: "cube")
+                    }
+                    .accessibilityIdentifier("weather.scene3d")
                 }
                 Section("切换城市") {
                     ForEach(WeatherService.City.presets) { city in

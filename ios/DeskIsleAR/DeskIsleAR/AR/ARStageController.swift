@@ -60,6 +60,7 @@ final class ARStageController: NSObject, ObservableObject {
     private let occlusion = MeshOcclusionManager()
     private let placement = PlacementController()
     private let character = CharacterController()
+    private let weatherScene = WeatherSceneController()
     private var arView: ARView?
     private var coaching: ARCoachingOverlayView?
     private var lineTask: Task<Void, Never>?
@@ -315,6 +316,7 @@ final class ARStageController: NSObject, ObservableObject {
         spokenLine = nil
         isPatrolling = false
         clearRoute()
+        hideWeatherScene()
         character.remove()
         occlusion.removeAll()
         runSession()
@@ -682,6 +684,23 @@ final class ARStageController: NSObject, ObservableObject {
         phase = .loading
         hint = "新人到了 · 绕一圈看看"
     }
+
+    // MARK: - 3D 天气场景
+
+    /// 在 AR 桌面上显示/隐藏 3D 天气微缩场景（大海 + 沙滩 + 棕榈树 + 天气粒子）。
+    /// 场景挂在 worldRoot 下，相机/角色都不动。
+    func showWeatherScene(_ mode: WeatherService.WeatherMode) {
+        guard let worldRoot else { return }
+        weatherScene.build(in: worldRoot)
+        weatherScene.apply(mode: mode)
+        hint = "3D 天气场景已显示 · 再点一次可隐藏"
+    }
+
+    func hideWeatherScene() {
+        weatherScene.remove()
+    }
+
+    var isWeatherSceneVisible: Bool { weatherScene.isBuilt }
 
     /// 回到包里自带的银月。
     func clearGeneratedModel() {

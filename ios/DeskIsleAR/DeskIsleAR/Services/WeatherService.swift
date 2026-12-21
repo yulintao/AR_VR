@@ -8,6 +8,11 @@ import SwiftUI
 @MainActor
 final class WeatherService: NSObject, ObservableObject {
 
+    /// 3D 天气场景用的粗分模式，由 WMO code 归并而来。
+    enum WeatherMode: String {
+        case sunny, cloudy, rain, snow
+    }
+
     struct City: Identifiable, Hashable {
         let id = UUID()
         let name: String
@@ -25,6 +30,7 @@ final class WeatherService: NSObject, ObservableObject {
     @Published private(set) var condition: String = "天气"
     @Published private(set) var humidity: String = ""
     @Published private(set) var symbolName: String = "cloud.sun.fill"
+    @Published private(set) var mode: WeatherMode = .sunny
     @Published private(set) var isLoading = false
     @Published private(set) var errorMessage: String?
 
@@ -112,9 +118,10 @@ final class WeatherService: NSObject, ObservableObject {
                 self.cityName = city.name
                 self.temperature = String(format: "%.0f°", decoded.current.temperature_2m)
                 self.humidity = "湿度 \(decoded.current.relative_humidity_2m)%"
-                let (text, symbol) = Self.describe(decoded.current.weather_code)
+                let (text, symbol, mode) = Self.describe(decoded.current.weather_code)
                 self.condition = text
                 self.symbolName = symbol
+                self.mode = mode
                 self.isLoading = false
             } catch {
                 guard !Task.isCancelled else { return }
@@ -133,25 +140,26 @@ final class WeatherService: NSObject, ObservableObject {
         condition = "晴"
         humidity = "湿度 45%"
         symbolName = "sun.max.fill"
+        mode = .sunny
         isLoading = false
         errorMessage = nil
     }
 
-    /// WMO weather code → 中文描述 + SF Symbol。
-    private static func describe(_ code: Int) -> (String, String) {
+    /// WMO weather code → 中文描述 + SF Symbol + 3D 场景模式。
+    private static func describe(_ code: Int) -> (String, String, WeatherMode) {
         switch code {
-        case 0: return ("晴", "sun.max.fill")
-        case 1, 2: return ("多云", "cloud.sun.fill")
-        case 3: return ("阴", "cloud.fill")
-        case 45, 48: return ("雾", "cloud.fog.fill")
-        case 51...57: return ("毛毛雨", "cloud.drizzle.fill")
-        case 61...65: return ("雨", "cloud.rain.fill")
-        case 66, 67: return ("冻雨", "cloud.sleet.fill")
-        case 71...77: return ("雪", "cloud.snow.fill")
-        case 80...82: return ("阵雨", "cloud.heavyrain.fill")
-        case 85, 86: return ("阵雪", "cloud.snow.fill")
-        case 95...99: return ("雷阵雨", "cloud.bolt.rain.fill")
-        default: return ("未知", "questionmark.circle")
+        case 0: return ("晴", "sun.max.fill", .sunny)
+        case 1, 2: return ("多云", "cloud.sun.fill", .cloudy)
+        case 3: return ("阴", "cloud.fill", .cloudy)
+        case 45, 48: return ("雾", "cloud.fog.fill", .cloudy)
+        case 51...57: return ("毛毛雨", "cloud.drizzle.fill", .rain)
+        case 61...65: return ("雨", "cloud.rain.fill", .rain)
+        case 66, 67: return ("冻雨", "cloud.sleet.fill", .rain)
+        case 71...77: return ("雪", "cloud.snow.fill", .snow)
+        case 80...82: return ("阵雨", "cloud.heavyrain.fill", .rain)
+        case 85, 86: return ("阵雪", "cloud.snow.fill", .snow)
+        case 95...99: return ("雷阵雨", "cloud.bolt.rain.fill", .rain)
+        default: return ("未知", "questionmark.circle", .cloudy)
         }
     }
 }

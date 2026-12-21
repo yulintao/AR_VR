@@ -48,6 +48,14 @@ final class DeskIsleARUITests: XCTestCase {
         if doneButton.exists { doneButton.tap() }
         Thread.sleep(forTimeInterval: 0.3)
 
+        // 3D 天气场景：验证大海/沙滩/棕榈树微缩场景在 AR 桌面上渲染出来。
+        let scene3D = app.buttons["test.weather3d"]
+        if scene3D.exists {
+            scene3D.tap()
+            Thread.sleep(forTimeInterval: 0.8)
+            capture("11-weather-3d-scene", window)
+        }
+
         // 回正后走一次真正的 UIPanGestureRecognizer，验证单指横滑绑定生效。
         setYaw(0, id: "test.yaw0")
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.48))
