@@ -92,6 +92,10 @@ final class ARStageController: NSObject, ObservableObject {
     nonisolated(unsafe) private var gestureEnabledPlain = false
     /// ARView 屏幕尺寸镜像，供回调线程做指尖坐标映射，避免跨 actor 读 view。
     nonisolated(unsafe) private var handViewSize: CGSize = .zero
+    /// 设备朝向镜像。UIDevice.current 是 MainActor 隔离的，回调线程不能直接读，
+    /// 所以在主线程缓存后给 Vision 用；横竖屏切换时由通知刷新。
+    nonisolated(unsafe) private var handOrientationPlain: CGImagePropertyOrientation = .right
+    private var orientationObserver: NSObjectProtocol?
     private var arView: ARView?
     private var coaching: ARCoachingOverlayView?
     private var lineTask: Task<Void, Never>?
@@ -153,6 +157,15 @@ final class ARStageController: NSObject, ObservableObject {
         )
         if !screenshotTestMode {
             view.session.delegate = self
+            // 主线程读一次朝向，之后横竖屏变化由通知刷新，回调线程只读缓存值。
+            Task { @MainActor [weak self] in self?.refreshHandOrientation() }
+            orientationObserver = NotificationCenter.default.addObserver(
+                forName: UIDevice.orientationDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.refreshHandOrientation() }
+            }
         }
         // ARView 自带的交互手势会和我们自己写的旋转/平移 recognizer 抢同一批触摸，
         // 真机上表现为"拖了没反应"；这里先清掉所有默认 recognizer，再挂我们自己的。
@@ -213,6 +226,12 @@ final class ARStageController: NSObject, ObservableObject {
         }
 
         return view
+    }
+
+    deinit {
+        if let orientationObserver {
+            NotificationCenter.default.removeObserver(orientationObserver)
+        }
     }
 
     /// 截图测试：固定相机 + 固定角色，不依赖 ARKit 平面检测。
@@ -896,6 +915,12 @@ final class ARStageController: NSObject, ObservableObject {
 
     // MARK: - 手势放置（食指指向 + 捏合确认）
 
+    /// 在主线程读取设备朝向并缓存，供 ARSession 回调线程做 Vision 图像旋正。
+    @MainActor
+    private func refreshHandOrientation() {
+        handOrientationPlain = Self.visionOrientation()
+    }
+
     /// 菜单开关：开手势放置时，与触摸选点/扫描/画路线互斥；关时清掉圆盘与状态。
     private func applyGestureMode() {
         gestureEnabledPlain = isGesturePlacement
@@ -1405,7 +1430,7 @@ extension ARStageController: ARSessionDelegate {
     /// 把设备朝向映射成 Vision 需要的图像朝向。
     /// ARKit 的 capturedImage 是横向 sensor 图像（宽 > 高），本项目只支持竖屏，
     /// 竖屏持握时传感器相对屏幕逆时针转了 90°，对应 Vision 的 .right。
-    nonisolated static func visionOrientation() -> CGImagePropertyOrientation {
+    @MainActor static func visionOrientation() -> CGImagePropertyOrientation {
         switch UIDevice.current.orientation {
         case .landscapeLeft: return .up
         case .landscapeRight: return .down
@@ -1429,7 +1454,7 @@ extension ARStageController: ARSessionDelegate {
             self.pollHandGesture(
                 frame: frame,
                 viewSize: self.handViewSize,
-                orientation: Self.visionOrientation()
+                orientation: self.handOrientationPlain
             )
         }
 

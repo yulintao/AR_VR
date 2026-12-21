@@ -130,9 +130,12 @@ final class HandTrackingManager {
         let indexNorm = CGPoint(x: CGFloat(indexTip.location.x), y: CGFloat(indexTip.location.y))
         let screen = screenPoint(from: indexNorm, viewSize: viewSize, orientation: orientation)
 
+        // Vision 的 x/y 分别按宽/高归一化，直接算欧氏距离会把横竖屏混在一起。
+        // 把 y 按画幅比例折算成"宽度占比"，捏合阈值在两种朝向下含义一致。
         let dx = indexTip.location.x - thumbTip.location.x
         let dy = indexTip.location.y - thumbTip.location.y
-        let pinch = Float(hypot(dx, dy))
+        let yScale: CGFloat = Self.isPortrait(orientation) ? 4.0 / 3.0 : 3.0 / 4.0
+        let pinch = Float(hypot(dx, dy * yScale))
 
         let handName: String
         switch observation.chirality {
@@ -150,6 +153,14 @@ final class HandTrackingManager {
         )
     }
 
+    /// orientation 旋正后是否为竖幅（3:4）。
+    private static func isPortrait(_ orientation: CGImagePropertyOrientation) -> Bool {
+        switch orientation {
+        case .left, .right, .leftMirrored, .rightMirrored: return true
+        default: return false
+        }
+    }
+
     /// 把 Vision 归一化坐标映射到 ARView 屏幕像素。
     ///
     /// Vision 坐标是"旋正后图像"的坐标（左下原点、归一化）。摄像头 Sensor 图像是
@@ -164,13 +175,7 @@ final class HandTrackingManager {
         let viewH = max(viewSize.height, 1)
 
         // 旋正后图像的宽高比：竖屏约 0.75（3:4），横屏约 1.333（4:3）。
-        let isPortrait: Bool
-        switch orientation {
-        case .left, .right, .leftMirrored, .rightMirrored:
-            isPortrait = true
-        default:
-            isPortrait = false
-        }
+        let isPortrait = Self.isPortrait(orientation)
         let imageAspect: CGFloat = isPortrait ? 0.75 : 1.0 / 0.75
 
         // Vision 归一化坐标（左下原点）→ 左上原点。
