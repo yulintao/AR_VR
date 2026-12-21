@@ -61,6 +61,22 @@ final class DeskIsleARUITests: XCTestCase {
             menuAction("scan.place")
         }
 
+        // 选点定位：圆盘确认面板 + 两个用途按钮。
+        let targetPick = app.buttons["test.targetpick"]
+        if targetPick.exists {
+            targetPick.tap()
+            Thread.sleep(forTimeInterval: 0.4)
+            XCTAssertTrue(app.buttons["target.place"].exists, "缺少「放人物到这里」按钮")
+            XCTAssertTrue(app.buttons["target.route"].exists, "缺少「加入路线」按钮")
+            capture("13-target-picking", window)
+            app.buttons["target.route"].tap()
+            Thread.sleep(forTimeInterval: 0.3)
+            // 加入路线后圆盘已收起，退出选点模式避免面板挡住后续截图。
+            let exit = app.buttons["退出"]
+            if exit.exists { exit.tap() }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+
         // 回正后走一次真正的 UIPanGestureRecognizer，验证单指横滑绑定生效。
         setYaw(0, id: "test.yaw0")
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.48))

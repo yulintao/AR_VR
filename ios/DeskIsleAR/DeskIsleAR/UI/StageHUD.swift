@@ -15,6 +15,9 @@ struct StageHUD: View {
             topBar
             weatherCard
             Spacer()
+            if stage.isPickingTarget {
+                targetPickingPanel
+            }
             if stage.showsPlacementDiagnostics {
                 placementDiagnosticsPanel
             }
@@ -44,6 +47,8 @@ struct StageHUD: View {
                         .accessibilityIdentifier("test.weather3d")
                     Button("扫描放置") { stage.previewScanToPlace() }
                         .accessibilityIdentifier("test.planescan")
+                    Button("选点") { stage.previewTargetPicking() }
+                        .accessibilityIdentifier("test.targetpick")
                     Button("正0") { stage.previewSetYaw(0) }
                         .accessibilityIdentifier("test.yaw0")
                     Button("正90") { stage.previewSetYaw(90) }
@@ -214,6 +219,54 @@ struct StageHUD: View {
         .padding(.bottom, 12)
     }
 
+    // MARK: - 选点确认
+
+    private var targetPickingPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("选点定位", systemImage: "scope")
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Button("退出") { stage.toggleTargetPicking() }
+                    .font(.system(size: 12))
+            }
+            Text(stage.pickedTarget == nil
+                 ? "手指在画面上移动，圆盘会落在桌面；停好后点一下确认"
+                 : "位置已确认 · 选择用途")
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.9))
+            if stage.pickedTarget != nil {
+                HStack(spacing: 8) {
+                    Button {
+                        stage.placeCharacterAtPickedTarget()
+                    } label: {
+                        Label("放人物到这里", systemImage: "figure.stand")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(YinYueProfile.silver)
+                    .accessibilityIdentifier("target.place")
+
+                    Button {
+                        stage.addPickedTargetToRoute()
+                    } label: {
+                        Label("加入路线", systemImage: "map")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+                    .accessibilityIdentifier("target.route")
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(12)
+        .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityIdentifier("target.picking.panel")
+    }
+
     // MARK: - 定位诊断
 
     private var placementDiagnosticsPanel: some View {
@@ -322,7 +375,16 @@ struct StageHUD: View {
                         }
                     }
 
-                    menuSection("场景") {
+                    menu                Section("选点") {
+                    menuRow(stage.isPickingTarget ? "退出选点" : "选点定位",
+                            icon: "scope",
+                            active: stage.isPickingTarget,
+                            id: "target.pick") {
+                        stage.toggleTargetPicking()
+                    }
+                }
+
+                Section("场景") {
                         menuRow(stage.isImageTracking ? "停止扫图" : "扫图",
                                 icon: "viewfinder",
                                 active: stage.isImageTracking,

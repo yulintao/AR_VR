@@ -60,6 +60,10 @@ final class ARStageController: NSObject, ObservableObject {
             }
         }
     }
+    /// 选点模式：手指在摄像头画面上移动 → 圆盘跟随 → 点一下确认位置。
+    /// 确认后的位置既能放人物，也能作为行走路线的路点。
+    @Published var isPickingTarget = false
+    @Published private(set) var pickedTarget: SIMD3<Float>?
     /// 已画路点数，HUD 上提示用。
     @Published private(set) var routeCount: Int = 0
     private var routePoints: [SIMD3<Float>] = []
@@ -275,6 +279,19 @@ final class ARStageController: NSObject, ObservableObject {
     }
 
     /// UI 测试用：直接给一条往返路线并开走，绕开真机的点屏幕投影。
+    /// UI 测试用：非 AR 模式下没有真实平面，直接给一个选点结果验证确认面板。
+    func previewTargetPicking() {
+        guard let worldRoot else { return }
+        isDrawingRoute = false
+        isScanningToPlace = false
+        isPickingTarget = true
+        let target = character.worldPosition ?? SIMD3<Float>(0, 0, 0)
+        pickedTarget = target
+        planeScan.updateReticle(to: target, valid: true, in: worldRoot)
+        hint = "位置已确认 · 选「放到这里」或「加入路线」"
+        viewDebug = "截图测试 · 选点定位"
+    }
+
     func previewRouteWalk() {
         let origin = character.worldTransform?.translation ?? SIMD3<Float>(0, 0, 0)
         let pts = [
@@ -471,6 +488,12 @@ final class ARStageController: NSObject, ObservableObject {
         probe.planeCount = detectedPlaneCount
         probe.character = character.worldPosition
 
+        // 选点模式：点一下确认当前圆盘所在位置，弹出用途选择。
+        if isPickingTarget {
+            confirmPickedTarget(at: point, in: arView)
+            return
+        }
+
         // 画路线模式：每次点桌面加一个路点，放一个可见的小圆点，不放置角色。
         if isDrawingRoute {
             addRoutePoint(at: point, in: arView)
@@ -552,6 +575,11 @@ final class ARStageController: NSObject, ObservableObject {
 
     @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
         guard let arView else { return }
+        // 选点模式：单指移动让圆盘跟随手指，点按留给确认。
+        if isPickingTarget {
+            updateTargetReticle(at: recognizer.location(in: arView), in: arView)
+            return
+        }
         // 扫描放置模式：单指移动只更新落点圆盘，不旋转角色（此时角色还没放）。
         if isScanningToPlace {
             updateScanReticle(at: recognizer.location(in: arView), in: arView)
@@ -824,7 +852,122 @@ final class ARStageController: NSObject, ObservableObject {
         hint = "新人到了 · 绕一圈看看"
     }
 
-    // MARK: - 扫描放置
+    // MARK: - 选点定位（圆盘 + 点按确认）
+
+    /// 进入/退出选点模式。任何阶段都能用：移动手指出圆盘，点一下确认，再选用途。
+    func toggleTargetPicking() {
+        isPickingTarget.toggle()
+        if isPickingTarget {
+            // 与其它会抢点击的模式互斥。
+            isDrawingRoute = false
+            isScanningToPlace = false
+            pickedTarget = nil
+            guard let arView, let worldRoot else { return }
+            coaching?.isHidden = false
+            coaching?.activatesAutomatically = true
+            hint = "移动手指让圆盘对准桌面，停好后点一下确认"
+            // 有平面就先给一个默认落点，没平面则引导扫描。
+            if detectedPlaneCount > 0 {
+                planeScan.showDefaultReticle(in: worldRoot)
+            }
+            probe.surface = "选点中"
+            refreshPlacementDiagnostics()
+            _ = arView
+        } else {
+            coaching?.activatesAutomatically = false
+            coaching?.isHidden = true
+            planeScan.hideReticle()
+            pickedTarget = nil
+            hint = character.isPlaced
+                ? "点她说话 · 单指转 · 双指移 · 更多操作在菜单"
+                : "点屏幕放置安娜丝塔夏"
+        }
+    }
+
+    /// 选点模式手指移动：圆盘跟随手指射线与已识别平面的交点。
+    private func updateTargetReticle(at point: CGPoint, in arView: ARView) {
+        guard let worldRoot else { return }
+        guard let ray = placement.cameraRay(at: point, in: arView),
+              let hit = planeScan.hitTest(origin: ray.origin, direction: ray.direction) else {
+            planeScan.hideReticle()
+            hint = "圆盘还没落到桌面 · 对准已识别的平面再移动"
+            return
+        }
+        planeScan.updateReticle(to: hit, valid: true, in: worldRoot)
+        hint = "圆盘已对准 · 点一下确认位置"
+    }
+
+    /// 点一下确认圆盘位置。确认后不改任何场景，等用户选「放人物」或「加入路线」。
+    private func confirmPickedTarget(at point: CGPoint, in arView: ARView) {
+        guard let worldRoot else { return }
+        let hit: SIMD3<Float>?
+        if let ray = placement.cameraRay(at: point, in: arView) {
+            hit = planeScan.hitTest(origin: ray.origin, direction: ray.direction)
+        } else {
+            hit = nil
+        }
+        guard let target = hit else {
+            planeScan.hideReticle()
+            hint = "这里还没扫到桌面 · 让圆盘落在青色平面上再点"
+            return
+        }
+        pickedTarget = target
+        planeScan.updateReticle(to: target, valid: true, in: worldRoot)
+        probe.routeHit = target
+        probe.projectedHit = arView.project(target)
+        probe.surface = "已确认选点"
+        refreshPlacementDiagnostics()
+        hint = "位置已确认 · 选「放到这里」或「加入路线」"
+    }
+
+    /// 把确认的位置用作人物放置点。
+    func placeCharacterAtPickedTarget() {
+        guard let arView, let target = pickedTarget else { return }
+        var base = matrix_identity_float4x4
+        base.columns.3 = SIMD4<Float>(target.x, target.y, target.z, 1)
+        let facing = PlacementController.facingCamera(
+            base: base,
+            camera: arView.cameraTransform.matrix,
+            modelOffset: YinYueProfile.modelFacingOffset
+        )
+        lastPlacement = facing
+        clearRoute()
+        character.place(into: arView, worldTransform: facing, assetURL: customModelURL)
+        surfaceText = "已选点 · \(String(format: "%.2f", target.x)),\(String(format: "%.2f", target.z))"
+        phase = .loading
+        finishTargetPicking()
+        hint = "已放到你选的位置"
+    }
+
+    /// 把确认的位置追加为行走路线的路点。
+    func addPickedTargetToRoute() {
+        guard let target = pickedTarget else { return }
+        let previous = routePoints.last
+        if let previous, simd_distance(previous, target) < 0.006 {
+            hint = "这个点和上一个路点太近 · 换个位置再选"
+            return
+        }
+        routePoints.append(target)
+        routeCount = routePoints.count
+        if let arView { addRouteMarker(at: target, in: arView) }
+        if let previous, let arView { addRouteSegment(from: previous, to: target, in: arView) }
+        character.setRoute(routePoints)
+        hint = routePoints.count < 2
+            ? "路点 1：再选几个点连成路线"
+            : "已选 \(routePoints.count) 个路点 · 可继续选或点「沿路线走」"
+        // 不清 pickedTarget：用户可能想在同一处确认后再放人物，但清掉圆盘避免误解。
+        planeScan.hideReticle()
+        pickedTarget = nil
+        hint += "（选点已收起，可再次开启选点继续）"
+    }
+
+    private func finishTargetPicking() {
+        isPickingTarget = false
+        coaching?.activatesAutomatically = false
+        coaching?.isHidden = true
+        planeScan.hideReticle()
+        pickedTarget = nil
+    }
 
     /// 手指在扫描模式下移动：把射线打到已识别平面上的点作为落点圆盘位置。
     /// 没扫到平面就隐藏圆盘，明确告诉用户"这里不能放"。
