@@ -12,8 +12,8 @@ struct StageHUD: View {
 
     var body: some View {
         VStack {
-            topBar
-            weatherCard
+            // 主画面只留角色与场景：操作提示、调试标签、天气卡片已按要求移除。
+            // 3D 海景入口挪到菜单「场景」分组。
             Spacer()
             if stage.isPickingTarget {
                 targetPickingPanel
@@ -92,108 +92,6 @@ struct StageHUD: View {
         .sheet(isPresented: $showsMainMenu) {
             mainMenu
         }
-    }
-
-    // MARK: - 天气卡片
-
-    private var weatherCard: some View {
-        Button {
-            // 点天气卡片直接切换 3D 场景；城市明细已从主页面移除。
-            if stage.isWeatherSceneVisible {
-                stage.hideWeatherScene()
-            } else {
-                stage.showWeatherScene(weather.mode)
-            }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: weather.symbolName)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(YinYueProfile.silver)
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text("\(weather.cityName) · \(weather.temperature)")
-                            .font(.system(size: 13, weight: .semibold))
-                        Text(weather.condition)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.85))
-                    }
-                    if !weather.humidity.isEmpty {
-                        Text(weather.humidity)
-                            .font(.system(size: 10, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.7))
-                    }
-                }
-                Spacer(minLength: 0)
-                Image(systemName: stage.isWeatherSceneVisible ? "eye.slash" : "cube")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.75))
-                if weather.isLoading {
-                    ProgressView().tint(.white).scaleEffect(0.8)
-                } else {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.black.opacity(0.45), in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 2)
-        .accessibilityIdentifier("weather.card")
-    }
-
-    // MARK: - 顶部
-
-    private var topBar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: "camera.viewfinder")
-                    .font(.system(size: 13, weight: .semibold))
-                Text(stage.hint)
-                    .font(.system(size: 13, weight: .medium))
-                    .lineLimit(2)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(.black.opacity(0.45), in: Capsule())
-
-            HStack(spacing: 6) {
-                tag(ARDeviceCapability.hasLiDAR ? "LiDAR" : "深度降级",
-                    highlighted: ARDeviceCapability.hasLiDAR)
-                if !stage.surfaceText.isEmpty {
-                    tag(stage.surfaceText, highlighted: false)
-                }
-                if stage.isScanningToPlace {
-                    tag(stage.detectedPlaneCount > 0
-                        ? "已识别 \(stage.detectedPlaneCount) 个平面"
-                        : "扫描平面中", highlighted: stage.detectedPlaneCount > 0)
-                }
-                if stage.isUsingPlaceholder {
-                    tag("灰模", highlighted: false)
-                }
-                if !stage.viewDebug.isEmpty {
-                    tag(stage.viewDebug, highlighted: false)
-                }
-                if !stage.animationDebug.isEmpty {
-                    tag(stage.animationDebug, highlighted: false)
-                }
-            }
-        }
-        .padding(.top, 52)
-    }
-
-    private func tag(_ text: String, highlighted: Bool) -> some View {
-        Text(text)
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(highlighted ? YinYueProfile.silver : .white.opacity(0.85))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(.black.opacity(0.35), in: Capsule())
     }
 
     // MARK: - 台词
@@ -410,6 +308,16 @@ struct StageHUD: View {
                                 active: stage.isScanningToPlace,
                                 id: "scan.place") {
                             stage.toggleScanToPlace()
+                        }
+                        menuRow(stage.isWeatherSceneVisible ? "隐藏3D海景" : "3D海景",
+                                icon: "water.waves",
+                                active: stage.isWeatherSceneVisible,
+                                id: "menu.weather") {
+                            if stage.isWeatherSceneVisible {
+                                stage.hideWeatherScene()
+                            } else {
+                                stage.showWeatherScene(weather.mode)
+                            }
                         }
                     }
 

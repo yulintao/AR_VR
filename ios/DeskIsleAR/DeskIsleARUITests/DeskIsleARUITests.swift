@@ -35,20 +35,16 @@ final class DeskIsleARUITests: XCTestCase {
         setYaw(270, id: "test.yaw270")
         capture("03-side-yaw270", window)
 
-        // 天气预报卡片：截图模式下是固定数据，验证卡片与城市都渲染出来。
-        let weatherCard = app.buttons["weather.card"]
-        XCTAssertTrue(weatherCard.waitForExistence(timeout: 10), "天气卡片没有渲染")
-        XCTAssertTrue(weatherCard.label.contains("22"), "天气卡片没有显示固定数据：\(weatherCard.label)")
-        // 天气明细页已按要求从主页面移除，顶部卡片仍可切换 3D 场景。
+        // 主画面已按要求去掉天气卡片与所有顶部说明文字，只保留角色与场景。
+        XCTAssertFalse(app.buttons["weather.card"].exists, "天气卡片应已从主画面移除")
         XCTAssertFalse(app.buttons["weather.button"].exists, "天气按钮应已从主页面移除")
 
-        // 3D 天气场景：验证大海/沙滩/棕榈树微缩场景在 AR 桌面上渲染出来。
-        let scene3D = app.buttons["test.weather3d"]
-        if scene3D.exists {
-            scene3D.tap()
-            Thread.sleep(forTimeInterval: 0.8)
-            capture("11-weather-3d-scene", window)
-        }
+        // 3D 天气场景：入口已挪到菜单「场景」分组，验证大海/沙滩/棕榈树微缩场景渲染。
+        menuAction("menu.weather")
+        Thread.sleep(forTimeInterval: 0.8)
+        capture("11-weather-3d-scene", window)
+        // 再点一次收起，避免海景留在后续截图里。
+        menuAction("menu.weather")
 
         // 扫描放置：验证进入扫描模式后显示已识别平面网格与提示。
         let planeScan = app.buttons["test.planescan"]
