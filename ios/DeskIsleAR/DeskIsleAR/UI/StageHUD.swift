@@ -15,6 +15,15 @@ struct StageHUD: View {
             // 主画面只留角色与场景：操作提示、调试标签、天气卡片已按要求移除。
             // 3D 海景入口挪到菜单「场景」分组。
             Spacer()
+            if stage.isGesturePlacement && !stage.gestureStatus.isEmpty {
+                Text(stage.gestureStatus)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.black.opacity(0.6), in: Capsule())
+                    .accessibilityIdentifier("gesture.status")
+            }
             if stage.isPickingTarget {
                 targetPickingPanel
             }
@@ -49,6 +58,10 @@ struct StageHUD: View {
                         .accessibilityIdentifier("test.planescan")
                     Button("选点") { stage.previewTargetPicking() }
                         .accessibilityIdentifier("test.targetpick")
+                    Button("手势") { stage.previewGesturePlacement() }
+                        .accessibilityIdentifier("test.gesture")
+                    Button("捏合") { stage.previewGesturePinch() }
+                        .accessibilityIdentifier("test.gesturePinch")
                     Button("正0") { stage.previewSetYaw(0) }
                         .accessibilityIdentifier("test.yaw0")
                     Button("正90") { stage.previewSetYaw(90) }
@@ -224,6 +237,7 @@ struct StageHUD: View {
 
     /// 菜单按钮上显示当前正在进行的操作，不用展开菜单也能知道状态。
     private var menuStatus: String? {
+        if stage.isGesturePlacement { return "手势放置" }
         if stage.isScanningToPlace { return "扫描放置" }
         if stage.isDrawingRoute { return "画路线" }
         if stage.isPatrolling { return stage.routeCount >= 2 ? "沿路线走" : "走动中" }
@@ -280,6 +294,12 @@ struct StageHUD: View {
                             active: stage.isPickingTarget,
                             id: "target.pick") {
                         stage.toggleTargetPicking()
+                    }
+                    menuRow(stage.isGesturePlacement ? "关闭手势放置" : "手势放置",
+                            icon: "hand.point.up",
+                            active: stage.isGesturePlacement,
+                            id: "gesture.toggle") {
+                        stage.isGesturePlacement.toggle()
                     }
                 }
 

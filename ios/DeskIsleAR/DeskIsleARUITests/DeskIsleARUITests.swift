@@ -74,6 +74,22 @@ final class DeskIsleARUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.2)
         }
 
+        // 手势放置：模拟指尖落点 -> 圆盘 -> 捏合确认放人物。
+        let gesture = app.buttons["test.gesture"]
+        if gesture.exists {
+            gesture.tap()
+            let status = app.staticTexts["gesture.status"]
+            XCTAssertTrue(status.waitForExistence(timeout: 8), "手势状态没有显示")
+            XCTAssertTrue(status.label.contains("捏合确认"), "手势状态没有提示捏合：\(status.label)")
+            capture("14-gesture-reticle", window)
+            app.buttons["test.gesturePinch"].tap()
+            Thread.sleep(forTimeInterval: 0.4)
+            XCTAssertTrue(status.label.contains("已放到指尖位置"), "捏合后没有确认放置：\(status.label)")
+            capture("15-gesture-placed", window)
+            // 关闭手势模式，避免状态条挡住后续截图。
+            menuAction("gesture.toggle")
+        }
+
         // 回正后走一次真正的 UIPanGestureRecognizer，验证单指横滑绑定生效。
         setYaw(0, id: "test.yaw0")
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.48))

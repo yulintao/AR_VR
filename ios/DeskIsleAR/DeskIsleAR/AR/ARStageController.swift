@@ -64,6 +64,13 @@ final class ARStageController: NSObject, ObservableObject {
     /// 确认后的位置既能放人物，也能作为行走路线的路点。
     @Published var isPickingTarget = false
     @Published private(set) var pickedTarget: SIMD3<Float>?
+    /// 手势放置模式（菜单里手动开启，默认关）：Vision 检测食指指尖当屏幕光标，
+    /// 圆盘跟随指尖，捏合确认后把该点作为人物放置点。关闭时完全不跑检测。
+    @Published var isGesturePlacement = false {
+        didSet { applyGestureMode() }
+    }
+    /// 手势检测状态，给 HUD 显示，便于真机调试坐标映射。
+    @Published private(set) var gestureStatus: String = ""
     /// 已画路点数，HUD 上提示用。
     @Published private(set) var routeCount: Int = 0
     private var routePoints: [SIMD3<Float>] = []
@@ -77,6 +84,14 @@ final class ARStageController: NSObject, ObservableObject {
     private let character = CharacterController()
     private let weatherScene = WeatherSceneController()
     private let planeScan = PlaneScanManager()
+    /// 手势检测。非主线程使用，只把结果（值类型）抛回主线程。
+    nonisolated(unsafe) private let handTracker = HandTrackingManager()
+    /// 手势检测节流：10 fps，独立于角色朝向的 30 fps 派发。
+    nonisolated(unsafe) private var lastHandDispatch: TimeInterval = 0
+    /// isGesturePlacement 的非隔离镜像，供 ARSession 回调线程读取（避免跨 actor 读）。
+    nonisolated(unsafe) private var gestureEnabledPlain = false
+    /// ARView 屏幕尺寸镜像，供回调线程做指尖坐标映射，避免跨 actor 读 view。
+    nonisolated(unsafe) private var handViewSize: CGSize = .zero
     private var arView: ARView?
     private var coaching: ARCoachingOverlayView?
     private var lineTask: Task<Void, Never>?
@@ -291,6 +306,32 @@ final class ARStageController: NSObject, ObservableObject {
         }
         hint = "位置已确认 · 选「放到这里」或「加入路线」"
         viewDebug = "截图测试 · 选点定位"
+    }
+
+    /// UI 测试用：非 AR 模式没有摄像头画面跑 Vision，直接模拟"指尖落点 + 捏合"，
+    /// 验证手势模式的圆盘显示与确认放置链路。
+    func previewGesturePlacement() {
+        guard let worldRoot else { return }
+        handViewSize = UIScreen.main.bounds.size
+        isGesturePlacement = true
+        // 模拟一块桌面，供圆盘显示与 hitTest 使用。
+        planeScan.removeAll()
+        planeScan.showsPlanes = true
+        planeScan.addSimulatedPlane(in: worldRoot,
+                                     center: SIMD3<Float>(0, 0, -0.03),
+                                     size: SIMD2<Float>(0.28, 0.22))
+        let target = SIMD3<Float>(0.04, 0, -0.04)
+        planeScan.updateReticle(to: target, valid: true, in: worldRoot)
+        pickedTarget = target
+        gestureStatus = "右手指尖对准桌面 · 捏合确认（置信度 92%）"
+        hint = "手势放置：食指指向落点，捏合确认"
+        viewDebug = "截图测试 · 手势放置"
+    }
+
+    /// UI 测试用：模拟一次捏合确认，把当前指尖落点放成人物。
+    func previewGesturePinch() {
+        guard let target = pickedTarget else { return }
+        confirmGesturePlacement(atWorld: target, hand: "右手")
     }
 
     func previewRouteWalk() {
@@ -853,6 +894,122 @@ final class ARStageController: NSObject, ObservableObject {
         hint = "新人到了 · 绕一圈看看"
     }
 
+    // MARK: - 手势放置（食指指向 + 捏合确认）
+
+    /// 菜单开关：开手势放置时，与触摸选点/扫描/画路线互斥；关时清掉圆盘与状态。
+    private func applyGestureMode() {
+        gestureEnabledPlain = isGesturePlacement
+        if isGesturePlacement {
+            // ARView 全屏，用主屏尺寸做指尖坐标映射（makeUIView 时 view.bounds 还是 0）。
+            handViewSize = UIScreen.main.bounds.size
+            isPickingTarget = false
+            isScanningToPlace = false
+            isDrawingRoute = false
+            pickedTarget = nil
+            gestureStatus = "手势放置已开 · 举起手，让食指指尖对准桌面"
+            hint = "手势放置：食指指向落点，捏合确认"
+            // 圆盘和青色平面都要显示，否则 updateReticle 的 guard showsPlanes 会挡住。
+            planeScan.showsPlanes = true
+        } else {
+            handTracker.reset()
+            gestureStatus = ""
+            planeScan.hideReticle()
+            planeScan.showsPlanes = isScanningToPlace
+            if character.isPlaced {
+                hint = "点她说话 · 单指转 · 双指移 · 更多操作在菜单"
+            } else {
+                hint = "点屏幕放置安娜丝塔夏"
+            }
+        }
+    }
+
+    /// 由 ARSession 帧回调（非主线程）调用：节流后跑一次手部检测。
+    /// - Parameters:
+    ///   - frame: 当前帧
+    ///   - viewSize: ARView 屏幕尺寸
+    ///   - orientation: 设备朝向，用于旋正摄像头画面
+    nonisolated func pollHandGesture(
+        frame: ARFrame,
+        viewSize: CGSize,
+        orientation: CGImagePropertyOrientation
+    ) {
+        // 开关没开就直接返回，一帧 Vision 都不跑，零开销。
+        guard gestureEnabledPlain else { return }
+        let now = frame.timestamp
+        guard now - lastHandDispatch >= 0.1 else { return }
+        lastHandDispatch = now
+
+        guard let sample = handTracker.detect(
+            in: frame,
+            viewSize: viewSize,
+            orientation: orientation
+        ) else {
+            Task { @MainActor [weak self] in
+                guard let self, self.isGesturePlacement else { return }
+                if self.gestureStatus != "没检测到手 · 把手伸进画面" {
+                    self.gestureStatus = "没检测到手 · 把手伸进画面"
+                }
+                self.planeScan.hideReticle()
+            }
+            return
+        }
+
+        let pinch = handTracker.isPinch(sample)
+        let fingertip = sample.fingertip
+        let name = sample.handName
+        let confidence = sample.confidence
+        Task { @MainActor [weak self] in
+            guard let self, self.isGesturePlacement else { return }
+            self.updateGestureReticle(at: fingertip, hand: name, confidence: confidence)
+            if pinch {
+                self.confirmGesturePlacement(at: fingertip, hand: name)
+            }
+        }
+    }
+
+    /// 指尖屏幕坐标 → 已识别平面落点 → 显示圆盘。
+    private func updateGestureReticle(at point: CGPoint, hand: String, confidence: Float) {
+        guard let arView, let worldRoot else { return }
+        guard let ray = placement.cameraRay(at: point, in: arView),
+              let hit = planeScan.hitTest(origin: ray.origin, direction: ray.direction) else {
+            planeScan.hideReticle()
+            gestureStatus = "\(hand)指尖已识别 · 对准青色桌面（置信度 \(Int(confidence * 100))%）"
+            return
+        }
+        planeScan.updateReticle(to: hit, valid: true, in: worldRoot)
+        gestureStatus = "\(hand)指尖对准桌面 · 捏合确认（置信度 \(Int(confidence * 100))%）"
+    }
+
+    /// 捏合确认：用指尖当前落点放置人物，复用选点放置路径。
+    private func confirmGesturePlacement(at point: CGPoint, hand: String) {
+        guard let arView else { return }
+        guard let ray = placement.cameraRay(at: point, in: arView),
+              let hit = planeScan.hitTest(origin: ray.origin, direction: ray.direction) else {
+            gestureStatus = "\(hand)捏合了，但指尖还没落到桌面 · 对准青色圆盘再捏"
+            return
+        }
+        confirmGesturePlacement(atWorld: hit, hand: hand)
+    }
+
+    /// 真正执行放置：接受世界坐标，真机与截图测试共用。
+    private func confirmGesturePlacement(atWorld hit: SIMD3<Float>, hand: String) {
+        guard let arView else { return }
+        var base = matrix_identity_float4x4
+        base.columns.3 = SIMD4<Float>(hit.x, hit.y, hit.z, 1)
+        let facing = PlacementController.facingCamera(
+            base: base,
+            camera: arView.cameraTransform.matrix,
+            modelOffset: YinYueProfile.modelFacingOffset
+        )
+        lastPlacement = facing
+        clearRoute()
+        character.place(into: arView, worldTransform: facing, assetURL: customModelURL)
+        surfaceText = "手势放置 · \(String(format: "%.2f", hit.x)),\(String(format: "%.2f", hit.z))"
+        phase = .loading
+        gestureStatus = "\(hand)捏合确认 · 已放到指尖位置"
+        hint = "已用手势放好 · 再捏合可换个位置"
+    }
+
     // MARK: - 选点定位（圆盘 + 点按确认）
 
     /// 进入/退出选点模式。任何阶段都能用：移动手指出圆盘，点一下确认，再选用途。
@@ -862,6 +1019,7 @@ final class ARStageController: NSObject, ObservableObject {
             // 与其它会抢点击的模式互斥。
             isDrawingRoute = false
             isScanningToPlace = false
+            isGesturePlacement = false
             pickedTarget = nil
             guard let arView, let worldRoot else { return }
             coaching?.isHidden = false
@@ -990,7 +1148,8 @@ final class ARStageController: NSObject, ObservableObject {
 
     private func applyScanMode() {
         guard let arView else { return }
-        planeScan.showsPlanes = isScanningToPlace
+        // 手势模式也要显示平面圆盘；两种模式互斥，取并集即可。
+        planeScan.showsPlanes = isScanningToPlace || isGesturePlacement
         if isScanningToPlace {
             // 关掉画路线/天气场景，避免点击语义冲突。
             isDrawingRoute = false
@@ -1243,6 +1402,19 @@ final class ARStageController: NSObject, ObservableObject {
 
 extension ARStageController: ARSessionDelegate {
 
+    /// 把设备朝向映射成 Vision 需要的图像朝向。
+    /// ARKit 的 capturedImage 是横向 sensor 图像（宽 > 高），本项目只支持竖屏，
+    /// 竖屏持握时传感器相对屏幕逆时针转了 90°，对应 Vision 的 .right。
+    nonisolated static func visionOrientation() -> CGImagePropertyOrientation {
+        switch UIDevice.current.orientation {
+        case .landscapeLeft: return .up
+        case .landscapeRight: return .down
+        case .portraitUpsideDown: return .left
+        case .portrait, .faceUp, .faceDown, .unknown: return .right
+        @unknown default: return .right
+        }
+    }
+
     nonisolated func session(_ session: ARSession, didUpdate frame: ARFrame) {
         // 60fps 全量派发到主线程是耗电大头；30fps 对朝向/诊断完全够用。
         let now = frame.timestamp
@@ -1251,6 +1423,15 @@ extension ARStageController: ARSessionDelegate {
 
         let cameraTransform = frame.camera.transform
         let trackingState = frame.camera.trackingState
+
+        // 手势放置：只在开关打开时跑（内部还有 10fps 节流和早退）。
+        if gestureEnabledPlain {
+            self.pollHandGesture(
+                frame: frame,
+                viewSize: self.handViewSize,
+                orientation: Self.visionOrientation()
+            )
+        }
 
         Task { @MainActor [weak self] in
             guard let self else { return }
