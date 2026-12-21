@@ -81,11 +81,13 @@ final class ARStageController: NSObject, ObservableObject {
     private let character = CharacterController()
     private let weatherScene = WeatherSceneController()
     private let planeScan = PlaneScanManager()
-    /// 手势检测。非主线程使用，只把结果（值类型）抛回主线程。
+    /// 手势检测。内部把 Vision 放到后台队列异步跑，只把结果抛回主线程。
     nonisolated(unsafe) private let handTracker = HandTrackingManager()
+    /// 回调线程轻量节流：8 fps 投递一次检测任务，避免 ARKit 回调线程积压 block。
+    nonisolated(unsafe) private var lastHandDispatch: TimeInterval = 0
     /// 连续没检出手的帧数：累计几帧才收起圆盘，避免单帧漏检导致闪烁。
     private var consecutiveNoHand = 0
-    private let noHandGraceFrames = 3
+    private let noHandGraceFrames = 2
     /// isGesturePlacement 的非隔离镜像，供 ARSession 回调线程读取（避免跨 actor 读）。
     nonisolated(unsafe) private var gestureEnabledPlain = false
     /// ARView 屏幕尺寸镜像，供回调线程做指尖坐标映射，避免跨 actor 读 view。
@@ -364,7 +366,6 @@ final class ARStageController: NSObject, ObservableObject {
     /// UI 测试用：驱动手势核心算法（掌宽归一化/平滑/防连发/手锁定）自检。
     /// 真机 Vision 无法在模拟器里跑，这里用可注入的纯逻辑覆盖最容易出问题的分支。
     func previewGestureSelfCheck() {
-        let t = HandTrackingManager()
         let res = CGSize(width: 1920, height: 1440)
         let ori: CGImagePropertyOrientation = .right
 
@@ -384,34 +385,34 @@ final class ARStageController: NSObject, ObservableObject {
         let pinchScales = abs(near - far) < 0.03
 
         // 2. 指尖平滑：单帧大位移应被平滑，而不是直接跳到新位置。
-        t.reset()
-        _ = t.smoothedTip(for: CGPoint(x: 100, y: 100), hand: "右手")
-        let sm = t.smoothedTip(for: CGPoint(x: 200, y: 100), hand: "右手")
+        let tSmooth = HandTrackingManager()
+        _ = tSmooth.smoothedTip(for: CGPoint(x: 100, y: 100), hand: "右手")
+        let sm = tSmooth.smoothedTip(for: CGPoint(x: 200, y: 100), hand: "右手")
         let smoothing = sm.x > 100 && sm.x < 200
 
         // 3. 捏合迟滞：捏合触发一次后，持续捏合不再连发。
-        t.reset()
+        let tPinch = HandTrackingManager()
         let pinchSample = HandTrackingManager.HandSample(
             fingertip: .zero, confidence: 0.9, handName: "右手", pinchRatio: 0.10)
         var fired = 0
-        for _ in 0..<6 { if t.isPinch(pinchSample) { fired += 1 } }
+        for _ in 0..<6 { if tPinch.isPinch(pinchSample) { fired += 1 } }
         let hysteresis = fired == 1
 
-        // 4. 手锁定：换手需连续两帧确认，避免单帧误判让圆盘跳手。
-        t.reset()
+        // 4. 手选择：同手优先不跳手；锁定手离开后立即切换，圆盘不冻结。
+        let tHand = HandTrackingManager()
         let right = HandTrackingManager.HandSample(
             fingertip: .zero, confidence: 0.90, handName: "右手", pinchRatio: 0.8)
         let left = HandTrackingManager.HandSample(
             fingertip: .zero, confidence: 0.95, handName: "左手", pinchRatio: 0.8)
-        _ = t.selectHand(from: [right])
-        let hold = t.selectHand(from: [left])
-        let switch1 = t.selectHand(from: [left])
-        let handLock = hold == nil && switch1?.handName == "左手"
+        _ = tHand.selectHand(from: [right])
+        let hold = tHand.selectHand(from: [right, left])
+        let switchNow = tHand.selectHand(from: [left])
+        let handFollow = hold?.handName == "右手" && switchNow?.handName == "左手"
 
-        let ok = pinchScales && smoothing && hysteresis && handLock
+        let ok = pinchScales && smoothing && hysteresis && handFollow
         viewDebug = ok
-            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/防连发/手锁定）"
-            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) hyst=\(hysteresis) lock=\(handLock)"
+            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/防连发/手跟随）"
+            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) hyst=\(hysteresis) follow=\(handFollow)"
     }
 
     func previewRouteWalk() {
@@ -994,7 +995,7 @@ final class ARStageController: NSObject, ObservableObject {
             isScanningToPlace = false
             isDrawingRoute = false
             pickedTarget = nil
-            gestureStatus = "手势放置已开 · 举起手，让食指指尖对准桌面"
+            gestureStatus = "手势放置已开 · 举起手，食指指尖对准桌面或地面"
             hint = "手势放置：食指指向落点，捏合确认"
             // 手势只需要指尖小圆盘；旧的大平面圆盘不再显示，避免误以为那是落点。
             planeScan.showsPlanes = false
@@ -1025,61 +1026,57 @@ final class ARStageController: NSObject, ObservableObject {
         orientation: CGImagePropertyOrientation
     ) {
         // 开关没开就直接返回，一帧 Vision 都不跑，零开销。
-        // 节流统一由 HandTrackingManager 内部按单调时钟做（10 fps）。
         guard gestureEnabledPlain else { return }
+        // 回调线程只做轻量节流，Vision 检测投递到后台队列，绝不阻塞相机管线。
+        let now = frame.timestamp
+        guard now - lastHandDispatch >= 0.125 else { return }
+        lastHandDispatch = now
 
-        guard let sample = handTracker.detect(
-            in: frame,
+        handTracker.detectAsync(
+            pixelBuffer: frame.capturedImage,
             viewSize: viewSize,
             imageResolution: imageResolution,
             orientation: orientation
-        ) else {
+        ) { [weak self] sample, pinch in
             Task { @MainActor [weak self] in
                 guard let self, self.isGesturePlacement else { return }
-                self.consecutiveNoHand += 1
-                // 单帧漏检不收圆盘，连续几帧没手才提示，避免闪烁。
-                guard self.consecutiveNoHand >= self.noHandGraceFrames else { return }
-                let text = "没检测到手 · 把手伸进画面"
-                if self.gestureStatus != text { self.gestureStatus = text }
-                self.planeScan.hideReticle()
-            }
-            return
-        }
-
-        let pinch = handTracker.isPinch(sample)
-        let fingertip = sample.fingertip
-        let name = sample.handName
-        // 置信度按 5% 分档，避免数字每帧跳动让 SwiftUI 反复重排。
-        let confidence = Float(min(max(Int(sample.confidence * 20), 0), 20) * 5) / 100.0
-        Task { @MainActor [weak self] in
-            guard let self, self.isGesturePlacement else { return }
-            self.consecutiveNoHand = 0
-            self.updateGestureReticle(at: fingertip, hand: name, confidence: confidence)
-            if pinch {
-                self.confirmGesturePlacement(at: fingertip, hand: name)
+                guard let sample else {
+                    self.consecutiveNoHand += 1
+                    // 单帧漏检不收圆盘，连续几帧没手才提示，避免闪烁。
+                    guard self.consecutiveNoHand >= self.noHandGraceFrames else { return }
+                    let text = "没检测到手 · 把手伸进画面"
+                    if self.gestureStatus != text { self.gestureStatus = text }
+                    self.planeScan.hideReticle()
+                    return
+                }
+                self.consecutiveNoHand = 0
+                // 置信度按 5% 分档，避免数字每帧跳动让 SwiftUI 反复重排。
+                let confidence = Float(min(max(Int(sample.confidence * 20), 0), 20) * 5) / 100.0
+                self.updateGestureReticle(at: sample.fingertip, hand: sample.handName, confidence: confidence)
+                if pinch {
+                    self.confirmGesturePlacement(at: sample.fingertip, hand: sample.handName)
+                }
             }
         }
     }
 
-    /// 指尖屏幕坐标 → 已识别平面落点 → 显示圆盘。
+    /// 指尖屏幕坐标 → ARKit 精确落点（已识别平面 → 估算平面 → 虚拟桌面）→ 显示圆盘。
+    /// 地面、桌面都能落点；即使还没扫出平面，圆盘也会跟着指尖走，不会消失。
     private func updateGestureReticle(at point: CGPoint, hand: String, confidence: Float) {
-        guard let arView, let worldRoot else { return }
-        guard let ray = placement.cameraRay(at: point, in: arView),
-              let hit = planeScan.hitTest(origin: ray.origin, direction: ray.direction) else {
-            planeScan.hideReticle()
-            gestureStatus = "\(hand)指尖已识别 · 对准青色桌面（置信度 \(Int(confidence * 100))%）"
-            return
-        }
+        guard let worldRoot else { return }
+        let hit = placement.gestureHit(at: point, in: arView)
         planeScan.updateReticle(to: hit, valid: true, in: worldRoot)
-        gestureStatus = "\(hand)指尖对准桌面 · 捏合确认（置信度 \(Int(confidence * 100))%）"
+        if hit != nil {
+            gestureStatus = "\(hand)指尖对准落点 · 捏合确认（置信度 \(Int(confidence * 100))%）"
+        } else {
+            gestureStatus = "\(hand)指尖已识别 · 缓慢移动手机扫描桌面或地面"
+        }
     }
 
     /// 捏合确认：用指尖当前落点放置人物，复用选点放置路径。
     private func confirmGesturePlacement(at point: CGPoint, hand: String) {
-        guard let arView else { return }
-        guard let ray = placement.cameraRay(at: point, in: arView),
-              let hit = planeScan.hitTest(origin: ray.origin, direction: ray.direction) else {
-            gestureStatus = "\(hand)捏合了，但指尖还没落到桌面 · 对准青色圆盘再捏"
+        guard let hit = placement.gestureHit(at: point, in: arView) else {
+            gestureStatus = "\(hand)捏合了，但还没对准落点 · 缓慢移动手机扫描桌面或地面"
             return
         }
         confirmGesturePlacement(atWorld: hit, hand: hand)

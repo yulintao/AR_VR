@@ -70,13 +70,13 @@ final class PlaneScanManager {
             guard abs(denom) > 1e-4 else { continue }
 
             let t = simd_dot(entry.center - origin, normal) / denom
-            guard t > 0.05, t < 5.0, t < bestT else { continue }
+            guard t > 0.05, t < 8.0, t < bestT else { continue }
 
             let point = origin + direction * t
             let local = simd_mul(simd_inverse(entry.transform),
                                  SIMD4<Float>(point.x, point.y, point.z, 1))
-            guard abs(local.x) <= entry.extent.x / 2 + 0.01,
-                  abs(local.z) <= entry.extent.y / 2 + 0.01 else { continue }
+            guard abs(local.x) <= entry.extent.x / 2 + 0.06,
+                  abs(local.z) <= entry.extent.y / 2 + 0.06 else { continue }
 
             bestT = t
             bestPoint = point

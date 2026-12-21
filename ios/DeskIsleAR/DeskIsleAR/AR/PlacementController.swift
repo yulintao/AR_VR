@@ -124,6 +124,28 @@ struct PlacementController {
         )
     }
 
+    /// 手势落点：优先 ARKit 精确内参命中的水平面（桌面/地面通吃），
+    /// 再退到估算平面，最后退到虚拟桌面。保证圆盘始终跟随指尖、指向更准。
+    func gestureHit(at point: CGPoint, in arView: ARView?) -> SIMD3<Float>? {
+        guard let arView else { return nil }
+        if let first = arView.raycast(
+            from: point,
+            allowing: .existingPlaneGeometry,
+            alignment: .horizontal
+        ).first {
+            return first.worldTransform.translation
+        }
+        if let first = arView.raycast(
+            from: point,
+            allowing: .estimatedPlane,
+            alignment: .horizontal
+        ).first {
+            return first.worldTransform.translation
+        }
+        guard let frame = arView.session.currentFrame else { return nil }
+        return virtualPlacement(at: point, in: arView, frame: frame).transform.translation
+    }
+
     /// 屏幕点 -> 相机射线。供扫描放置与路线投影共用，
     /// 保证"手指点哪里"和"世界命中哪里"是同一条射线。
     func cameraRay(at point: CGPoint, in arView: ARView) -> (origin: SIMD3<Float>, direction: SIMD3<Float>)? {
