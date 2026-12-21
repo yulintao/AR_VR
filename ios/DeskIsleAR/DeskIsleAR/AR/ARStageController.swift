@@ -61,13 +61,17 @@ final class ARStageController: NSObject, ObservableObject {
     /// 确认后的位置既能放人物，也能作为行走路线的路点。
     @Published var isPickingTarget = false
     @Published private(set) var pickedTarget: SIMD3<Float>?
-    /// 手势放置模式（菜单里手动开启，默认关）：Vision 检测食指指尖当屏幕光标，
-    /// 圆盘跟随指尖，捏合确认后把该点作为人物放置点。关闭时完全不跑检测。
+    /// 手势放置模式（默认关，可用 AR 常驻手势小按钮或菜单开启）：Vision 检测食指指尖当屏幕光标，
+    /// 圆盘跟随指尖，AR 面板点「确认放置 / 加入路线 / 取消」，关闭时完全不跑检测。
     @Published var isGesturePlacement = false {
         didSet { applyGestureMode() }
     }
     /// 手势检测状态，给 HUD 显示，便于真机调试坐标映射。
     @Published private(set) var gestureStatus: String = ""
+    /// 指尖当前锁定的世界落点：手离开画面时圆盘定格在这里，供点 AR 确认按钮用。
+    @Published private(set) var gestureCandidate: SIMD3<Float>?
+    /// 当前锁定手的名字，给确认提示用。
+    private var gestureHandName: String = "手"
     /// 已画路点数，HUD 上提示用。
     @Published private(set) var routeCount: Int = 0
     private var routePoints: [SIMD3<Float>] = []
@@ -329,7 +333,7 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试 · 选点定位"
     }
 
-    /// UI 测试用：非 AR 模式没有摄像头画面跑 Vision，直接模拟"指尖落点 + 捏合"。
+    /// UI 测试用：非 AR 模式没有摄像头画面跑 Vision，直接模拟"指尖落点 + AR 确认面板"。
     /// 只显示指尖小圆盘，不再显示旧的大平面圆盘。
     func previewGesturePlacement(hand: String = "右手", confidence: Float = 0.92) {
         guard let worldRoot else { return }
@@ -345,22 +349,24 @@ final class ARStageController: NSObject, ObservableObject {
         let target = SIMD3<Float>(0.04, 0, -0.04)
         planeScan.updateReticle(to: target, valid: true, in: worldRoot)
         pickedTarget = target
-        gestureStatus = "\(hand)指尖对准桌面 · 捏合确认（置信度 \(Int(confidence * 100))%）"
-        hint = "手势放置：食指指向落点，捏合确认"
+        gestureCandidate = target
+        gestureHandName = hand
+        gestureStatus = "\(hand)指尖对准桌面 · 点「确认放置」（置信度 \(Int(confidence * 100))%）"
+        hint = "手势放置：食指指向落点，点下方确认"
         viewDebug = "截图测试 · 手势放置 · 平面圆盘隐藏"
     }
 
-    /// UI 测试用：模拟 Vision 没检测到手，验证状态与圆盘收起。
+    /// UI 测试用：模拟手离开画面，圆盘定格、确认按钮仍可用。
     func previewGestureNoHand() {
         guard isGesturePlacement else { return }
-        planeScan.hideReticle()
-        gestureStatus = "没检测到手 · 把手伸进画面"
+        gestureStatus = "手已离开 · 圆盘定格，点「确认放置」或「取消」"
     }
 
-    /// UI 测试用：模拟一次捏合确认，把当前指尖落点放成人物。
+    /// UI 测试用：模拟点 AR 面板「确认放置」，把定格落点放成人物。
     func previewGesturePinch(hand: String = "右手") {
-        guard let target = pickedTarget else { return }
+        guard let target = gestureCandidate else { return }
         confirmGesturePlacement(atWorld: target, hand: hand)
+        isGesturePlacement = false
     }
 
     /// UI 测试用：驱动手势核心算法（掌宽归一化/平滑/防连发/手锁定）自检。
@@ -628,6 +634,9 @@ final class ARStageController: NSObject, ObservableObject {
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard let arView else { return }
+        // 手势放置模式下，落点确认/取消由 AR 面板按钮负责，
+        // 点画面本身不触发常规放置，避免抬手去点按钮时误放人物。
+        if isGesturePlacement { return }
         let point = recognizer.location(in: arView)
         probe.screen = point
         probe.planeCount = detectedPlaneCount
@@ -1024,14 +1033,16 @@ final class ARStageController: NSObject, ObservableObject {
             isScanningToPlace = false
             isDrawingRoute = false
             pickedTarget = nil
+            gestureCandidate = nil
             gestureStatus = "手势放置已开 · 举起手，食指指尖对准桌面或地面"
-            hint = "手势放置：食指指向落点，捏合确认"
+            hint = "手势放置：食指指向落点，点下方确认"
             // 手势只需要指尖小圆盘；旧的大平面圆盘不再显示，避免误以为那是落点。
             planeScan.showsPlanes = false
             planeScan.showsReticle = true
         } else {
             handTracker.reset()
             gestureStatus = ""
+            gestureCandidate = nil
             planeScan.showsReticle = false
             planeScan.showsPlanes = isScanningToPlace
             if character.isPlaced {
@@ -1066,49 +1077,68 @@ final class ARStageController: NSObject, ObservableObject {
             viewSize: viewSize,
             imageResolution: imageResolution,
             orientation: orientation
-        ) { [weak self] sample, pinch in
+        ) { [weak self] sample in
             Task { @MainActor [weak self] in
                 guard let self, self.isGesturePlacement else { return }
                 guard let sample else {
                     self.consecutiveNoHand += 1
                     // 单帧漏检不收圆盘，连续几帧没手才提示，避免闪烁。
+                    // 手离开时圆盘定格在最后的落点，方便抬手去点下方确认/取消按钮。
                     guard self.consecutiveNoHand >= self.noHandGraceFrames else { return }
-                    let text = "没检测到手 · 把手伸进画面"
+                    let text = "手已离开 · 圆盘定格，点「确认放置」或「取消」"
                     if self.gestureStatus != text { self.gestureStatus = text }
-                    self.planeScan.hideReticle()
                     return
                 }
                 self.consecutiveNoHand = 0
                 // 置信度按 5% 分档，避免数字每帧跳动让 SwiftUI 反复重排。
                 let confidence = Float(min(max(Int(sample.confidence * 20), 0), 20) * 5) / 100.0
                 self.updateGestureReticle(at: sample.fingertip, hand: sample.handName, confidence: confidence)
-                if pinch {
-                    self.confirmGesturePlacement(at: sample.fingertip, hand: sample.handName)
-                }
             }
         }
     }
 
-    /// 指尖屏幕坐标 → ARKit 精确落点（已识别平面 → 估算平面 → 虚拟桌面）→ 显示圆盘。
+    /// 指尖屏幕坐标 → ARKit 精确落点（已识别平面 → 估算平面 → 虚拟桌面）→ 显示圆盘并锁定落点。
     /// 地面、桌面都能落点；即使还没扫出平面，圆盘也会跟着指尖走，不会消失。
     private func updateGestureReticle(at point: CGPoint, hand: String, confidence: Float) {
         guard let worldRoot else { return }
         let hit = placement.gestureHit(at: point, in: arView)
         planeScan.updateReticle(to: hit, valid: true, in: worldRoot)
-        if hit != nil {
-            gestureStatus = "\(hand)指尖对准落点 · 捏合确认（置信度 \(Int(confidence * 100))%）"
+        if let hit {
+            gestureCandidate = hit
+            gestureHandName = hand
+            gestureStatus = "\(hand)指尖对准落点 · 点「确认放置」（置信度 \(Int(confidence * 100))%）"
         } else {
             gestureStatus = "\(hand)指尖已识别 · 缓慢移动手机扫描桌面或地面"
         }
     }
 
-    /// 捏合确认：用指尖当前落点放置人物，复用选点放置路径。
-    private func confirmGesturePlacement(at point: CGPoint, hand: String) {
-        guard let hit = placement.gestureHit(at: point, in: arView) else {
-            gestureStatus = "\(hand)捏合了，但还没对准落点 · 缓慢移动手机扫描桌面或地面"
+    // MARK: - AR 面板手势确认（确认 / 加入路线 / 取消）
+
+    /// 点 AR 面板「确认放置」：用指尖定格的世界落点放人物，然后收起手势模式。
+    func confirmGesturePlacementByButton() {
+        guard let hit = gestureCandidate else {
+            gestureStatus = "还没对准落点 · 举起手让指尖对准桌面或地面"
             return
         }
-        confirmGesturePlacement(atWorld: hit, hand: hand)
+        confirmGesturePlacement(atWorld: hit, hand: gestureHandName)
+        isGesturePlacement = false
+    }
+
+    /// 点 AR 面板「加入路线」：把指尖定格点追加为路线路点，保持手势模式可继续选点。
+    func addGestureCandidateToRoute() {
+        guard let target = gestureCandidate else {
+            gestureStatus = "还没对准落点 · 举起手让指尖对准桌面或地面"
+            return
+        }
+        appendRoutePoint(target)
+        gestureStatus = "已加入路线（\(routeCount) 点）· 继续指向或点「取消」"
+        planeScan.hideReticle()
+        gestureCandidate = nil
+    }
+
+    /// 点 AR 面板「取消」：直接退出手势模式，无需进菜单。
+    func cancelGesturePlacement() {
+        isGesturePlacement = false
     }
 
     /// 真正执行放置：接受世界坐标，真机与截图测试共用。
@@ -1126,8 +1156,11 @@ final class ARStageController: NSObject, ObservableObject {
         character.place(into: arView, worldTransform: facing, assetURL: customModelURL)
         surfaceText = "手势放置 · \(String(format: "%.2f", hit.x)),\(String(format: "%.2f", hit.z))"
         phase = .loading
-        gestureStatus = "\(hand)捏合确认 · 已放到指尖位置"
-        hint = "已用手势放好 · 再捏合可换个位置"
+        gestureStatus = "\(hand)确认放置 · 已放到指尖位置"
+        viewDebug = "截图测试 · \(hand)确认放置 · 已放到指尖位置"
+        hint = "已用手势放好 · 再开手势可换个位置"
+        gestureCandidate = nil
+        planeScan.hideReticle()
     }
 
     // MARK: - 选点定位（圆盘 + 点按确认）
@@ -1220,11 +1253,21 @@ final class ARStageController: NSObject, ObservableObject {
         hint = "已放到你选的位置"
     }
 
-    /// 把确认的位置追加为行走路线的路点。
+    /// 把确认的位置追加为行走路线的路点（选点定位用）。
     func addPickedTargetToRoute() {
         guard let target = pickedTarget else { return }
-        // 第一个路点：把角色当前站位也作为路线起点并画出连接线，
-        // 让绿色连线从角色脚下开始，角色起步就沿着自己画出的线走。
+        appendRoutePoint(target)
+        // 保留选点模式让用户连续选路点：收起圆盘、清掉确认点，
+        // 面板回到"移动手指"提示，下一步点按即可确认下一个路点。
+        planeScan.hideReticle()
+        pickedTarget = nil
+        hint += "（圆盘已收起，移动手指继续选下一个路点）"
+    }
+
+    /// 把一个世界坐标追加为路线路点，并同步可视化与角色路线；选点定位和手势共用。
+    /// 第一个路点会把角色当前站位也作为起点并画出连接线，
+    /// 让绿色连线从角色脚下开始，角色起步就沿着自己画出的线走。
+    private func appendRoutePoint(_ target: SIMD3<Float>) {
         if routePoints.isEmpty, let start = character.worldPosition,
            simd_distance(start, target) >= 0.006 {
             routePoints.append(start)
@@ -1243,11 +1286,6 @@ final class ARStageController: NSObject, ObservableObject {
         hint = routePoints.count < 2
             ? "路点 1：再选几个点连成路线"
             : "已选 \(routePoints.count) 个路点 · 可继续选或点「沿路线走」"
-        // 保留选点模式让用户连续选路点：收起圆盘、清掉确认点，
-        // 面板回到"移动手指"提示，下一步点按即可确认下一个路点。
-        planeScan.hideReticle()
-        pickedTarget = nil
-        hint += "（圆盘已收起，移动手指继续选下一个路点）"
     }
 
     private func finishTargetPicking() {

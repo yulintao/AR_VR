@@ -15,14 +15,8 @@ struct StageHUD: View {
             // 主画面只留角色与场景：操作提示、调试标签、天气卡片已按要求移除。
             // 3D 海景入口挪到菜单「场景」分组。
             Spacer()
-            if stage.isGesturePlacement && !stage.gestureStatus.isEmpty {
-                Text(stage.gestureStatus)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.black.opacity(0.6), in: Capsule())
-                    .accessibilityIdentifier("gesture.status")
+            if stage.isGesturePlacement {
+                gestureConfirmPanel
             }
             if stage.isPickingTarget {
                 targetPickingPanel
@@ -140,6 +134,57 @@ struct StageHUD: View {
         .padding(.bottom, 12)
     }
 
+    // MARK: - 手势确认（AR 内直接确认 / 加入路线 / 取消）
+
+    private var gestureConfirmPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("手势放置", systemImage: "hand.point.up")
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Button("取消") { stage.cancelGesturePlacement() }
+                    .font(.system(size: 12))
+                    .accessibilityIdentifier("gesture.cancel")
+            }
+            if !stage.gestureStatus.isEmpty {
+                Text(stage.gestureStatus)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .accessibilityIdentifier("gesture.status")
+            }
+            HStack(spacing: 8) {
+                Button {
+                    stage.confirmGesturePlacementByButton()
+                } label: {
+                    Label("确认放置", systemImage: "figure.stand")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(YinYueProfile.silver)
+                .disabled(stage.gestureCandidate == nil)
+                .accessibilityIdentifier("gesture.confirm")
+
+                Button {
+                    stage.addGestureCandidateToRoute()
+                } label: {
+                    Label("加入路线", systemImage: "map")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(.white)
+                .disabled(stage.gestureCandidate == nil)
+                .accessibilityIdentifier("gesture.route")
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(12)
+        .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
+        // 容器不设 accessibilityIdentifier：SwiftUI 会把子按钮合并进容器，
+        // 导致 gesture.confirm / gesture.route / gesture.cancel 在 XCTest 里消失。
+    }
+
     // MARK: - 选点确认
 
     private var targetPickingPanel: some View {
@@ -216,33 +261,53 @@ struct StageHUD: View {
     /// 主页面只保留一个按钮，所有操作都在同一个列表里。
     /// 「说话」「天气预报」已按要求移除：说话可直接点角色，天气看顶部卡片。
     private var controls: some View {
-        Button {
-            showsMainMenu = true
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "line.3.horizontal")
+        HStack(spacing: 10) {
+            // AR 常驻手势小按钮：一点开关手势，无需进菜单切换。
+            Button {
+                stage.isGesturePlacement.toggle()
+            } label: {
+                Image(systemName: "hand.point.up")
                     .font(.system(size: 16, weight: .semibold))
-                Text("菜单")
-                    .font(.system(size: 14, weight: .semibold))
-                Spacer()
-                if let status = menuStatus {
-                    Text(status)
-                        .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(YinYueProfile.silver.opacity(0.22), in: Capsule())
-                }
-                Image(systemName: "chevron.up")
-                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(stage.isGesturePlacement ? .black : .white)
+                    .frame(width: 44, height: 44)
+                    .background(
+                        stage.isGesturePlacement
+                            ? YinYueProfile.silver
+                            : .black.opacity(0.55),
+                        in: Circle()
+                    )
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(.black.opacity(0.55), in: Capsule())
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("gesture.quickToggle")
+
+            Button {
+                showsMainMenu = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 16, weight: .semibold))
+                    Text("菜单")
+                        .font(.system(size: 14, weight: .semibold))
+                    Spacer()
+                    if let status = menuStatus {
+                        Text(status)
+                            .font(.system(size: 11, weight: .medium))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(YinYueProfile.silver.opacity(0.22), in: Capsule())
+                    }
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(.black.opacity(0.55), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("menu.main")
         }
-        .buttonStyle(.plain)
         .padding(.bottom, 24)
-        .accessibilityIdentifier("menu.main")
     }
 
     /// 菜单按钮上显示当前正在进行的操作，不用展开菜单也能知道状态。

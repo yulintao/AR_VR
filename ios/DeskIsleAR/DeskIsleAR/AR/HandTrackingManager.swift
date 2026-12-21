@@ -81,14 +81,15 @@ final class HandTrackingManager {
     }
 
     /// 异步检测：调用方在 ARKit 回调线程调用，只投递一个 block 就立即返回，不阻塞相机管线。
-    /// - Note: 内部会 retain pixelBuffer，回调线程可安全释放 ARFrame。
+    /// - Note: Swift ARC 自动管理 CVPixelBuffer 生命周期，回调线程可安全释放 ARFrame。
     /// - Completion 在后台检测队列触发，调用方需切回主线程更新 UI/AR 场景。
+    /// 确认改为 AR 面板按钮，不再在检测链路里跑捏合判定，减少每帧计算。
     func detectAsync(
         pixelBuffer: CVPixelBuffer,
         viewSize: CGSize,
         imageResolution: CGSize,
         orientation: CGImagePropertyOrientation,
-        completion: @escaping (HandSample?, Bool) -> Void
+        completion: @escaping (HandSample?) -> Void
     ) {
         // Swift ARC 会自动管理 CVPixelBuffer 生命周期：闭包捕获后，
         // 即使 ARKit 回调线程释放了 ARFrame，buffer 也会存活到异步检测结束。
@@ -101,17 +102,13 @@ final class HandTrackingManager {
             defer { self.busy = false }
             self.lastDetect = now
 
-            guard let sample = self.detectSync(
+            let sample = self.detectSync(
                 pixelBuffer: pixelBuffer,
                 viewSize: viewSize,
                 imageResolution: imageResolution,
                 orientation: orientation
-            ) else {
-                completion(nil, false)
-                return
-            }
-            let pinch = self.isPinch(sample)
-            completion(sample, pinch)
+            )
+            completion(sample)
         }
     }
 
@@ -292,10 +289,10 @@ final class HandTrackingManager {
         imageResolution: CGSize,
         orientation: CGImagePropertyOrientation
     ) -> HandSample? {
+        // 指向确认只依赖食指指尖：拇指常被遮挡，不再把它作为必需条件，
+        // 大幅提高"随手一指"的检出率。捏合比例仍保留供自检，拇指缺失时给个中性值。
         guard let indexTip = try? observation.recognizedPoint(.indexTip),
-              let thumbTip = try? observation.recognizedPoint(.thumbTip),
-              indexTip.confidence > 0.25,
-              thumbTip.confidence > 0.25 else { return nil }
+              indexTip.confidence > 0.25 else { return nil }
 
         let indexNorm = CGPoint(x: CGFloat(indexTip.location.x), y: CGFloat(indexTip.location.y))
         let screen = Self.screenPoint(
@@ -312,14 +309,19 @@ final class HandTrackingManager {
         let mcpB: CGPoint? = (littleMCP.map { $0.confidence > 0.2 } == true)
             ? CGPoint(x: CGFloat(littleMCP!.location.x), y: CGFloat(littleMCP!.location.y)) : nil
 
-        let pinch = Self.pinchRatio(
-            indexTip: indexNorm,
-            thumbTip: CGPoint(x: CGFloat(thumbTip.location.x), y: CGFloat(thumbTip.location.y)),
-            indexMCP: mcpA,
-            littleMCP: mcpB,
-            imageResolution: imageResolution,
-            orientation: orientation
-        )
+        let pinch: Float
+        if let thumbTip = try? observation.recognizedPoint(.thumbTip), thumbTip.confidence > 0.2 {
+            pinch = Self.pinchRatio(
+                indexTip: indexNorm,
+                thumbTip: CGPoint(x: CGFloat(thumbTip.location.x), y: CGFloat(thumbTip.location.y)),
+                indexMCP: mcpA,
+                littleMCP: mcpB,
+                imageResolution: imageResolution,
+                orientation: orientation
+            )
+        } else {
+            pinch = 1.0
+        }
 
         let handName: String
         switch observation.chirality {
