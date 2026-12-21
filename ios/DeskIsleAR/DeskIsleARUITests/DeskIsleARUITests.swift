@@ -65,6 +65,12 @@ final class DeskIsleARUITests: XCTestCase {
         let targetPick = app.buttons["test.targetpick"]
         if targetPick.exists {
             targetPick.tap()
+            Thread.sleep(forTimeInterval: 0.5)
+            // 诊断：打印点击后 HUD 状态与所有 target.* 按钮，定位面板为何不出现。
+            print("[diag] debug after targetpick: \(app.staticTexts["test.debug"].label)")
+            let ids = app.buttons.allElementsBoundByIndex.map { $0.identifier }.filter { $0.contains("target") }
+            print("[diag] target buttons: \(ids)")
+            capture("12b-target-picking-diag", window)
             // SwiftUI 收到 @Published 后要重建视图树，用 waitForExistence 而不是即时 exists。
             let place = app.buttons["target.place"]
             let route = app.buttons["target.route"]
