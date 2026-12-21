@@ -1,8 +1,9 @@
 """Shorten the stiff long hair ribbon in the Anastasia USDZ.
 
 The back view of the current asset shows a long flat green ribbon hanging from
-the hair knot down to mid-calf with a blunt cut end. It is part of the 裙饰2
-(skirt ornament) material. This tool shortens only that specific geometry:
+the hair knot down to mid-calf with a blunt cut end. It belongs to the 髪饰
+(hair ornament) material, not the skirt ornaments. This tool shortens only
+that specific geometry:
 
   * faces are selected by their rest-pose geographic region;
   * only vertices used exclusively by those faces are moved, so neighbouring
