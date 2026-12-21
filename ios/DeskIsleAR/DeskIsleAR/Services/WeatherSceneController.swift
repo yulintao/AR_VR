@@ -12,8 +12,9 @@ import SwiftUI
 final class WeatherSceneController {
 
     private var root: Entity?
-    private var seaTiles: [ModelEntity] = []
-    private var seaBase: [Float] = []
+    /// 从 Blender 导出的海景 USDZ 里找到的海面实体；只做轻微起伏，不再逐块画方格。
+    private var sea: ModelEntity?
+    private var seaBaseY: Float = 0
     private var rainDrops: [ModelEntity] = []
     private var snowFlakes: [ModelEntity] = []
     private var sun: Entity?
@@ -24,12 +25,6 @@ final class WeatherSceneController {
     private var lastTimestamp: CFTimeInterval = 0
     private var time: Float = 0
     private var mode: WeatherService.WeatherMode = .sunny
-
-    private let seaCols = 10
-    private let seaRows = 10
-    private let tile: Float = 0.016
-    private let seaHeight: Float = 0.004
-    private let sceneWidth: Float = 0.16
 
     /// 场景是否已经建好。
     var isBuilt: Bool { root != nil }
@@ -44,10 +39,16 @@ final class WeatherSceneController {
         sceneRoot.addChild(container)
         root = container
 
-        buildSea(into: container)
-        buildBeach(into: container)
-        buildPalm(into: container, at: SIMD3<Float>(-0.052, 0, 0.045), scale: 1.0)
-        buildPalm(into: container, at: SIMD3<Float>(-0.068, 0, 0.028), scale: 0.75)
+        // Blender 导出的圆形海景：平滑海面 + 沙滩环 + 礁石 + 棕榈树。
+        // 加载失败时不让整个天气功能崩掉，太阳/粒子仍可显示。
+        if let diorama = try? Entity.loadModel(named: "weather_diorama") {
+            diorama.name = "weather.diorama.model"
+            container.addChild(diorama)
+            if let found = Self.findEntity(containing: "weather_sea", in: diorama) as? ModelEntity {
+                sea = found
+                seaBaseY = found.position.y
+            }
+        }
         buildSun(into: container)
         buildClouds(into: container)
         buildRain(into: container)
@@ -61,8 +62,7 @@ final class WeatherSceneController {
         stop()
         root?.removeFromParent()
         root = nil
-        seaTiles.removeAll()
-        seaBase.removeAll()
+        sea = nil
         rainDrops.removeAll()
         snowFlakes.removeAll()
         sun = nil
@@ -91,93 +91,18 @@ final class WeatherSceneController {
         case .snow: seaColor = UIColor(red: 0.45, green: 0.62, blue: 0.72, alpha: 1)
         }
         let mat = SimpleMaterial(color: seaColor, roughness: 0.25, isMetallic: false)
-        seaTiles.forEach { $0.model?.materials = [mat] }
+        sea?.model?.materials = [mat]
     }
 
     // MARK: - 场景搭建
 
-    private func buildSea(into parent: Entity) {
-        for r in 0..<seaRows {
-            for c in 0..<seaCols {
-                let x = (Float(c) - Float(seaCols - 1) / 2) * tile
-                let z = (Float(r) - Float(seaRows - 1) / 2) * tile
-                let tileEntity = ModelEntity(
-                    mesh: .generateBox(width: tile * 0.96, height: seaHeight, depth: tile * 0.96),
-                    materials: [SimpleMaterial(color: UIColor(red: 0.10, green: 0.55, blue: 0.85, alpha: 1),
-                                               roughness: 0.25, isMetallic: false)]
-                )
-                tileEntity.position = SIMD3<Float>(x, 0.003, z)
-                tileEntity.name = "weather.sea.\(r).\(c)"
-                parent.addChild(tileEntity)
-                seaTiles.append(tileEntity)
-                seaBase.append(z)
-            }
+    /// USDZ 导入后实体名可能带前缀，按包含关系递归找海面。
+    private static func findEntity(containing token: String, in node: Entity) -> Entity? {
+        if node.name.contains(token) { return node }
+        for child in node.children {
+            if let found = findEntity(containing: token, in: child) { return found }
         }
-    }
-
-    private func buildBeach(into parent: Entity) {
-        // 沙滩：一块压扁的暖色立方体 + 几块小礁石，做出海岸线层次。
-        let sand = ModelEntity(
-            mesh: .generateBox(width: sceneWidth * 0.72, height: 0.006, depth: 0.055),
-            materials: [SimpleMaterial(color: UIColor(red: 0.94, green: 0.83, blue: 0.62, alpha: 1),
-                                       roughness: 0.95, isMetallic: false)]
-        )
-        sand.position = SIMD3<Float>(-0.045, 0.002, 0.02)
-        sand.name = "weather.beach"
-        parent.addChild(sand)
-
-        let rockColors: [UIColor] = [
-            UIColor(red: 0.55, green: 0.54, blue: 0.52, alpha: 1),
-            UIColor(red: 0.46, green: 0.47, blue: 0.48, alpha: 1)
-        ]
-        let spots: [SIMD3<Float>] = [
-            SIMD3<Float>(-0.005, 0.006, 0.055),
-            SIMD3<Float>(0.02, 0.005, 0.05),
-            SIMD3<Float>(-0.09, 0.005, 0.052)
-        ]
-        for (i, spot) in spots.enumerated() {
-            let rock = ModelEntity(
-                mesh: .generateSphere(radius: 0.006),
-                materials: [SimpleMaterial(color: rockColors[i % rockColors.count],
-                                           roughness: 0.9, isMetallic: false)]
-            )
-            rock.scale = SIMD3<Float>(1.3, 0.7, 1.0)
-            rock.position = spot
-            rock.name = "weather.rock"
-            parent.addChild(rock)
-        }
-    }
-
-    private func buildPalm(into parent: Entity, at position: SIMD3<Float>, scale: Float) {
-        let palm = Entity()
-        palm.name = "weather.palm"
-        palm.position = position
-        palm.scale = SIMD3<Float>(repeating: scale)
-
-        // generateCylinder 是 iOS 18+，工程目标 iOS 17，用细长方块当树干。
-        let trunk = ModelEntity(
-            mesh: .generateBox(width: 0.0044, height: 0.045, depth: 0.0044),
-            materials: [SimpleMaterial(color: UIColor(red: 0.55, green: 0.38, blue: 0.22, alpha: 1),
-                                       roughness: 0.9, isMetallic: false)]
-        )
-        trunk.position = [0, 0.026, 0]
-        trunk.orientation = simd_quatf(angle: 0.12, axis: [0, 0, 1])
-        palm.addChild(trunk)
-
-        let leafMat = SimpleMaterial(color: UIColor(red: 0.20, green: 0.62, blue: 0.32, alpha: 1),
-                                     roughness: 0.8, isMetallic: false)
-        for i in 0..<6 {
-            let leaf = ModelEntity(
-                mesh: .generateBox(width: 0.024, height: 0.0012, depth: 0.006),
-                materials: [leafMat]
-            )
-            let angle = Float(i) * (2 * .pi / 6)
-            leaf.position = SIMD3<Float>(cos(angle) * 0.010, 0.049, sin(angle) * 0.010)
-            leaf.orientation = simd_quatf(angle: angle, axis: [0, 1, 0])
-                * simd_quatf(angle: -0.25, axis: [0, 0, 1])
-            palm.addChild(leaf)
-        }
-        parent.addChild(palm)
+        return nil
     }
 
     private func buildSun(into parent: Entity) {
@@ -270,13 +195,11 @@ final class WeatherSceneController {
         guard dt > 0 else { return }
         time += dt
 
-        // 海面行波：两个不同频率的正弦叠加，避免整齐得像传送带。
-        for (i, tile) in seaTiles.enumerated() {
-            let x = Float(i % seaCols)
-            let z = seaBase[i]
-            let wave = sin(x * 0.55 + time * 1.6) * 0.0022
-                + cos(z * 70 + time * 1.1) * 0.0014
-            tile.position.y = 0.003 + wave
+        // Blender 海面已经带静态波纹；这里只做整体轻浮 + 微倾，比逐块抖动自然且省电。
+        if let sea {
+            sea.position.y = seaBaseY + sin(time * 1.1) * 0.0006
+            sea.transform.rotation = simd_quatf(angle: sin(time * 0.55) * 0.004,
+                                                axis: [0, 0, 1])
         }
 
         // 太阳缓慢自转 + 轻微上下浮动。

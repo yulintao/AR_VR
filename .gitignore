@@ -39,4 +39,5 @@ server/jobs/
 # 最终交付的骨骼 USDZ 在 ios/DeskIsleAR/DeskIsleAR/Content/ 下，已单独放行。
 assets/mmd/anastasia/
 assets/mmd/iva/
+assets/weather/
 ios/DeskIsleAR/DeskIsleAR/Resources/
