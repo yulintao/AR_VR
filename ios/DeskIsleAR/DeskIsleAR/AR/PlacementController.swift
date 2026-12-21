@@ -108,6 +108,22 @@ struct PlacementController {
         return Placement(transform: transform, surface: .fallback, distance: distance)
     }
 
+    /// 平面扫描放置专用：只接受真实识别到的水平面，不用估算面/虚拟兜底。
+    /// 扫描模式下必须踩在已识别的桌面上才能放人，否则提示继续扫描。
+    func placementOnDetectedPlane(at point: CGPoint, in arView: ARView) -> Placement? {
+        let results = arView.raycast(
+            from: point,
+            allowing: .existingPlaneGeometry,
+            alignment: .horizontal
+        )
+        guard let first = results.first else { return nil }
+        return Placement(
+            transform: snapped(first.worldTransform, in: arView),
+            surface: .existingPlane,
+            distance: simd_length(first.worldTransform.translation - arView.cameraTransform.translation)
+        )
+    }
+
     /// 画路线专用：把屏幕上的点精确投到角色脚下的水平面。
     ///
     /// 不用 `raycast` 的平面吸附：那会把路点吸到最近的墙面/别的平面上，

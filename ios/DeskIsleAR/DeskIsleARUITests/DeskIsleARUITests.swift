@@ -56,6 +56,14 @@ final class DeskIsleARUITests: XCTestCase {
             capture("11-weather-3d-scene", window)
         }
 
+        // 扫描放置：验证进入扫描模式后显示已识别平面网格与提示。
+        let planeScan = app.buttons["test.planescan"]
+        if planeScan.exists {
+            planeScan.tap()
+            Thread.sleep(forTimeInterval: 0.6)
+            capture("12-plane-scan-place", window)
+        }
+
         // 回正后走一次真正的 UIPanGestureRecognizer，验证单指横滑绑定生效。
         setYaw(0, id: "test.yaw0")
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.48))

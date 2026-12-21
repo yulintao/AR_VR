@@ -39,6 +39,8 @@ struct StageHUD: View {
                         .accessibilityIdentifier("test.routewalk")
                     Button("3D天气") { stage.showWeatherScene(weather.mode) }
                         .accessibilityIdentifier("test.weather3d")
+                    Button("扫描放置") { stage.previewScanToPlace() }
+                        .accessibilityIdentifier("test.planescan")
                     Button("正0") { stage.previewSetYaw(0) }
                         .accessibilityIdentifier("test.yaw0")
                     Button("正90") { stage.previewSetYaw(90) }
@@ -211,6 +213,11 @@ struct StageHUD: View {
                 if !stage.surfaceText.isEmpty {
                     tag(stage.surfaceText, highlighted: false)
                 }
+                if stage.isScanningToPlace {
+                    tag(stage.detectedPlaneCount > 0
+                        ? "已识别 \(stage.detectedPlaneCount) 个平面"
+                        : "扫描平面中", highlighted: stage.detectedPlaneCount > 0)
+                }
                 if stage.isUsingPlaceholder {
                     tag("灰模", highlighted: false)
                 }
@@ -331,6 +338,13 @@ struct StageHUD: View {
             }
 
             HStack(spacing: 6) {
+                actionButton(title: stage.isScanningToPlace ? "取消扫描" : "扫描放置",
+                             icon: "viewfinder.circle",
+                             active: stage.isScanningToPlace) {
+                    stage.toggleScanToPlace()
+                }
+                .accessibilityIdentifier("scan.place")
+
                 actionButton(title: "天气预报", icon: "cloud.sun") {
                     showsWeather = true
                 }

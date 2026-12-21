@@ -25,6 +25,13 @@ final class ARStageController: NSObject, ObservableObject {
     @Published private(set) var surfaceText: String = ""
     @Published private(set) var spokenLine: String?
     @Published private(set) var isUsingPlaceholder: Bool = false
+    /// 扫描放置模式：开启后显示 AR 扫描引导 + 已识别平面网格，
+    /// 只有点在真实识别的水平面上才放置人物。
+    @Published var isScanningToPlace: Bool = false {
+        didSet { applyScanMode() }
+    }
+    /// 已识别的水平面数量，HUD 提示用。
+    @Published private(set) var detectedPlaneCount: Int = 0
     /// 立牌多角度切换的实时诊断：当前视图 + 方位角。真机上用来核对阈值和左右映射。
     @Published private(set) var viewDebug: String = ""
     /// 动画诊断：舞蹈剪辑来自独立资源、主资产剪辑还是纯程序化兜底。
@@ -61,6 +68,7 @@ final class ARStageController: NSObject, ObservableObject {
     private let placement = PlacementController()
     private let character = CharacterController()
     private let weatherScene = WeatherSceneController()
+    private let planeScan = PlaneScanManager()
     private var arView: ARView?
     private var coaching: ARCoachingOverlayView?
     private var lineTask: Task<Void, Never>?
@@ -228,7 +236,8 @@ final class ARStageController: NSObject, ObservableObject {
         let overlay = ARCoachingOverlayView()
         overlay.session = view.session
         overlay.goal = .horizontalPlane
-        // 不需要用户举着手机找平面：点击屏幕时由 PlacementController 直接算虚拟桌面。
+        overlay.delegate = self
+        // 平时隐藏（点屏幕即可放置）；进入"扫描放置"模式时才显示引导。
         overlay.activatesAutomatically = false
         overlay.isHidden = true
         overlay.translatesAutoresizingMaskIntoConstraints = false
@@ -317,6 +326,9 @@ final class ARStageController: NSObject, ObservableObject {
         isPatrolling = false
         clearRoute()
         hideWeatherScene()
+        isScanningToPlace = false
+        planeScan.removeAll()
+        detectedPlaneCount = 0
         character.remove()
         occlusion.removeAll()
         runSession()
@@ -406,6 +418,19 @@ final class ARStageController: NSObject, ObservableObject {
             return
         }
 
+        // 扫描放置模式：只接受真实识别到的水平面，没扫到就提示继续扫。
+        if isScanningToPlace {
+            guard let result = placement.placementOnDetectedPlane(at: point, in: arView) else {
+                hint = "这里还没扫到桌面 · 缓慢移动手机出现青色网格后再点"
+                return
+            }
+            placeCharacter(at: result, in: arView)
+            // 放置成功后退出扫描模式，恢复常规点击放置。
+            isScanningToPlace = false
+            hint = "已放在识别到的桌面上 · 单指转 / 双指移"
+            return
+        }
+
         // 先判断是不是点在角色身上：命中就只做反应，不重放。
         // iOS 18 走碰撞体命中，低版本走屏幕投影距离判定。
         let hitEntity = arView.entity(at: point)
@@ -421,6 +446,12 @@ final class ARStageController: NSObject, ObservableObject {
             return
         }
 
+        placeCharacter(at: result, in: arView)
+        hint = "放置中"
+    }
+
+    /// 把角色放到某个命中位置。常规点击放置与扫描放置共用，避免两套逻辑漂移。
+    private func placeCharacter(at result: PlacementController.Placement, in arView: ARView) {
         let facing = PlacementController.facingCamera(
             base: result.transform,
             camera: arView.cameraTransform.matrix,
@@ -432,7 +463,6 @@ final class ARStageController: NSObject, ObservableObject {
         character.place(into: arView, worldTransform: facing, assetURL: customModelURL)
         surfaceText = "\(result.surface.rawValue) · \(String(format: "%.2f", result.distance)) m"
         phase = .loading
-        hint = "放置中"
     }
 
     @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
@@ -685,6 +715,60 @@ final class ARStageController: NSObject, ObservableObject {
         hint = "新人到了 · 绕一圈看看"
     }
 
+    // MARK: - 扫描放置
+
+    /// 进入/退出扫描放置模式。进入时显示 AR 扫描引导和已识别平面网格。
+    func toggleScanToPlace() {
+        isScanningToPlace.toggle()
+    }
+
+    private func applyScanMode() {
+        guard let arView else { return }
+        planeScan.showsPlanes = isScanningToPlace
+        if isScanningToPlace {
+            // 关掉画路线/天气场景，避免点击语义冲突。
+            isDrawingRoute = false
+            hideWeatherScene()
+            coaching?.isHidden = false
+            coaching?.activatesAutomatically = true
+            phase = .scanning
+            hint = detectedPlaneCount > 0
+                ? "已识别 \(detectedPlaneCount) 个平面 · 点击桌面放置人物"
+                : "缓慢移动手机扫描桌面 · 出现青色网格后可点击放置"
+        } else {
+            coaching?.activatesAutomatically = false
+            coaching?.isHidden = true
+            hint = "点屏幕放置安娜丝塔夏"
+        }
+    }
+
+    /// 收到 ARKit 平面锚点：记录并可视化水平面。
+    /// UI 测试入口：非 AR 模式没有真实平面锚点，模拟一块平面并进入扫描模式验证可视化。
+    func previewScanToPlace() {
+        guard let worldRoot else { return }
+        planeScan.removeAll()
+        planeScan.showsPlanes = true
+        planeScan.addSimulatedPlane(in: worldRoot,
+                                     center: SIMD3<Float>(0, 0, -0.03),
+                                     size: SIMD2<Float>(0.28, 0.22))
+        detectedPlaneCount = planeScan.horizontalPlaneCount
+        isScanningToPlace = true
+        hint = "已识别 \(detectedPlaneCount) 个平面 · 点击青色网格放置人物"
+        viewDebug = "截图测试 · 扫描放置 \(detectedPlaneCount) 平面"
+    }
+
+    private func upsertPlane(_ anchor: ARPlaneAnchor) {
+        guard let root = worldRoot else { return }
+        planeScan.upsert(anchor, in: root)
+        let count = planeScan.horizontalPlaneCount
+        if count != detectedPlaneCount {
+            detectedPlaneCount = count
+        }
+        if isScanningToPlace, count > 0 {
+            hint = "已识别 \(count) 个平面 · 点击桌面放置人物"
+        }
+    }
+
     // MARK: - 3D 天气场景
 
     /// 在 AR 桌面上显示/隐藏 3D 天气微缩场景（大海 + 沙滩 + 棕榈树 + 天气粒子）。
@@ -882,34 +966,42 @@ extension ARStageController: ARSessionDelegate {
     nonisolated func session(_ session: ARSession, didAdd anchors: [ARAnchor]) {
         let meshes = anchors.compactMap { $0 as? ARMeshAnchor }
         let images = anchors.compactMap { $0 as? ARImageAnchor }
-        guard !meshes.isEmpty || !images.isEmpty else { return }
+        let planes = anchors.compactMap { $0 as? ARPlaneAnchor }
+        guard !meshes.isEmpty || !images.isEmpty || !planes.isEmpty else { return }
         Task { @MainActor [weak self] in
             guard let self else { return }
             if let root = self.worldRoot {
                 meshes.forEach { self.occlusion.upsert($0, in: root) }
             }
             images.forEach { self.placeOnImage($0) }
+            planes.forEach { self.upsertPlane($0) }
         }
     }
 
     nonisolated func session(_ session: ARSession, didUpdate anchors: [ARAnchor]) {
         let meshes = anchors.compactMap { $0 as? ARMeshAnchor }
         let images = anchors.compactMap { $0 as? ARImageAnchor }
-        guard !meshes.isEmpty || !images.isEmpty else { return }
+        let planes = anchors.compactMap { $0 as? ARPlaneAnchor }
+        guard !meshes.isEmpty || !images.isEmpty || !planes.isEmpty else { return }
         Task { @MainActor [weak self] in
             guard let self else { return }
             if let root = self.worldRoot {
                 meshes.forEach { self.occlusion.upsert($0, in: root) }
             }
             images.forEach { self.realignOnImage($0) }
+            planes.forEach { self.upsertPlane($0) }
         }
     }
 
     nonisolated func session(_ session: ARSession, didRemove anchors: [ARAnchor]) {
         let meshes = anchors.compactMap { $0 as? ARMeshAnchor }
-        guard !meshes.isEmpty else { return }
+        let planes = anchors.compactMap { $0 as? ARPlaneAnchor }
+        guard !meshes.isEmpty || !planes.isEmpty else { return }
         Task { @MainActor [weak self] in
-            meshes.forEach { self?.occlusion.remove($0) }
+            guard let self else { return }
+            meshes.forEach { self.occlusion.remove($0) }
+            planes.forEach { self.planeScan.remove($0) }
+            self.detectedPlaneCount = self.planeScan.horizontalPlaneCount
         }
     }
 
@@ -922,6 +1014,21 @@ extension ARStageController: ARSessionDelegate {
     nonisolated func sessionWasInterrupted(_ session: ARSession) {
         Task { @MainActor [weak self] in
             self?.hint = "会话中断"
+        }
+    }
+}
+
+// MARK: - ARCoachingOverlayViewDelegate
+
+extension ARStageController: ARCoachingOverlayViewDelegate {
+    /// 扫描引导完成（识别到水平面）：隐藏引导层，露出青色平面网格让用户点击放置。
+    nonisolated func coachingOverlayViewDidDeactivate(_ coachingOverlayView: ARCoachingOverlayView) {
+        Task { @MainActor [weak self] in
+            guard let self, self.isScanningToPlace else { return }
+            self.coaching?.isHidden = true
+            if self.detectedPlaneCount > 0 {
+                self.hint = "已识别 \(self.detectedPlaneCount) 个平面 · 点击青色网格放置人物"
+            }
         }
     }
 }
