@@ -205,7 +205,7 @@ final class PlaneScanManager {
             indices.append(UInt32(next))
             indices.append(UInt32(i + 1))
         }
-        return try! MeshResource(indices: indices, vertices: vertices)
+        return Self.buildMesh(vertices: vertices, indices: indices)
     }
 
     /// 生成圆环（内半径到外半径之间的一圈），作为落点圆盘的高亮边框。
@@ -228,6 +228,14 @@ final class PlaneScanManager {
             indices.append(UInt32(next))
             indices.append(UInt32(next + 1))
         }
-        return try! MeshResource(indices: indices, vertices: vertices)
+        return Self.buildMesh(vertices: vertices, indices: indices)
+    }
+
+    /// 用 MeshDescriptor 组装自定义网格（稳定的 RealityKit API，各 iOS 版本一致）。
+    private static func buildMesh(vertices: [SIMD3<Float>], indices: [UInt32]) -> MeshResource {
+        var descriptor = MeshDescriptor()
+        descriptor.positions = MeshBuffers.Positions(vertices)
+        descriptor.primitives = .triangles(indices)
+        return try! MeshResource.generate(from: [descriptor])
     }
 }
