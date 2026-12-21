@@ -104,7 +104,8 @@ final class CharacterController {
     private var userRouteCount: Int = 0
     private var routeIndex: Int = 0
     private var isFollowingRoute = false
-    private let routeSpeed: Float = 0.055
+    /// 24 cm 高的桌面角色，10 cm/s 大约是 0.4 个身高/秒，能看出在走又不至于冲出桌面。
+    private let routeSpeed: Float = 0.10
     var hasRoute: Bool { routePoints.count >= 2 }
     var routeCount: Int { userRouteCount }
     /// 已经被替换成的新路线会整体覆盖；重复的相邻点会被忽略。
@@ -182,10 +183,14 @@ final class CharacterController {
         let parent = root?.parent?.name ?? "nil"
         let clips = root?.availableAnimations.compactMap { $0.name }.joined(separator: "/") ?? "-"
         let walkTime = walkPlayback.map { $0.time.isFinite ? String(format: "%.2f", $0.time) : "-" } ?? "-"
-        let routeState = routePoints.isEmpty ? "" :
-            String(format: " route %d/%d(%@) walkT%@",
-                   routeIndex, routePoints.count,
-                   isFollowingRoute ? "on" : "off", walkTime)
+        var routeState = ""
+        if !routePoints.isEmpty {
+            let target = routePoints[routeIndex]
+            let remain = simd_length(SIMD2<Float>(target.x - pos.x, target.z - pos.z))
+            routeState = String(format: " route %d/%d(%@) remain %.3f walkT%@",
+                                routeIndex, routePoints.count,
+                                isFollowingRoute ? "on" : "off", remain, walkTime)
+        }
         return String(format: "yaw %.0f+%.0f°/q%.0f pos %.2f,%.2f parent=%@ joints=%d(%@) clips=%@ scale[%@]%@",
                       front, manual, pivotAngle, pos.x, pos.y, parent,
                       animator.jointCount, animator.walkDebug, clips, debugScaleInfo, routeState)

@@ -206,7 +206,41 @@ struct PlacementController {
         let eye = camera.translation
         let t = (planeY - eye.y) / direction.y
         guard t > 0.05, t < 5.0 else { return nil }
-        return eye + direction * t
+        var world = eye + direction * t
+
+        // ARKit 的 projectionMatrix 面向摄像头图像，RealityKit 的渲染相机还要考虑
+        // ARView 的实际画幅。两者略有出入时，绿点会偏离手指，角色也就"不按路线走"。
+        // 用渲染相机自己的 project() 做两次牛顿迭代，把世界点校准到手指像素上。
+        let cam = arView.cameraTransform.matrix
+        var right = SIMD3<Float>(cam.columns.0.x, 0, cam.columns.0.z)
+        var forward = SIMD3<Float>(-cam.columns.2.x, 0, -cam.columns.2.z)
+        if simd_length(right) > 0.001 { right = simd_normalize(right) }
+        else { right = SIMD3<Float>(1, 0, 0) }
+        if simd_length(forward) > 0.001 { forward = simd_normalize(forward) }
+        else { forward = SIMD3<Float>(0, 0, -1) }
+
+        let probe: Float = 0.01
+        for _ in 0..<2 {
+            guard let base = arView.project(world),
+                  let px = arView.project(world + right * probe),
+                  let pz = arView.project(world + forward * probe) else { break }
+            let ex = Float(point.x) - Float(base.x)
+            let ey = Float(point.y) - Float(base.y)
+            if hypot(ex, ey) < 0.5 { break }
+
+            let j11 = (Float(px.x) - Float(base.x)) / probe
+            let j21 = (Float(px.y) - Float(base.y)) / probe
+            let j12 = (Float(pz.x) - Float(base.x)) / probe
+            let j22 = (Float(pz.y) - Float(base.y)) / probe
+            let det = j11 * j22 - j12 * j21
+            guard abs(det) > 1e-6 else { break }
+
+            let dx = (ex * j22 - ey * j12) / det
+            let dz = (ey * j11 - ex * j21) / det
+            world += right * dx + forward * dz
+            world.y = planeY
+        }
+        return world
     }
 
     /// 让角色的朝向对准用户，而不是沿用平面的随机朝向。
