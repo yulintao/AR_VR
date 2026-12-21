@@ -65,11 +65,13 @@ final class DeskIsleARUITests: XCTestCase {
         let targetPick = app.buttons["test.targetpick"]
         if targetPick.exists {
             targetPick.tap()
-            Thread.sleep(forTimeInterval: 0.4)
-            XCTAssertTrue(app.buttons["target.place"].exists, "缺少「放人物到这里」按钮")
-            XCTAssertTrue(app.buttons["target.route"].exists, "缺少「加入路线」按钮")
+            // SwiftUI 收到 @Published 后要重建视图树，用 waitForExistence 而不是即时 exists。
+            let place = app.buttons["target.place"]
+            let route = app.buttons["target.route"]
+            XCTAssertTrue(place.waitForExistence(timeout: 8), "缺少「放人物到这里」按钮")
+            XCTAssertTrue(route.waitForExistence(timeout: 8), "缺少「加入路线」按钮")
             capture("13-target-picking", window)
-            app.buttons["target.route"].tap()
+            route.tap()
             Thread.sleep(forTimeInterval: 0.3)
             // 加入路线后圆盘已收起，退出选点模式避免面板挡住后续截图。
             let exit = app.buttons["退出"]

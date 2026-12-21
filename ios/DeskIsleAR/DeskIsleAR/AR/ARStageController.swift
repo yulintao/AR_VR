@@ -281,13 +281,14 @@ final class ARStageController: NSObject, ObservableObject {
     /// UI 测试用：直接给一条往返路线并开走，绕开真机的点屏幕投影。
     /// UI 测试用：非 AR 模式下没有真实平面，直接给一个选点结果验证确认面板。
     func previewTargetPicking() {
-        guard let worldRoot else { return }
         isDrawingRoute = false
         isScanningToPlace = false
         isPickingTarget = true
         let target = character.worldPosition ?? SIMD3<Float>(0, 0, 0)
         pickedTarget = target
-        planeScan.updateReticle(to: target, valid: true, in: worldRoot)
+        if let worldRoot {
+            planeScan.updateReticle(to: target, valid: true, in: worldRoot)
+        }
         hint = "位置已确认 · 选「放到这里」或「加入路线」"
         viewDebug = "截图测试 · 选点定位"
     }
