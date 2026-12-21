@@ -418,12 +418,15 @@ final class ARStageController: NSObject, ObservableObject {
             return
         }
 
-        // 扫描放置模式：只接受真实识别到的水平面，没扫到就提示继续扫。
+        // 扫描放置模式：用手指射线与"用户看到的青色平面"精确求交，
+        // 不用 ARView.raycast 的最近平面结果，避免点到别的平面或位置偏移。
         if isScanningToPlace {
-            guard let result = placement.placementOnDetectedPlane(at: point, in: arView) else {
+            guard let ray = placement.cameraRay(at: point, in: arView),
+                  let hit = planeScan.hitTest(origin: ray.origin, direction: ray.direction) else {
                 hint = "这里还没扫到桌面 · 缓慢移动手机出现青色网格后再点"
                 return
             }
+            let result = placement.placement(onPlaneAt: hit, in: arView)
             placeCharacter(at: result, in: arView)
             // 放置成功后退出扫描模式，恢复常规点击放置。
             isScanningToPlace = false
@@ -794,12 +797,48 @@ final class ARStageController: NSObject, ObservableObject {
     /// 场景挂在 worldRoot 下，相机/角色都不动。
     func showWeatherScene(_ mode: WeatherService.WeatherMode) {
         guard let worldRoot else { return }
-        // 场景放在角色旁边，而不是世界原点：用户可以把角色放在任意桌面上。
-        // 角色还没放时用原点右侧作为默认位置。
-        let center = (character.worldPosition ?? .zero) + SIMD3<Float>(0.13, 0, -0.02)
-        weatherScene.build(in: worldRoot, center: center)
+        let center = weatherSceneCenter()
+        if weatherScene.isBuilt {
+            weatherScene.move(to: center)
+        } else {
+            weatherScene.build(in: worldRoot, center: center)
+        }
         weatherScene.apply(mode: mode)
         hint = "3D 天气场景已显示 · 再点一次可隐藏"
+    }
+
+    /// 把海滩放在角色"相机右侧稍前方"，并尽量落在同一个已识别平面内。
+    /// 之前用固定世界偏移，角色一转身或换桌面，海滩就会跑到背后/桌外。
+    private func weatherSceneCenter() -> SIMD3<Float> {
+        let base = character.worldPosition ?? .zero
+        guard let arView else { return base + SIMD3<Float>(0.11, 0, 0.02) }
+
+        let camera = arView.cameraTransform.matrix
+        var right = SIMD3<Float>(camera.columns.0.x, 0, camera.columns.0.z)
+        if simd_length(right) < 0.001 {
+            right = SIMD3<Float>(1, 0, 0)
+        } else {
+            right = simd_normalize(right)
+        }
+        var forward = SIMD3<Float>(-camera.columns.2.x, 0, -camera.columns.2.z)
+        if simd_length(forward) < 0.001 {
+            forward = SIMD3<Float>(0, 0, -1)
+        } else {
+            forward = simd_normalize(forward)
+        }
+
+        var center = base + right * 0.11 + forward * 0.02
+        center.y = base.y
+
+        // 右侧放不下就试左侧；两侧都超出已识别平面时保持首选位置。
+        if !planeScan.contains(center) {
+            let alt = base - right * 0.09 + forward * 0.02
+            if planeScan.contains(alt) {
+                center = alt
+                center.y = base.y
+            }
+        }
+        return center
     }
 
     func hideWeatherScene() {

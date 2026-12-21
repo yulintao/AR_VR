@@ -58,6 +58,12 @@ final class WeatherSceneController {
         start()
     }
 
+    /// 角色移动或相机换角度后，把已建好的微缩场景挪到新的"角色右侧"。
+    func move(to center: SIMD3<Float>) {
+        guard let root else { return }
+        root.position = center
+    }
+
     func remove() {
         stop()
         root?.removeFromParent()

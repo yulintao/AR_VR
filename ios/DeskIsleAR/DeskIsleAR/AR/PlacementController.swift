@@ -124,6 +124,49 @@ struct PlacementController {
         )
     }
 
+    /// 屏幕点 -> 相机射线。供扫描放置与路线投影共用，
+    /// 保证"手指点哪里"和"世界命中哪里"是同一条射线。
+    func cameraRay(at point: CGPoint, in arView: ARView) -> (origin: SIMD3<Float>, direction: SIMD3<Float>)? {
+        guard let frame = arView.session.currentFrame else { return nil }
+        let camera = frame.camera.transform
+        let size = arView.bounds.size
+        let w = max(size.width, 1)
+        let h = max(size.height, 1)
+        let ndc = SIMD4<Float>(
+            Float(point.x / w) * 2 - 1,
+            1 - Float(point.y / h) * 2,
+            -1,
+            1
+        )
+        var cameraPoint = simd_mul(simd_inverse(frame.camera.projectionMatrix), ndc)
+        guard abs(cameraPoint.w) > 0.000001 else { return nil }
+        cameraPoint /= cameraPoint.w
+
+        let dirCamera = SIMD3<Float>(cameraPoint.x, cameraPoint.y, cameraPoint.z)
+        let col0 = camera.columns.0
+        let col1 = camera.columns.1
+        let col2 = camera.columns.2
+        let dirWorld = SIMD3<Float>(
+            col0.x * dirCamera.x + col1.x * dirCamera.y + col2.x * dirCamera.z,
+            col0.y * dirCamera.x + col1.y * dirCamera.y + col2.y * dirCamera.z,
+            col0.z * dirCamera.x + col1.z * dirCamera.y + col2.z * dirCamera.z
+        )
+        guard simd_length(dirWorld) > 0.0001 else { return nil }
+        let col3 = camera.columns.3
+        return (SIMD3<Float>(col3.x, col3.y, col3.z), simd_normalize(dirWorld))
+    }
+
+    /// 扫描放置专用：直接用手指射线与已识别平面的交点，不做任何平面吸附。
+    func placement(onPlaneAt point: SIMD3<Float>, in arView: ARView) -> Placement {
+        var transform = matrix_identity_float4x4
+        transform.columns.3 = SIMD4<Float>(point.x, point.y, point.z, 1)
+        return Placement(
+            transform: transform,
+            surface: .existingPlane,
+            distance: simd_length(point - arView.cameraTransform.translation)
+        )
+    }
+
     /// 画路线专用：把屏幕上的点精确投到角色脚下的水平面。
     ///
     /// 不用 `raycast` 的平面吸附：那会把路点吸到最近的墙面/别的平面上，
