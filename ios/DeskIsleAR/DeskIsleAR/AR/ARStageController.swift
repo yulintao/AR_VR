@@ -956,10 +956,11 @@ final class ARStageController: NSObject, ObservableObject {
         hint = routePoints.count < 2
             ? "路点 1：再选几个点连成路线"
             : "已选 \(routePoints.count) 个路点 · 可继续选或点「沿路线走」"
-        // 不清 pickedTarget：用户可能想在同一处确认后再放人物，但清掉圆盘避免误解。
+        // 保留选点模式让用户连续选路点：收起圆盘、清掉确认点，
+        // 面板回到"移动手指"提示，下一步点按即可确认下一个路点。
         planeScan.hideReticle()
         pickedTarget = nil
-        hint += "（选点已收起，可再次开启选点继续）"
+        hint += "（圆盘已收起，移动手指继续选下一个路点）"
     }
 
     private func finishTargetPicking() {
