@@ -749,7 +749,15 @@ final class ARStageController: NSObject, ObservableObject {
         } else {
             coaching?.activatesAutomatically = false
             coaching?.isHidden = true
-            hint = "点屏幕放置安娜丝塔夏"
+            // 取消扫描必须把 phase 还回去，否则会一直停在 .scanning，
+            // HUD 上「走动 / 跳舞」因为这些按钮要求 phase == .placed 而点不动。
+            if character.isPlaced {
+                phase = .placed
+                hint = "点她说话 · 单指转 · 双指移 · 跳舞按钮"
+            } else {
+                phase = .readyToPlace
+                hint = "点屏幕放置安娜丝塔夏"
+            }
         }
     }
 
