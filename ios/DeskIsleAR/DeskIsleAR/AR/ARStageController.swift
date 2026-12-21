@@ -827,12 +827,13 @@ final class ARStageController: NSObject, ObservableObject {
             forward = simd_normalize(forward)
         }
 
-        var center = base + right * 0.11 + forward * 0.02
+        // 0.13 m 能和小岛本身半径留出间隙，避免沙滩压到角色裙摆。
+        var center = base + right * 0.13 + forward * 0.03
         center.y = base.y
 
         // 右侧放不下就试左侧；两侧都超出已识别平面时保持首选位置。
         if !planeScan.contains(center) {
-            let alt = base - right * 0.09 + forward * 0.02
+            let alt = base - right * 0.11 + forward * 0.03
             if planeScan.contains(alt) {
                 center = alt
                 center.y = base.y
