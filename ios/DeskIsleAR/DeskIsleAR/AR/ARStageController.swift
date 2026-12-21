@@ -480,10 +480,10 @@ final class ARStageController: NSObject, ObservableObject {
         // 扫描放置模式：用手指射线与"用户看到的青色平面"精确求交，
         // 不用 ARView.raycast 的最近平面结果，避免点到别的平面或位置偏移。
         if isScanningToPlace {
-            guard let ray = placement.cameraRay(at: point, in: arView),
-                  let hit = planeScan.hitTest(origin: ray.origin, direction: ray.direction) else {
-                probe.rayOrigin = placement.cameraRay(at: point, in: arView)?.origin ?? .zero
-                probe.rayDirection = placement.cameraRay(at: point, in: arView)?.direction ?? .zero
+            let ray = placement.cameraRay(at: point, in: arView)
+            guard let ray, let hit = planeScan.hitTest(origin: ray.origin, direction: ray.direction) else {
+                probe.rayOrigin = ray?.origin ?? .zero
+                probe.rayDirection = ray?.direction ?? .zero
                 probe.planeHit = nil
                 probe.projectedHit = nil
                 probe.surface = "未命中平面"
