@@ -572,6 +572,9 @@ final class ARStageController: NSObject, ObservableObject {
             character.stopDance()
             hint = "跳完了"
         } else {
+            // 跳舞前必须停掉走路：否则 walk 的锚点位移/pivot 朝向每帧还在写，
+            // 会一边跳一边沿路线滑走，调试信息也一直显示 walking。
+            if isPatrolling { isPatrolling = false }
             character.playDance()
             speak("看好了。只跳这一次。")
         }
