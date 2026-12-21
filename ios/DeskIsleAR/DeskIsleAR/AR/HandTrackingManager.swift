@@ -90,13 +90,10 @@ final class HandTrackingManager {
         orientation: CGImagePropertyOrientation,
         completion: @escaping (HandSample?, Bool) -> Void
     ) {
-        CVPixelBufferRetain(pixelBuffer)
+        // Swift ARC 会自动管理 CVPixelBuffer 生命周期：闭包捕获后，
+        // 即使 ARKit 回调线程释放了 ARFrame，buffer 也会存活到异步检测结束。
         visionQueue.async { [weak self] in
-            guard let self else {
-                CVPixelBufferRelease(pixelBuffer)
-                return
-            }
-            defer { CVPixelBufferRelease(pixelBuffer) }
+            guard let self else { return }
             let now = CACurrentMediaTime()
             // 忙时直接丢弃本帧，避免积压；节流统一在队列内按单调时钟做。
             guard !self.busy, now - self.lastDetect >= self.interval else { return }
