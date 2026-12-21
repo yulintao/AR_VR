@@ -560,13 +560,14 @@ final class ARStageController: NSObject, ObservableObject {
             color: UIColor(red: 0.29, green: 0.80, blue: 0.66, alpha: 0.85),
             isMetallic: false
         )
+        // generateCylinder 是 iOS 18+，这里用细长方块兼容 iOS 17。
         let line = ModelEntity(
-            mesh: .generateCylinder(height: length, radius: 0.0015),
+            mesh: .generateBox(width: 0.003, height: length, depth: 0.003),
             materials: [material]
         )
         line.name = "route.segment"
         line.position = (a + b) / 2 + SIMD3<Float>(0, 0.005, 0)
-        // 圆柱默认沿 Y 轴，转到线段方向。
+        // 方块默认沿 Y 轴，转到线段方向。
         line.orientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: delta / length)
         routeMarkerAnchor?.addChild(line)
     }
