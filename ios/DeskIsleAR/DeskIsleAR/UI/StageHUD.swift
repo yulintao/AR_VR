@@ -15,6 +15,9 @@ struct StageHUD: View {
             topBar
             weatherCard
             Spacer()
+            if stage.showsPlacementDiagnostics {
+                placementDiagnosticsPanel
+            }
             if let line = stage.spokenLine {
                 lineBubble(line)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -264,6 +267,28 @@ struct StageHUD: View {
         .padding(.bottom, 12)
     }
 
+    // MARK: - 定位诊断
+
+    private var placementDiagnosticsPanel: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label("定位诊断", systemImage: "location.viewfinder")
+                    .font(.system(size: 11, weight: .semibold))
+                Spacer()
+                Button("关闭") { stage.togglePlacementDiagnostics() }
+                    .font(.system(size: 11))
+            }
+            Text(stage.placementDiagnostics)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(.yellow)
+                .textSelection(.enabled)
+        }
+        .foregroundStyle(.white)
+        .padding(10)
+        .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityIdentifier("debug.placement.text")
+    }
+
     // MARK: - 底部控制
 
     private var controls: some View {
@@ -353,6 +378,13 @@ struct StageHUD: View {
                 actionButton(title: "转3D", icon: "square.and.arrow.up.on.square") {
                     showsStudio = true
                 }
+
+                actionButton(title: stage.showsPlacementDiagnostics ? "关诊断" : "定位诊断",
+                             icon: "location",
+                             active: stage.showsPlacementDiagnostics) {
+                    stage.togglePlacementDiagnostics()
+                }
+                .accessibilityIdentifier("debug.placement.toggle")
             }
         }
         .padding(.bottom, 24)

@@ -36,6 +36,10 @@ final class ARStageController: NSObject, ObservableObject {
     @Published private(set) var viewDebug: String = ""
     /// 动画诊断：舞蹈剪辑来自独立资源、主资产剪辑还是纯程序化兜底。
     @Published private(set) var animationDebug: String = ""
+    /// 定位诊断面板：真机上核对"手指点哪里 → 射线命中哪里 → 角色/海滩落在哪里"。
+    /// 默认关闭，只在用户点「定位诊断」后显示，不影响正常界面。
+    @Published var showsPlacementDiagnostics = false
+    @Published private(set) var placementDiagnostics: String = "还没有点击记录"
     /// 图片追踪模式：角色站在一张现实里的图上，而不是靠平面点击。
     @Published private(set) var isImageTracking: Bool = false
     @Published var showsMesh: Bool = false {
@@ -79,6 +83,23 @@ final class ARStageController: NSObject, ObservableObject {
     private var worldRoot: Entity?
     private var activeReference: ARReferenceImage?
     private var placedImageAnchors: Set<UUID> = []
+    /// 最近一次点击的定位链路快照，供真机诊断面板核对偏移。
+    private struct PlacementProbe {
+        var screen: CGPoint = .zero
+        var rayOrigin: SIMD3<Float> = .zero
+        var rayDirection: SIMD3<Float> = .zero
+        var planeHit: SIMD3<Float>?
+        var projectedHit: CGPoint?
+        var routeHit: SIMD3<Float>?
+        var projectedRoute: CGPoint?
+        var character: SIMD3<Float>?
+        var beachCenter: SIMD3<Float>?
+        var beachOnPlane = false
+        var planeCount = 0
+        var surface = ""
+    }
+    private var probe = PlacementProbe()
+
     /// 手指拖拽旋转角色的状态。只在起点命中角色时接管手势。
     private var isRotatingCharacter = false
     private var lastPanX: CGFloat = 0
@@ -216,6 +237,41 @@ final class ARStageController: NSObject, ObservableObject {
         character.previewMove(right: 0.09, forward: 0.03)
         lastPlacement = character.worldTransform
         viewDebug = "截图测试 · \(character.interactionDebug)"
+    }
+
+    /// HUD「定位诊断」按钮：只切换面板，不改变任何 AR 行为。
+    func togglePlacementDiagnostics() {
+        showsPlacementDiagnostics.toggle()
+    }
+
+    /// 把定位链路快照格式化成一段可复制的中文文本。
+    /// 真机上如果"绿点不在手指位置"，对照 tap 与 projectedRoute 的像素差即可定位是射线还是投影问题。
+    private func refreshPlacementDiagnostics() {
+        func vec(_ v: SIMD3<Float>) -> String {
+            String(format: "(%.3f, %.3f, %.3f)", v.x, v.y, v.z)
+        }
+        func pt(_ p: CGPoint) -> String {
+            String(format: "(%.0f, %.0f)", p.x, p.y)
+        }
+        var lines: [String] = []
+        lines.append("点屏 \(pt(probe.screen)) · 平面 \(probe.planeCount) · \(probe.surface)")
+        lines.append("射线 o\(vec(probe.rayOrigin))")
+        lines.append("射线 d\(vec(probe.rayDirection))")
+        if let hit = probe.planeHit {
+            lines.append("平面命中 \(vec(hit))")
+            lines.append("回投屏幕 \(probe.projectedHit.map(pt) ?? "无")")
+        }
+        if let route = probe.routeHit {
+            lines.append("路点 \(vec(route))")
+            lines.append("路点回投 \(probe.projectedRoute.map(pt) ?? "无")")
+        }
+        if let character = probe.character {
+            lines.append("角色 \(vec(character))")
+        }
+        if let beach = probe.beachCenter {
+            lines.append("海滩 \(vec(beach)) · 平面内 \(probe.beachOnPlane ? "是" : "否")")
+        }
+        placementDiagnostics = lines.joined(separator: "\n")
     }
 
     /// UI 测试用：直接给一条往返路线并开走，绕开真机的点屏幕投影。
@@ -411,6 +467,9 @@ final class ARStageController: NSObject, ObservableObject {
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard let arView else { return }
         let point = recognizer.location(in: arView)
+        probe.screen = point
+        probe.planeCount = detectedPlaneCount
+        probe.character = character.worldPosition
 
         // 画路线模式：每次点桌面加一个路点，放一个可见的小圆点，不放置角色。
         if isDrawingRoute {
@@ -423,9 +482,21 @@ final class ARStageController: NSObject, ObservableObject {
         if isScanningToPlace {
             guard let ray = placement.cameraRay(at: point, in: arView),
                   let hit = planeScan.hitTest(origin: ray.origin, direction: ray.direction) else {
+                probe.rayOrigin = placement.cameraRay(at: point, in: arView)?.origin ?? .zero
+                probe.rayDirection = placement.cameraRay(at: point, in: arView)?.direction ?? .zero
+                probe.planeHit = nil
+                probe.projectedHit = nil
+                probe.surface = "未命中平面"
+                refreshPlacementDiagnostics()
                 hint = "这里还没扫到桌面 · 缓慢移动手机出现青色网格后再点"
                 return
             }
+            probe.rayOrigin = ray.origin
+            probe.rayDirection = ray.direction
+            probe.planeHit = hit
+            probe.projectedHit = arView.project(hit)
+            probe.surface = "扫描命中"
+            refreshPlacementDiagnostics()
             let result = placement.placement(onPlaneAt: hit, in: arView)
             placeCharacter(at: result, in: arView)
             // 放置成功后退出扫描模式，恢复常规点击放置。
@@ -445,9 +516,19 @@ final class ARStageController: NSObject, ObservableObject {
         }
 
         guard let result = placement.placement(at: point, in: arView) else {
+            probe.surface = "放置失败"
+            refreshPlacementDiagnostics()
             hint = isImageTracking ? "扫图模式：把镜头对准那张图" : "点屏幕上你想放的位置"
             return
         }
+        probe.surface = result.surface.rawValue
+        probe.planeHit = result.transform.translation
+        probe.projectedHit = arView.project(result.transform.translation)
+        if let ray = placement.cameraRay(at: point, in: arView) {
+            probe.rayOrigin = ray.origin
+            probe.rayDirection = ray.direction
+        }
+        refreshPlacementDiagnostics()
 
         placeCharacter(at: result, in: arView)
         hint = "放置中"
@@ -555,6 +636,14 @@ final class ARStageController: NSObject, ObservableObject {
         }
         routePoints.append(world)
         routeCount = routePoints.count
+        if let ray = placement.cameraRay(at: point, in: arView) {
+            probe.rayOrigin = ray.origin
+            probe.rayDirection = ray.direction
+        }
+        probe.routeHit = world
+        probe.projectedRoute = arView.project(world)
+        probe.surface = "画路线"
+        refreshPlacementDiagnostics()
         addRouteMarker(at: world, in: arView)
         if let previous {
             addRouteSegment(from: previous, to: world, in: arView)
@@ -839,6 +928,9 @@ final class ARStageController: NSObject, ObservableObject {
                 center.y = base.y
             }
         }
+        probe.beachCenter = center
+        probe.beachOnPlane = planeScan.contains(center)
+        refreshPlacementDiagnostics()
         return center
     }
 
