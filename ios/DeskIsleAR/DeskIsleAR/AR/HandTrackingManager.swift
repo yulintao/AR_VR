@@ -121,7 +121,7 @@ final class HandTrackingManager {
         viewSize: CGSize,
         orientation: CGImagePropertyOrientation
     ) -> HandSample? {
-        guard let indexTip = try? observation.recognizedPoint(.indexFingerTip),
+        guard let indexTip = try? observation.recognizedPoint(.indexTip),
               let thumbTip = try? observation.recognizedPoint(.thumbTip),
               indexTip.confidence > 0.2,
               thumbTip.confidence > 0.2 else { return nil }
@@ -138,6 +138,7 @@ final class HandTrackingManager {
         switch observation.chirality {
         case .left: handName = "左手"
         case .right: handName = "右手"
+        case .unknown: handName = "手"
         @unknown default: handName = "手"
         }
 
