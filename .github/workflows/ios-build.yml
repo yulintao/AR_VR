@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build:
     name: Build DeskIsleAR
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
 
     steps:
@@ -101,7 +101,7 @@ jobs:
 
   screenshot-test:
     name: Simulator Screenshot Test
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
 
     steps:
@@ -134,11 +134,14 @@ jobs:
         id: sim
         run: |
           set -euo pipefail
-          NAME=$(xcrun simctl list devices available -j \
-            | jq -r '.devices | to_entries[] | select(.key | startswith("com.apple.CoreSimulator.SimRuntime.iOS")) | .value[] | select(.isAvailable) | .name' \
+          # 选最新 iOS 运行时的可用模拟器（按 runtime key 降序取第一个）。
+          PICKED=$(xcrun simctl list devices available -j \
+            | jq -r '.devices | to_entries[] | select(.key | startswith("com.apple.CoreSimulator.SimRuntime.iOS")) | sort_by(.key) | reverse | .[0] as $rt | $rt.value[] | select(.isAvailable) | "\($rt.key)\t\(.name)"' \
             | head -1)
+          RUNTIME="${PICKED%%$'\t'*}"
+          NAME="${PICKED#*$'\t'}"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
-          echo "Using simulator: $NAME"
+          echo "Using latest iOS runtime: $RUNTIME / simulator: $NAME"
 
       - name: Boot iOS Simulator
         run: |
