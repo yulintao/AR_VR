@@ -22,7 +22,7 @@ enum ARStageCommand: String, CaseIterable {
         case .walk: return ["走动", "走路", "走走", "开始走", "walk"]
         case .stopWalk: return ["停止走动", "别走", "站住", "停下", "stop"]
         case .rotateLeft: return ["左转", "往左转", "转左边", "向左转"]
-        case .rotateRight: return ["右转", "往右转", "转右边", "向右转"]
+        case .rotateRight: return ["右转", "往右转", "转右边", "向右转", "转过来看看", "转过来", "转个身"]
         case .moveLeft: return ["左移", "往左移", "向左移动", "往左一点"]
         case .moveRight: return ["右移", "往右移", "向右移动", "往右一点"]
         case .reset: return ["重置", "复位", "重来", "重扫", "reset"]
