@@ -43,6 +43,8 @@ final class ARGestureMenu {
     private let buttonHeight: Float = 0.050
     private let buttonGap: Float = 0.012
     private let cameraDistance: Float = 0.42
+    /// 真机菜单整体上移，让下方的角色与指尖圆盘不被按钮挡住。
+    private let verticalOffset: Float = 0.10
     /// 悬停命中容差（屏幕点），让指尖不用绝对精准也能选中按钮。
     private let hitPadding: CGFloat = 12
 
@@ -53,7 +55,8 @@ final class ARGestureMenu {
         guard anchor == nil else { return }
         let container: AnchorEntity
         if testMode {
-            container = AnchorEntity(world: SIMD3<Float>(0, 0.16, 0.42))
+            // 截图测试相机在 (0, 0.22, 0.85)，把菜单抬到角色头顶上方、圆盘之上。
+            container = AnchorEntity(world: SIMD3<Float>(0, 0.30, 0.42))
         } else {
             container = AnchorEntity(.camera)
         }
@@ -62,8 +65,9 @@ final class ARGestureMenu {
         let spacing = buttonHeight + buttonGap
         for (index, action) in Action.allCases.enumerated() {
             let x: Float = 0
-            // 竖排：确认放置在上、加入路线居中、取消在下；真机略低于视线中心。
+            // 竖排：确认放置在上、加入路线居中、取消在下；真机整体上移让出角色与圆盘。
             let y = ((Float(Action.allCases.count) - 1) / 2 - Float(index)) * spacing
+                + (testMode ? 0 : verticalOffset)
             let z = testMode ? 0 : -cameraDistance
             let normal = Self.material(for: action, active: false)
             let active = Self.material(for: action, active: true)
