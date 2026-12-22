@@ -64,14 +64,21 @@ final class ARGestureMenu {
     /// 按钮尺寸与间距（米）：竖排放在相机前方 0.42 m。
     /// 宽高比 2.5:1 与标签纹理 360×144 一致，避免中文被拉伸；
     /// 竖排而非横排，确保竖屏窄视场里按钮都完整落在画面内、指尖好点。
-    private let buttonWidth: Float = 0.125
-    private let buttonGap: Float = 0.009
-    /// 真机菜单整体上移，让下方的角色与指尖圆盘不被按钮挡住。
-    private let verticalOffset: Float = 0.10
+    private var buttonWidth: Float { actions.count >= 5 ? 0.105 : 0.125 }
+    private var buttonGap: Float { actions.count >= 5 ? 0.006 : 0.009 }
+    /// 真机菜单整体上移，让下方的角色与指尖圆盘不被按钮挡住；
+    /// 5 个按钮时整体更紧凑，避免竖屏顶部被裁切。
+    private var verticalOffset: Float { actions.count >= 5 ? 0.07 : 0.10 }
     /// 悬停命中容差（屏幕点），让指尖不用绝对精准也能选中按钮。
     private let hitPadding: CGFloat = 12
 
-    private var buttonHeight: Float { actions.count > 3 ? 0.038 : 0.050 }
+    private var buttonHeight: Float {
+        switch actions.count {
+        case 5...: return 0.030
+        case 4: return 0.038
+        default: return 0.050
+        }
+    }
 
     var isShown: Bool { anchor != nil }
 
@@ -85,8 +92,10 @@ final class ARGestureMenu {
         }
         let container: AnchorEntity
         if testMode {
-            // 截图测试相机在 (0, 0.22, 0.85)，把菜单抬到角色头顶上方、圆盘之上。
-            container = AnchorEntity(world: SIMD3<Float>(0, 0.30, 0.42))
+            // 截图测试相机在 (0, 0.22, 0.85)，把菜单抬到角色头顶上方、圆盘之上；
+            // 5 按钮时菜单更高，锚点略降以免顶部按钮出画。
+            container = AnchorEntity(world: SIMD3<Float>(
+                0, actions.count >= 5 ? 0.26 : 0.30, 0.42))
         } else {
             container = AnchorEntity(.camera)
         }
@@ -100,7 +109,10 @@ final class ARGestureMenu {
     func setActions(_ actions: [Action], in arView: ARView?) {
         guard actions != self.actions else { return }
         self.actions = actions
-        guard let arView, anchor != nil else { return }
+        guard let arView, let anchor else { return }
+        if testMode {
+            anchor.position = SIMD3<Float>(0, actions.count >= 5 ? 0.26 : 0.30, 0.42)
+        }
         rebuildButtons(in: arView)
     }
 
