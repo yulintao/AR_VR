@@ -133,9 +133,11 @@ final class ARGestureMenu {
         } else {
             mat.color.tint = active ? action.accent : UIColor.black.withAlphaComponent(0.72)
         }
-        mat.blending = .transparent(opacity: 1)
-        // 菜单浮在摄像头画面最前，不被真实物体遮挡，保证始终可点。
-        mat.readsDepth = false
+        mat.blending = .transparent(opacity: .init(floatLiteral: 1.0))
+        // 菜单浮在摄像头画面最前，不被真实物体遮挡，保证始终可点（iOS 18+ 支持 readsDepth）。
+        if #available(iOS 18.0, *) {
+            mat.readsDepth = false
+        }
         return mat
     }
 
