@@ -37,6 +37,7 @@ final class ARGestureMenu {
         case diagnostics = "定位诊断"
         case imageTracking = "扫图"
         case ai = "AI口令"
+        case voice = "语音操控"
         case photo = "拍照造"
         case mocap = "面部动捕"
         case studio = "转3D"
@@ -53,7 +54,7 @@ final class ARGestureMenu {
                 return UIColor(red: 0.62, green: 0.86, blue: 1.00, alpha: 1)
             case .move, .mocap, .back:
                 return UIColor(red: 0.78, green: 0.68, blue: 1.00, alpha: 1)
-            case .dance, .ai:
+            case .dance, .ai, .voice:
                 return UIColor(red: 1.00, green: 0.72, blue: 0.88, alpha: 1)
             case .walk, .more:
                 return UIColor(red: 0.55, green: 0.95, blue: 0.66, alpha: 1)
@@ -73,7 +74,8 @@ final class ARGestureMenu {
         [.rotate, .move, .dance, .walk, .next],
         [.back, .weather, .reset, .planes, .next],
         [.back, .diagnostics, .imageTracking, .ai, .next],
-        [.back, .photo, .mocap, .studio, .cancel],
+        [.back, .photo, .mocap, .studio, .voice],
+        [.back, .voice, .cancel],
     ]
 
     private struct Button {

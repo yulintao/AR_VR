@@ -199,6 +199,13 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(debug.label.contains("天色如何"), "Siri 闲聊回应不对：\(debug.label)")
         capture("24-siri-dialogue-chat", window)
 
+        // 语音操控 iPhone AI：识别出的话 → 端侧 AI 解析 → 角色动作 + 嘴边气泡。
+        app.buttons["test.voiceAI"].tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertTrue(debug.label.contains("语音·"), "语音 AI 没有走端侧链路：\(debug.label)")
+        XCTAssertTrue(debug.label.contains("转过来看看"), "语音识别文本没有显示：\(debug.label)")
+        capture("25-voice-ai-command", window)
+
         // 全手势操作：从任意情境进「更多」→ 翻页 → 执行场景/路线动作，全程不进 2D 菜单。
         app.buttons["test.gestureMore"].tap()
         Thread.sleep(forTimeInterval: 0.3)

@@ -23,6 +23,8 @@ targets:
         NSCameraUsageDescription: 用于在相机画面中叠加 3D 角色，以及拍一张照片生成新角色。照片只会发到你配置的自建服务。
         NSPhotoLibraryUsageDescription: 选择一张照片用来生成 3D 角色。
         NSLocationWhenInUseUsageDescription: 只用于获取当前位置附近城市的天气预报，不会上传或保存位置。
+        NSMicrophoneUsageDescription: 用语音操控 AR 人物；语音优先在本机识别，不上传。
+        NSSpeechRecognitionUsageDescription: 把你说的话转成文字，再交给 iPhone 端侧 AI 解析成人物动作。
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true

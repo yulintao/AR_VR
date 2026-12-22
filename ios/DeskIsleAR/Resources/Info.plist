@@ -8,6 +8,10 @@
 <dict>
 	<key>NSCameraUsageDescription</key>
 	<string>用于在相机画面中叠加 3D 角色。画面只在本机处理，不会上传。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>用语音操控 AR 人物；语音优先在本机识别，不上传。</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>把你说的话转成文字，再交给 iPhone 端侧 AI 解析成人物动作。</string>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>arkit</string>

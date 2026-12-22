@@ -119,6 +119,8 @@ struct StageHUD: View {
                             .accessibilityIdentifier("test.siriDialogue")
                         Button("问天气") { stage.previewSiriConversation("今天天气怎么样") }
                             .accessibilityIdentifier("test.siriWeather")
+                        Button("语音AI") { stage.previewVoiceInput("转过来看看") }
+                            .accessibilityIdentifier("test.voiceAI")
                     }
                     HStack(spacing: 10) {
                         Button("正0") { stage.previewSetYaw(0) }
@@ -290,6 +292,24 @@ struct StageHUD: View {
     /// 「说话」「天气预报」已按要求移除：说话可直接点角色，天气看顶部卡片。
     private var controls: some View {
         HStack(spacing: 10) {
+            // 语音操控：说话 → iPhone 端侧 AI → 角色动作 + 嘴边气泡。
+            Button {
+                stage.toggleVoiceControl()
+            } label: {
+                Image(systemName: stage.isVoiceListening ? "mic.fill" : "mic")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(stage.isVoiceListening ? .black : .white)
+                    .frame(width: 44, height: 44)
+                    .background(
+                        stage.isVoiceListening
+                            ? YinYueProfile.silver
+                            : .black.opacity(0.55),
+                        in: Circle()
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("voice.toggle")
+
             // AR 常驻手势小按钮：一点开关手势，无需进菜单切换。
             Button {
                 stage.isGesturePlacement.toggle()
@@ -340,6 +360,7 @@ struct StageHUD: View {
 
     /// 菜单按钮上显示当前正在进行的操作，不用展开菜单也能知道状态。
     private var menuStatus: String? {
+        if stage.isVoiceListening { return "语音聆听" }
         if stage.isGesturePlacement { return "手势放置" }
         if stage.isScanningToPlace { return "扫描放置" }
         if stage.isDrawingRoute { return "画路线" }
@@ -439,6 +460,9 @@ struct StageHUD: View {
                     }
 
                     menuSection("工具") {
+                        menuRow("语音操控 iPhone AI", icon: "mic.fill", id: "menu.voice") {
+                            stage.toggleVoiceControl()
+                        }
                         menuRow("AI 口令 / Siri", icon: "sparkles", id: "menu.ai") {
                             openMenuChild { showsAICommand = true }
                         }

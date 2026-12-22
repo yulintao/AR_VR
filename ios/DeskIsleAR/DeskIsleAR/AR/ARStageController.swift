@@ -107,6 +107,11 @@ final class ARStageController: NSObject, ObservableObject {
     /// Siri / AI 对话气泡：贴在角色嘴边，随角色和相机移动。
     private let speechBubble = ARSpeechBubble()
     private var bubbleTask: Task<Void, Never>?
+    /// 本机语音识别：说话 → iPhone 端侧 AI 解析 → 角色动作 + 嘴边气泡。
+    private let voiceInput = ARVoiceInputService()
+    @Published private(set) var isVoiceListening: Bool = false
+    @Published private(set) var voiceStatus: String = ""
+    @Published private(set) var voiceTranscript: String = ""
     /// 最近一次对话的用户原句与角色回应，HUD / UI 测试核对用。
     @Published private(set) var dialogueUtterance: String = ""
     @Published private(set) var dialogueReply: String = ""
@@ -114,7 +119,7 @@ final class ARStageController: NSObject, ObservableObject {
     private let gestureActionsThatHideMenu: Set<ARGestureMenu.Action> = [
         .place, .cancel, .dance, .walk, .routeWalk, .clearRoute,
         .weather, .reset, .planes, .diagnostics, .imageTracking,
-        .ai, .photo, .mocap, .studio, .done,
+        .ai, .voice, .photo, .mocap, .studio, .done,
     ]
     /// 手势检测。内部把 Vision 放到后台队列异步跑，只把结果抛回主线程。
     nonisolated(unsafe) private let handTracker = HandTrackingManager()
@@ -460,6 +465,52 @@ final class ARStageController: NSObject, ObservableObject {
         ARCommandBus.shared.dispatchConversation(text, reply: reply, source: "Siri")
     }
 
+    /// 麦克风按钮：开始/停止语音操控角色。识别结果走 iPhone 端侧 AI。
+    func toggleVoiceControl() {
+        if voiceInput.isListening {
+            voiceInput.stop()
+            isVoiceListening = false
+            voiceStatus = voiceInput.status
+            return
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let started = await self.voiceInput.start { [weak self] spoken in
+                Task { @MainActor in
+                    self?.runVoiceAICommand(spoken)
+                }
+            }
+            self.isVoiceListening = started
+            self.voiceStatus = self.voiceInput.status
+        }
+    }
+
+    /// 语音识别最终文本 → Foundation Models（iPhone AI）解析 → 角色动作 + 嘴边气泡。
+    private func runVoiceAICommand(_ text: String) {
+        isVoiceListening = false
+        voiceTranscript = text
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let (_, source) = await ARAICommandService.handle(text)
+            let reply = ARConversationService.reply(for: text, source: source)
+            self.voiceStatus = "语音已执行 · \(text)"
+            self.showDialogue(utterance: text, reply: reply, source: "语音·\(source)")
+        }
+    }
+
+    /// UI 测试用：跳过麦克风，直接把一句“识别出的话”送进同一条 AI 链路。
+    func previewVoiceInput(_ text: String) {
+        voiceTranscript = text
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            // 模拟器首次加载端侧模型太慢，预览走确定性关键词路径。
+            let (_, source) = await ARAICommandService.handle(text, allowsFoundationModels: false)
+            let reply = ARConversationService.reply(for: text, source: source)
+            self.voiceStatus = "语音已执行 · \(text)"
+            self.showDialogue(utterance: text, reply: reply, source: "语音·\(source)")
+        }
+    }
+
     /// UI 测试用：非 AR 模式没有摄像头画面跑 Vision，直接模拟"指尖落点 + 3D 悬浮菜单"。
     /// 只显示指尖小圆盘，不再显示旧的大平面圆盘。
     func previewGesturePlacement(hand: String = "右手", confidence: Float = 0.92) {
@@ -783,6 +834,8 @@ final class ARStageController: NSObject, ObservableObject {
     func resetScene() {
         lineTask?.cancel()
         bubbleTask?.cancel()
+        voiceInput.stop()
+        isVoiceListening = false
         speechBubble.hide()
         dialogueUtterance = ""
         dialogueReply = ""
@@ -1574,6 +1627,7 @@ final class ARStageController: NSObject, ObservableObject {
         case .diagnostics: togglePlacementDiagnostics()
         case .imageTracking: gestureSheetRequest = "marker"
         case .ai: gestureSheetRequest = "ai"
+        case .voice: toggleVoiceControl()
         case .photo: gestureSheetRequest = "photo"
         case .mocap: gestureSheetRequest = "mocap"
         case .studio: gestureSheetRequest = "studio"
