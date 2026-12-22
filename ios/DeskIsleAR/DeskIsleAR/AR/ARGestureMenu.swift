@@ -230,7 +230,8 @@ final class ARGestureMenu {
 
     /// UI 测试用：返回当前按钮中心的屏幕坐标，用来注入真实投影路径的悬停测试点。
     func buttonCenters(in arView: ARView?) -> [(action: Action, point: CGPoint)] {
-        hitBoxes(in: arView).map { ($0.action, $0.center) }
+        guard let arView else { return [] }
+        return hitBoxes(in: arView).map { ($0.action, $0.center) }
     }
 
     private func hitBoxes(in arView: ARView) -> [HitBox] {
