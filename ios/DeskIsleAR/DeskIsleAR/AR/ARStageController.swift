@@ -553,6 +553,26 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试 · 手势悬停 \(action.rawValue)"
     }
 
+    /// UI 测试用：走真实 ARView 投影路径验证按钮命中。
+    /// 取当前菜单第一个按钮中心、故意偏移几像素，仍应命中同一个按钮。
+    func previewGestureMenuHitTest() {
+        guard isGesturePlacement else { return }
+        if !gestureMenu.isVisible { showGestureMenu(hand: gestureHandName) }
+        guard let arView,
+              let first = gestureMenu.buttonCenters(in: arView).first else { return }
+        let point = CGPoint(x: first.point.x + 3, y: first.point.y + 2)
+        let hovered = gestureMenu.hoverAction(at: point, in: arView)
+        gestureHoverAction = hovered
+        gestureMenu.setHighlighted(hovered)
+        let ok = hovered == first.action
+        gestureStatus = ok
+            ? "\(gestureHandName)悬停「\(first.action.rawValue)」· 捏合选择"
+            : "菜单命中测试偏移"
+        viewDebug = ok
+            ? "截图测试 · 菜单命中测试通过（\(first.action.rawValue)）"
+            : "截图测试 · 菜单命中测试失败"
+    }
+
     /// UI 测试用：模拟在 AR 里捏一下空气唤出/收起 3D 菜单。
     func previewGestureMenuToggle() {
         guard isGesturePlacement else { return }
@@ -702,11 +722,49 @@ final class ARStageController: NSObject, ObservableObject {
         }
         let trackingOK = tracked.x > 235 && tracked.x < 265
 
+        // 8. 屏幕空间外推：只沿指尖方向前移几像素，且不会因手大而冲过头。
+        let screenExt = HandTrackingManager.extrapolatedScreenTip(
+            indexTip: CGPoint(x: 200, y: 300), indexMCP: CGPoint(x: 180, y: 260))
+        let screenExtOK = screenExt.x > 200 && screenExt.y > 300
+            && screenExt.x < 209 && screenExt.y < 309
+            && hypot(screenExt.x - 200, screenExt.y - 300) <= 8.01
+
+        // 9. 菜单命中：重叠判定区取最近中心；当前高亮有迟滞；远离菜单不误高亮。
+        let boxes: [ARGestureMenu.HitBox] = [
+            .init(action: .place, center: CGPoint(x: 180, y: 200), size: CGSize(width: 80, height: 60)),
+            .init(action: .route, center: CGPoint(x: 180, y: 240), size: CGSize(width: 80, height: 60)),
+            .init(action: .cancel, center: CGPoint(x: 180, y: 280), size: CGSize(width: 80, height: 60)),
+        ]
+        let hitRoute = ARGestureMenu.resolveHover(
+            at: CGPoint(x: 180, y: 238), boxes: boxes, previous: nil)
+        let hitStable = ARGestureMenu.resolveHover(
+            at: CGPoint(x: 180, y: 222), boxes: boxes, previous: .place)
+        let hitMiss = ARGestureMenu.resolveHover(
+            at: CGPoint(x: 20, y: 700), boxes: boxes, previous: nil)
+        let menuHitOK = hitRoute == .route && hitStable == .place && hitMiss == nil
+
+        // 10. 双手切换：锁定手跳远、另一只手贴着上次指尖时立即换手。
+        let tSwitch = HandTrackingManager()
+        let nearRight = HandTrackingManager.HandSample(
+            fingertip: CGPoint(x: 150, y: 300), confidence: 0.90,
+            handName: "右手", pinchRatio: 0.8)
+        let nearLeft = HandTrackingManager.HandSample(
+            fingertip: CGPoint(x: 152, y: 302), confidence: 0.88,
+            handName: "左手", pinchRatio: 0.8)
+        _ = tSwitch.selectHand(from: [nearRight, nearLeft],
+                               lastTip: CGPoint(x: 150, y: 300))
+        let farRight = HandTrackingManager.HandSample(
+            fingertip: CGPoint(x: 320, y: 100), confidence: 0.92,
+            handName: "右手", pinchRatio: 0.8)
+        let handSwitchOK = tSwitch.selectHand(
+            from: [farRight, nearLeft], lastTip: CGPoint(x: 152, y: 302))?.handName == "左手"
+
         let ok = pinchScales && smoothing && hysteresis && handFollow
             && mappingOK && screenOK && extrapolateOK && trackingOK
+            && screenExtOK && menuHitOK && handSwitchOK
         viewDebug = ok
-            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/轨迹预测/防连发/手跟随/坐标映射/指尖外推）"
-            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) track=\(trackingOK) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK)"
+            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/轨迹预测/防连发/手跟随/坐标映射/指尖外推/菜单命中/双手切换）"
+            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) track=\(trackingOK) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK) screenExt=\(screenExtOK) menu=\(menuHitOK) switch=\(handSwitchOK)"
     }
 
     /// UI 测试用：给一条带高度变化的折线路线并开走，验证 3D 跟随（含 Y 方向）。
@@ -1584,8 +1642,8 @@ final class ARStageController: NSObject, ObservableObject {
         if let hit {
             // 小幅抖动平滑，大幅换平面/换手立刻跟上，避免圆盘在桌面与地面之间拖一条线。
             let stable: SIMD3<Float>
-            if let prev = smoothedReticle, simd_distance(prev, hit) < 0.18 {
-                stable = simd_mix(prev, hit, SIMD3<Float>(repeating: 0.62))
+            if let prev = smoothedReticle, simd_distance(prev, hit) < 0.14 {
+                stable = simd_mix(prev, hit, SIMD3<Float>(repeating: 0.75))
             } else {
                 stable = hit
             }

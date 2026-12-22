@@ -65,10 +65,12 @@ final class HandTrackingManager {
     private var tipVelocity: CGPoint = .zero
     private var lastSampleTime: CFTimeInterval = 0
     private var smoothedHand: String = ""
-    /// 位置残差增益：越小越稳，越大越跟手。
-    private let alpha: CGFloat = 0.62
+    /// 位置残差增益：静止时压抖、快速移动时跟手，按残差在两者之间自适应。
+    private let alphaIdle: CGFloat = 0.52
+    private let alphaMoving: CGFloat = 0.86
     /// 速度增益：用前几帧运动趋势预测下一帧，抵消 15fps 检测带来的拖尾。
-    private let beta: CGFloat = 0.22
+    private let betaIdle: CGFloat = 0.18
+    private let betaMoving: CGFloat = 0.28
     /// 超过 220pt 的瞬移视为换手/误检，直接重置，不拖尾。
     private let jumpResetPixels: CGFloat = 220
     /// 速度上限，防止偶发误检把圆盘甩出屏幕。
@@ -158,6 +160,10 @@ final class HandTrackingManager {
             y: prev.y + tipVelocity.y * dt
         )
         let residual = CGPoint(x: raw.x - predicted.x, y: raw.y - predicted.y)
+        // 残差越大说明手指正在快速移动，立刻提高增益跟手；静止时回到低增益压抖。
+        let responsiveness = min(max((hypot(residual.x, residual.y) - 4) / 36, 0), 1)
+        let alpha = alphaIdle + (alphaMoving - alphaIdle) * responsiveness
+        let beta = betaIdle + (betaMoving - betaIdle) * responsiveness
         let next = CGPoint(
             x: predicted.x + alpha * residual.x,
             y: predicted.y + alpha * residual.y
@@ -166,6 +172,13 @@ final class HandTrackingManager {
             x: tipVelocity.x + beta * residual.x / dt,
             y: tipVelocity.y + beta * residual.y / dt
         )
+        // 方向反转时旧速度会把圆盘推过靶心，直接按新残差重设对应轴的速度。
+        if tipVelocity.x * residual.x < 0, abs(residual.x) > 6 {
+            velocity.x = residual.x / dt * 0.5
+        }
+        if tipVelocity.y * residual.y < 0, abs(residual.y) > 6 {
+            velocity.y = residual.y / dt * 0.5
+        }
         let speed = hypot(velocity.x, velocity.y)
         if speed > maxTipSpeed {
             let k = maxTipSpeed / speed
@@ -187,9 +200,23 @@ final class HandTrackingManager {
     }
 
     /// 同手优先，但锁定手不在时立刻切到当前置信度最高的手，绝不返回 nil 冻结圆盘。
-    func selectHand(from candidates: [HandSample]) -> HandSample? {
+    /// 传入 `lastTip` 时，如果锁定手明显跳远而另一只手正好贴着上一次指尖位置，
+    /// 就主动换手——避免双手入画后圆盘被先锁定的那只手带走。
+    func selectHand(from candidates: [HandSample], lastTip: CGPoint? = nil) -> HandSample? {
         guard !candidates.isEmpty else { return nil }
         if !lockedHand.isEmpty, let same = candidates.first(where: { $0.handName == lockedHand }) {
+            if let lastTip,
+               let other = candidates.first(where: { $0.handName != lockedHand }),
+               other.confidence >= same.confidence - 0.10 {
+                let sameDistance = hypot(same.fingertip.x - lastTip.x,
+                                         same.fingertip.y - lastTip.y)
+                let otherDistance = hypot(other.fingertip.x - lastTip.x,
+                                          other.fingertip.y - lastTip.y)
+                if sameDistance > 120, otherDistance < 60 {
+                    lockedHand = other.handName
+                    return other
+                }
+            }
             return same
         }
         let best = candidates.max { $0.confidence < $1.confidence }!
@@ -282,6 +309,25 @@ final class HandTrackingManager {
         return CGPoint(x: indexTip.x + dx * factor, y: indexTip.y + dy * factor)
     }
 
+    /// 在屏幕空间沿「掌指关节 → 指尖」方向外推，补偿 Vision 把点落在指尖偏后的偏差。
+    /// 与归一化空间外推相比，竖屏下 x/y 尺度不同也不会把光标往某一轴拉偏；
+    /// 同时用 maxOffset 限制像素偏移，避免手很大时冲过指尖。
+    static func extrapolatedScreenTip(
+        indexTip: CGPoint,
+        indexMCP: CGPoint?,
+        factor: CGFloat = 0.07,
+        maxOffset: CGFloat = 8
+    ) -> CGPoint {
+        guard let mcp = indexMCP else { return indexTip }
+        let dx = indexTip.x - mcp.x
+        let dy = indexTip.y - mcp.y
+        let distance = hypot(dx, dy)
+        guard distance > 12 else { return indexTip }
+        let offset = min(distance * factor, maxOffset)
+        return CGPoint(x: indexTip.x + dx / distance * offset,
+                       y: indexTip.y + dy / distance * offset)
+    }
+
     /// 掌宽归一化的捏合比例。indexMCP/littleMCP 不可用时退回到"画幅宽度 22%"的近似掌宽。
     static func pinchRatio(
         indexTip: CGPoint,
@@ -361,7 +407,7 @@ final class HandTrackingManager {
                 candidates.append(sample)
             }
         }
-        guard let chosen = selectHand(from: candidates) else { return nil }
+        guard let chosen = selectHand(from: candidates, lastTip: smoothedTip) else { return nil }
         var result = chosen
         result.fingertip = smoothedTip(
             for: chosen.fingertip,
@@ -391,13 +437,17 @@ final class HandTrackingManager {
         let mcpB: CGPoint? = (littleMCP.map { $0.confidence > 0.2 } == true)
             ? CGPoint(x: CGFloat(littleMCP!.location.x), y: CGFloat(littleMCP!.location.y)) : nil
 
-        let tipNorm = Self.extrapolatedTip(indexTip: indexNorm, indexMCP: mcpA)
-        let screen = Self.screenPoint(
-            from: tipNorm,
+        let tipScreen = Self.screenPoint(
+            from: indexNorm,
             display: display,
             viewSize: viewSize,
             orientation: orientation
         )
+        let mcpScreen = mcpA.map {
+            Self.screenPoint(from: $0, display: display,
+                             viewSize: viewSize, orientation: orientation)
+        }
+        let screen = Self.extrapolatedScreenTip(indexTip: tipScreen, indexMCP: mcpScreen)
 
         let pinch: Float
         if let thumbTip = try? observation.recognizedPoint(.thumbTip), thumbTip.confidence > 0.2 {

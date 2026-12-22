@@ -101,6 +101,8 @@ struct StageHUD: View {
                     HStack(spacing: 6) {
                         Button("唤出") { stage.previewGestureMenuToggle() }
                             .accessibilityIdentifier("test.gestureMenuToggle")
+                        Button("命中") { stage.previewGestureMenuHitTest() }
+                            .accessibilityIdentifier("test.gestureMenuHit")
                         Button("更多") { stage.previewGestureMenuPinch("更多") }
                             .accessibilityIdentifier("test.gestureMore")
                         Button("下一页") { stage.previewGestureMenuPinch("下一页") }

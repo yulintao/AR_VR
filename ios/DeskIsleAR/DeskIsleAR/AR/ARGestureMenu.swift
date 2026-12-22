@@ -102,7 +102,8 @@ final class ARGestureMenu {
     /// 5 个按钮时整体更紧凑，避免竖屏顶部被裁切。
     private var verticalOffset: Float { actions.count >= 5 ? 0.07 : 0.10 }
     /// 悬停命中容差（屏幕点），让指尖不用绝对精准也能选中按钮。
-    private let hitPadding: CGFloat = 12
+    /// 容差不能太大，否则相邻按钮判定区重叠、捏合时选错动作。
+    private let hitPadding: CGFloat = 9
 
     private var buttonHeight: Float {
         switch actions.count {
@@ -187,15 +188,55 @@ final class ARGestureMenu {
         }
     }
 
-    /// 指尖屏幕坐标是否落在某个 3D 按钮上：把按钮四角投影到屏幕求命中矩形。
-    /// 5 按钮菜单里单个按钮很小，纯矩形判定容易“差一点没选中”，所以再加一层
-    /// 最近按钮中心的距离兜底，让指尖落在按钮边缘附近也能稳定选中。
+    /// 按钮命中区域（已经含屏幕容差），供纯逻辑命中测试与 UI 测试自检复用。
+    struct HitBox {
+        let action: Action
+        let center: CGPoint
+        let size: CGSize
+    }
+
+    /// 纯逻辑悬停判定：按「相对半宽/半高的最大偏离」排序，而不是返回第一个命中的矩形。
+    /// 竖排按钮的容差区会重叠，取最近中心才能避免捏合时选到相邻动作。
+    /// 迟滞：当前高亮按钮仍在容差内、且新候选没有明显更近时保持原选择，防止抖动手指反复跳选。
+    static func resolveHover(at point: CGPoint, boxes: [HitBox], previous: Action?) -> Action? {
+        func distance(_ box: HitBox) -> CGFloat {
+            let hw = max(box.size.width / 2, 1)
+            let hh = max(box.size.height / 2, 1)
+            return max(abs(point.x - box.center.x) / hw,
+                       abs(point.y - box.center.y) / hh)
+        }
+
+        let candidates = boxes
+            .map { ($0, distance($0)) }
+            .filter { $0.1 <= 1.25 }
+            .sorted { $0.1 < $1.1 }
+        guard let best = candidates.first else { return nil }
+
+        if let previous,
+           let current = candidates.first(where: { $0.0.action == previous }),
+           current.1 <= 1.15, best.1 > current.1 * 0.80 {
+            return previous
+        }
+        return best.0.action
+    }
+
+    /// 指尖屏幕坐标是否落在某个 3D 按钮上：把按钮四角投影到屏幕求命中矩形，
+    /// 再用 `resolveHover` 做最近中心 + 迟滞判定。
     func hoverAction(at screenPoint: CGPoint, in arView: ARView?) -> Action? {
         guard let arView, isVisible else { return nil }
+        let boxes = hitBoxes(in: arView)
+        return Self.resolveHover(at: screenPoint, boxes: boxes, previous: highlighted)
+    }
+
+    /// UI 测试用：返回当前按钮中心的屏幕坐标，用来注入真实投影路径的悬停测试点。
+    func buttonCenters(in arView: ARView?) -> [(action: Action, point: CGPoint)] {
+        hitBoxes(in: arView).map { ($0.action, $0.center) }
+    }
+
+    private func hitBoxes(in arView: ARView) -> [HitBox] {
         let hw = buttonWidth / 2
         let hh = buttonHeight / 2
-        var hitboxes: [(action: Action, rect: CGRect)] = []
-
+        var boxes: [HitBox] = []
         for button in buttons {
             let corners = [
                 SIMD3<Float>(-hw, -hh, 0),
@@ -210,27 +251,16 @@ final class ARGestureMenu {
             let minY = projected.map(\.y).min()!
             let maxY = projected.map(\.y).max()!
             let buttonSize = min(maxX - minX, maxY - minY)
-            let pad = max(hitPadding, buttonSize * 0.28)
-            let rect = CGRect(x: minX - pad, y: minY - pad,
-                              width: maxX - minX + pad * 2,
-                              height: maxY - minY + pad * 2)
-            hitboxes.append((button.action, rect))
-            if rect.contains(screenPoint) { return button.action }
+            // 容差随按钮尺寸自适应但设上限，小按钮不会因为固定 12pt 而互相吃掉判定区。
+            let pad = min(hitPadding, buttonSize * 0.18)
+            boxes.append(HitBox(
+                action: button.action,
+                center: CGPoint(x: (minX + maxX) / 2, y: (minY + maxY) / 2),
+                size: CGSize(width: maxX - minX + pad * 2,
+                             height: maxY - minY + pad * 2)
+            ))
         }
-
-        // 兜底：离哪个按钮中心最近就选哪个，但距离超过按钮尺寸 + 12pt 时不响应，
-        // 避免指向桌面时也误高亮菜单。
-        var best: (action: Action, distance: CGFloat)?
-        for box in hitboxes {
-            let center = CGPoint(x: box.rect.midX, y: box.rect.midY)
-            let distance = hypot(screenPoint.x - center.x, screenPoint.y - center.y)
-            let limit = max(box.rect.width, box.rect.height) / 2 + 12
-            guard distance <= limit else { continue }
-            if best == nil || distance < best!.distance {
-                best = (box.action, distance)
-            }
-        }
-        return best?.action
+        return boxes
     }
 
     // MARK: - 内部

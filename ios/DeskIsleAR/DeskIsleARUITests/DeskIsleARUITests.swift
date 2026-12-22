@@ -102,6 +102,14 @@ final class DeskIsleARUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.3)
         XCTAssertTrue(status.label.contains("已唤出 3D 菜单"), "捏合没有唤出菜单：\(status.label)")
         capture("14-gesture-menu-summoned", window)
+
+        // 真实 ARView 投影路径：故意偏离按钮中心几像素，仍应命中同一个按钮。
+        app.buttons["test.gestureMenuHit"].tap()
+        Thread.sleep(forTimeInterval: 0.2)
+        XCTAssertTrue(debug.label.contains("菜单命中测试通过"),
+                      "3D 菜单按钮命中偏移：\(debug.label)")
+        capture("14-gesture-menu-hit", window)
+
         app.buttons["test.gestureMenuToggle"].tap()
         Thread.sleep(forTimeInterval: 0.2)
         XCTAssertTrue(status.label.contains("收起 3D 菜单"), "捏合没有收起菜单：\(status.label)")
@@ -149,6 +157,8 @@ final class DeskIsleARUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.4)
         XCTAssertTrue(debug.label.contains("手势自检通过"),
                       "手势核心算法自检未通过：\(debug.label)")
+        XCTAssertTrue(debug.label.contains("菜单命中") && debug.label.contains("双手切换"),
+                      "菜单命中/双手切换自检未覆盖：\(debug.label)")
 
         // 手势与人物交互：触碰人物 → 3D 动作菜单 → 捏合跳舞 / 走动 / 指尖旋转 / 指尖移动。
         // 上一步「确认放置」会自动收起手势，这里先重新打开再模拟触碰人物。
