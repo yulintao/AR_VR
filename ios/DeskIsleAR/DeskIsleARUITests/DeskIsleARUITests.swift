@@ -141,6 +141,43 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(debug.label.contains("手势自检通过"),
                       "手势核心算法自检未通过：\(debug.label)")
 
+        // 手势与人物交互：触碰人物 → 3D 动作菜单 → 捏合跳舞 / 走动 / 指尖旋转 / 指尖移动。
+        app.buttons["test.gestureTouch"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(status.label.contains("触碰人物"), "指尖触碰人物未弹出动作菜单：\(status.label)")
+        capture("16-gesture-character-menu", window)
+
+        app.buttons["test.gestureMenuDance"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(debug.label.contains("触碰跳舞"), "触碰人物捏合跳舞失败：\(debug.label)")
+
+        app.buttons["test.gestureMenuWalk"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(debug.label.contains("触碰走动"), "触碰人物捏合走动失败：\(debug.label)")
+        // 关掉走动，避免后续截图角色一直在走。
+        app.buttons["test.gestureMenuWalk"].tap()
+        Thread.sleep(forTimeInterval: 0.2)
+
+        app.buttons["test.gestureRotateChar"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(status.label.contains("已完成旋转人物"), "手势旋转人物失败：\(status.label)")
+        capture("17-gesture-character-rotated", window)
+
+        app.buttons["test.gestureMoveChar"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(status.label.contains("已完成移动人物"), "手势移动人物失败：\(status.label)")
+        capture("18-gesture-character-moved", window)
+
+        // AI / Siri 指令链路：中文关键词本地解析 → 指令总线 → 角色跳舞。
+        app.buttons["test.aiCommand"].tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertTrue(debug.label.contains("跳舞"), "AI 口令解析后没有驱动角色：\(debug.label)")
+        capture("19-ai-voice-command", window)
+
+        // 交互测试结束，收起手势模式避免影响后续旋转/走路截图。
+        app.buttons["test.gestureMenuCancel"].tap()
+        Thread.sleep(forTimeInterval: 0.2)
+
         // 回正后走一次真正的 UIPanGestureRecognizer，验证单指横滑绑定生效。
         setYaw(0, id: "test.yaw0")
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.48))

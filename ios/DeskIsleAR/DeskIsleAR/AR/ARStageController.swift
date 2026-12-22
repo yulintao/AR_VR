@@ -73,6 +73,16 @@ final class ARStageController: NSObject, ObservableObject {
     @Published private(set) var gestureCandidate: SIMD3<Float>?
     /// 指尖当前悬停的 3D 菜单按钮（nil 表示不在菜单上，圆盘继续跟随指尖）。
     @Published private(set) var gestureHoverAction: ARGestureMenu.Action?
+    /// 手势与角色的交互情境：指向落点 / 触碰角色（弹动作菜单）/ 旋转中 / 移动中。
+    private enum GestureInteractionMode {
+        case placement
+        case characterMenu
+        case rotating
+        case moving
+    }
+    private var gestureInteraction: GestureInteractionMode = .placement
+    /// 上一帧指尖屏幕点，用于旋转/移动的增量计算。
+    private var lastGesturePoint: CGPoint?
     /// 当前锁定手的名字，给确认提示用。
     private var gestureHandName: String = "手"
     /// 已画路点数，HUD 上提示用。
@@ -191,6 +201,10 @@ final class ARStageController: NSObject, ObservableObject {
             view.backgroundColor = UIColor(red: 0.08, green: 0.09, blue: 0.12, alpha: 1)
         }
         arView = view
+        // 注册 Siri / AI 指令总线：App Intents 与 Foundation Models 都经此驱动角色。
+        ARCommandBus.shared.register { [weak self] command, source in
+            self?.runStageCommand(command, source: source)
+        }
 
         let root = Entity()
         root.name = "stage.root"
@@ -243,6 +257,7 @@ final class ARStageController: NSObject, ObservableObject {
         if let orientationObserver {
             NotificationCenter.default.removeObserver(orientationObserver)
         }
+        Task { @MainActor in ARCommandBus.shared.unregister() }
     }
 
     /// 截图测试：固定相机 + 固定角色，不依赖 ARKit 平面检测。
@@ -340,6 +355,44 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试 · 选点定位"
     }
 
+    /// 执行 Siri / AI 下达的指令，复用现有 2D 菜单与手势的同一套动作。
+    func runStageCommand(_ command: ARStageCommand, source: String) {
+        switch command {
+        case .dance:
+            if character.isPlaced { dance() }
+        case .walk:
+            if character.isPlaced, !isPatrolling { isPatrolling = true }
+        case .stopWalk:
+            isPatrolling = false
+        case .rotateLeft:
+            character.rotate(by: -.pi / 6)
+        case .rotateRight:
+            character.rotate(by: .pi / 6)
+        case .moveLeft:
+            character.move(by: SIMD3<Float>(-0.05, 0, 0))
+            lastPlacement = character.worldTransform
+        case .moveRight:
+            character.move(by: SIMD3<Float>(0.05, 0, 0))
+            lastPlacement = character.worldTransform
+        case .reset:
+            resetScene()
+        case .gesture:
+            isGesturePlacement.toggle()
+        case .scanPlace:
+            isScanningToPlace.toggle()
+        }
+        let text = "\(source)指令「\(command.rawValue)」"
+        hint = text
+        viewDebug = "截图测试 · \(text)"
+    }
+
+    /// UI 测试用：模拟语音/AI 输入一句话，走完整解析与分发链路。
+    func previewVoiceCommand(_ text: String) {
+        Task { @MainActor in
+            await ARAICommandService.handle(text)
+        }
+    }
+
     /// UI 测试用：非 AR 模式没有摄像头画面跑 Vision，直接模拟"指尖落点 + 3D 悬浮菜单"。
     /// 只显示指尖小圆盘，不再显示旧的大平面圆盘。
     func previewGesturePlacement(hand: String = "右手", confidence: Float = 0.92) {
@@ -398,6 +451,48 @@ final class ARStageController: NSObject, ObservableObject {
         guard let target = gestureCandidate else { return }
         confirmGesturePlacement(atWorld: target, hand: hand)
         isGesturePlacement = false
+    }
+
+    /// UI 测试用：模拟指尖触碰角色，弹出「旋转/移动/跳舞/走动/取消」动作菜单。
+    func previewGestureTouchCharacter(hand: String = "右手") {
+        guard isGesturePlacement, character.isPlaced else { return }
+        gestureHandName = hand
+        gestureInteraction = .characterMenu
+        lastGesturePoint = nil
+        gestureMenu.setActions(ARGestureMenu.characterActions, in: arView)
+        planeScan.hideReticle()
+        gestureCandidate = nil
+        gestureStatus = "\(hand)触碰人物 · 悬停「旋转/移动/跳舞/走动」捏合选择"
+        viewDebug = "截图测试 · \(hand)触碰人物 · 动作菜单"
+    }
+
+    /// UI 测试用：模拟指尖横移/拖动驱动角色旋转或移动（先选「旋转」/「移动」进入模式）。
+    func previewGestureTransformCharacter(dx: CGFloat = 60, dy: CGFloat = 0, hand: String = "右手") {
+        guard isGesturePlacement else { return }
+        gestureHandName = hand
+        let start = CGPoint(x: 200, y: 400)
+        lastGesturePoint = start
+        applyGestureTransform(at: CGPoint(x: start.x + dx, y: start.y + dy), hand: hand)
+        lastGesturePoint = nil
+        viewDebug = "截图测试 · \(hand)手势\(gestureInteraction == .rotating ? "旋转" : "移动")人物"
+    }
+
+    /// UI 测试用：完整走一遍「触碰人物 → 捏合旋转 → 指尖横移 → 捏合完成」。
+    func previewGestureRotateByHand(hand: String = "右手") {
+        guard isGesturePlacement else { return }
+        previewGestureTouchCharacter(hand: hand)
+        startGestureRotate()
+        previewGestureTransformCharacter(dx: 80, hand: hand)
+        finishGestureTransform(hand: hand)
+    }
+
+    /// UI 测试用：完整走一遍「触碰人物 → 捏合移动 → 指尖拖动 → 捏合完成」。
+    func previewGestureMoveByHand(hand: String = "右手") {
+        guard isGesturePlacement else { return }
+        previewGestureTouchCharacter(hand: hand)
+        startGestureMove()
+        previewGestureTransformCharacter(dx: 40, dy: -20, hand: hand)
+        finishGestureTransform(hand: hand)
     }
 
     /// UI 测试用：驱动手势核心算法（掌宽归一化/平滑/防连发/手锁定）自检。
@@ -1097,16 +1192,23 @@ final class ARStageController: NSObject, ObservableObject {
             isDrawingRoute = false
             pickedTarget = nil
             gestureCandidate = nil
-            gestureStatus = "手势放置已开 · 举起手，食指指尖对准桌面或地面"
-            hint = "手势放置：食指指向落点，悬停 AR 菜单捏合确认"
+            gestureInteraction = .placement
+            lastGesturePoint = nil
+            gestureStatus = "手势已开 · 指向桌面放人，触碰人物弹出动作"
+            hint = "手势：指向落点放人 · 触碰人物选旋转/移动/跳舞/走动"
             // 手势只需要指尖小圆盘；旧的大平面圆盘不再显示，避免误以为那是落点。
             planeScan.showsPlanes = false
             planeScan.showsReticle = true
-            if let arView { gestureMenu.show(in: arView, testMode: screenshotTestMode) }
+            if let arView {
+                gestureMenu.show(in: arView, testMode: screenshotTestMode,
+                                 actions: ARGestureMenu.placementActions)
+            }
         } else {
             handTracker.reset()
             gestureStatus = ""
             gestureCandidate = nil
+            gestureInteraction = .placement
+            lastGesturePoint = nil
             gestureMenu.hide()
             planeScan.showsReticle = false
             planeScan.showsPlanes = isScanningToPlace
@@ -1172,23 +1274,111 @@ final class ARStageController: NSObject, ObservableObject {
     }
 
     /// 指尖落点主流程：先看是否悬停在 3D 悬浮菜单上，是则高亮并等待捏合；
-    /// 否则按精确射线更新指尖圆盘与候选落点。
+    /// 旋转/移动进行中则按指尖增量驱动角色；否则先判是否触碰人物，再更新落点圆盘。
     private func handleGestureSample(
         at point: CGPoint,
         hand: String,
         confidence: Float,
         pinch: Bool
     ) {
+        // 1) 3D 菜单始终优先：悬停高亮，捏合执行对应按钮。
         let hover = gestureMenu.hoverAction(at: point, in: arView)
         gestureHoverAction = hover
         gestureMenu.setHighlighted(hover)
         if let action = hover {
-            // 悬停菜单时圆盘定格在最后指向的位置，捏合即执行对应按钮。
             gestureStatus = "\(hand)悬停「\(action.rawValue)」· 捏合选择"
             if pinch { performGestureMenu(action: action) }
+            lastGesturePoint = point
             return
         }
+
+        // 2) 旋转 / 移动进行中：指尖增量驱动角色，再次捏合结束。
+        if gestureInteraction == .rotating || gestureInteraction == .moving {
+            if pinch {
+                finishGestureTransform(hand: hand)
+                lastGesturePoint = point
+                return
+            }
+            applyGestureTransform(at: point, hand: hand)
+            lastGesturePoint = point
+            return
+        }
+
+        // 3) 指尖触碰人物：切换到角色动作菜单，隐藏落点圆盘。
+        if character.isPlaced, isFingertipOnCharacter(point) {
+            if gestureInteraction != .characterMenu {
+                gestureInteraction = .characterMenu
+                gestureMenu.setActions(ARGestureMenu.characterActions, in: arView)
+                planeScan.hideReticle()
+                gestureCandidate = nil
+            }
+            gestureStatus = "\(hand)触碰人物 · 悬停「旋转/移动/跳舞/走动」捏合选择"
+            lastGesturePoint = point
+            return
+        }
+
+        // 4) 指向桌面/地面：恢复放置菜单 + 圆盘跟随指尖。
+        if gestureInteraction != .placement {
+            gestureInteraction = .placement
+            gestureMenu.setActions(ARGestureMenu.placementActions, in: arView)
+        }
         updateGestureReticle(at: point, hand: hand, confidence: confidence)
+        lastGesturePoint = point
+    }
+
+    /// 指尖是否落在角色的屏幕投影范围内：把角色脚底与头顶投影到屏幕求矩形，加容差。
+    private func isFingertipOnCharacter(_ point: CGPoint) -> Bool {
+        guard let arView, let base = character.worldPosition else { return false }
+        let height = YinYueProfile.realWorldHeight
+        let foot = SIMD3<Float>(base.x, base.y, base.z)
+        let head = SIMD3<Float>(base.x, base.y + height, base.z)
+        guard let pFoot = arView.project(foot), let pHead = arView.project(head) else { return false }
+        // 角色在 0.24 m 高度下屏幕宽度约为高度的 0.45 倍，左右各扩一点。
+        let width = abs(pHead.y - pFoot.y) * 0.55
+        let pad: CGFloat = 18
+        let rect = CGRect(
+            x: min(pFoot.x, pHead.x) - width / 2 - pad,
+            y: min(pFoot.y, pHead.y) - pad,
+            width: width + pad * 2,
+            height: abs(pHead.y - pFoot.y) + pad * 2
+        )
+        return rect.contains(point)
+    }
+
+    /// 旋转/移动进行中：用指尖相对上一帧的位移驱动角色。
+    private func applyGestureTransform(at point: CGPoint, hand: String) {
+        guard let prev = lastGesturePoint, let arView else { return }
+        let dx = point.x - prev.x
+        let dy = point.y - prev.y
+        switch gestureInteraction {
+        case .rotating:
+            character.rotate(by: Float(dx) * 0.022)
+            gestureStatus = "\(hand)旋转人物中 · 捏合完成"
+        case .moving:
+            let camera = arView.cameraTransform.matrix
+            var right = SIMD3<Float>(camera.columns.0.x, 0, camera.columns.0.z)
+            var forward = SIMD3<Float>(-camera.columns.2.x, 0, -camera.columns.2.z)
+            if simd_length(right) > 0.001 { right = simd_normalize(right) }
+            if simd_length(forward) > 0.001 { forward = simd_normalize(forward) }
+            let metersPerPoint = YinYueProfile.realWorldHeight * 0.0045
+            let delta = right * Float(dx) * metersPerPoint - forward * Float(dy) * metersPerPoint
+            character.move(by: delta)
+            lastPlacement = character.worldTransform
+            gestureStatus = "\(hand)移动人物中 · 捏合完成"
+        default:
+            break
+        }
+    }
+
+    /// 结束旋转/移动，回到角色动作菜单。
+    private func finishGestureTransform(hand: String) {
+        let wasRotating = gestureInteraction == .rotating
+        gestureInteraction = .characterMenu
+        lastGesturePoint = nil
+        gestureMenu.setActions(ARGestureMenu.characterActions, in: arView)
+        let action = wasRotating ? "旋转" : "移动"
+        gestureStatus = "\(hand)已完成\(action)人物 · 悬停动作捏合选择"
+        viewDebug = "截图测试 · \(hand)手势完成\(action)人物"
     }
 
     /// 指尖屏幕坐标 → ARKit 精确落点（已识别平面 → 估算平面 → 虚拟桌面）→ 显示圆盘并锁定落点。
@@ -1214,7 +1404,48 @@ final class ARStageController: NSObject, ObservableObject {
         case .place: confirmGesturePlacementByButton()
         case .route: addGestureCandidateToRoute()
         case .cancel: cancelGesturePlacement()
+        case .rotate: startGestureRotate()
+        case .move: startGestureMove()
+        case .dance: performGestureDance()
+        case .walk: performGestureWalk()
+        case .done: finishGestureTransform(hand: gestureHandName)
         }
+    }
+
+    /// 进入指尖旋转人物模式：菜单切到「完成/取消」，指尖左右移动即旋转。
+    private func startGestureRotate() {
+        guard character.isPlaced else { return }
+        gestureInteraction = .rotating
+        lastGesturePoint = nil
+        gestureMenu.setActions(ARGestureMenu.transformActions, in: arView)
+        gestureStatus = "\(gestureHandName)左右移动指尖旋转人物 · 捏合完成"
+        viewDebug = "截图测试 · \(gestureHandName)开始旋转人物"
+    }
+
+    /// 进入指尖移动人物模式：菜单切到「完成/取消」，指尖拖动即平移。
+    private func startGestureMove() {
+        guard character.isPlaced else { return }
+        gestureInteraction = .moving
+        lastGesturePoint = nil
+        gestureMenu.setActions(ARGestureMenu.transformActions, in: arView)
+        gestureStatus = "\(gestureHandName)拖动指尖移动人物 · 捏合完成"
+        viewDebug = "截图测试 · \(gestureHandName)开始移动人物"
+    }
+
+    /// 触碰人物菜单「跳舞」：与 2D 菜单跳舞共用同一动作。
+    private func performGestureDance() {
+        guard character.isPlaced else { return }
+        dance()
+        gestureStatus = "\(gestureHandName)触碰人物 · 已触发跳舞"
+        viewDebug = "截图测试 · \(gestureHandName)触碰跳舞"
+    }
+
+    /// 触碰人物菜单「走动」：切换原地走动。
+    private func performGestureWalk() {
+        guard character.isPlaced else { return }
+        isPatrolling.toggle()
+        gestureStatus = "\(gestureHandName)触碰人物 · \(isPatrolling ? "开始走动" : "停止走动")"
+        viewDebug = "截图测试 · \(gestureHandName)触碰走动 \(isPatrolling ? "开" : "关")"
     }
 
     /// 3D 菜单「确认放置」：用指尖定格的世界落点放人物，然后收起手势模式。

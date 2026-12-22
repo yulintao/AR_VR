@@ -136,7 +136,7 @@ jobs:
           set -euo pipefail
           # 选最新 iOS 运行时的可用模拟器（按 runtime key 降序取第一个）。
           PICKED=$(xcrun simctl list devices available -j \
-            | jq -r '.devices | to_entries[] | select(.key | startswith("com.apple.CoreSimulator.SimRuntime.iOS")) | sort_by(.key) | reverse | .[0] as $rt | $rt.value[] | select(.isAvailable) | "\($rt.key)\t\(.name)"' \
+            | jq -r '.devices | to_entries | map(select(.key | startswith("com.apple.CoreSimulator.SimRuntime.iOS"))) | sort_by(.key) | reverse | .[0] as $rt | $rt.value[] | select(.isAvailable) | "\($rt.key)\t\(.name)"' \
             | head -1)
           RUNTIME="${PICKED%%$'\t'*}"
           NAME="${PICKED#*$'\t'}"

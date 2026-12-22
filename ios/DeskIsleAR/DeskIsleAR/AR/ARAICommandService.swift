@@ -1,0 +1,64 @@
+import Foundation
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+
+/// 端侧 AI 口令解析：优先走 iOS 26 的 Foundation Models（Apple Intelligence 端侧大模型），
+/// 设备不支持或未开启 Apple Intelligence 时自动退回本地关键词解析，保证任何 iOS 17+ 设备可用。
+///
+/// 说明：Foundation Models 不需要额外 entitlement，但要求设备支持 Apple Intelligence 且已开启；
+/// 通过 `SystemLanguageModel.default.availability` 在运行期检测，绝不在不支持的机型上崩溃。
+enum ARAICommandService {
+
+    /// 当前设备是否能用端侧大模型（供 UI 显示能力状态与测试断言）。
+    static var foundationModelsAvailable: Bool {
+        if #available(iOS 26.0, *), isAppleIntelligenceReady {
+            return true
+        }
+        return false
+    }
+
+    @available(iOS 26.0, *)
+    private static var isAppleIntelligenceReady: Bool {
+        SystemLanguageModel.default.availability == .available
+    }
+
+    /// 解析一句自然语言口令并下发到 AR 舞台。返回最终命中的指令与来源。
+    @discardableResult
+    static func handle(_ text: String) async -> (ARStageCommand?, String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return (nil, "AI") }
+
+        // 先用端侧大模型做语义解析（能理解「转过来看看」「跳一段」这类口语）。
+        if #available(iOS 26.0, *), isAppleIntelligenceReady,
+           let ai = await interpretWithFoundationModels(trimmed) {
+            let hit = ARCommandBus.shared.dispatch(ai, source: "AI·FoundationModels")
+            return hit ? (ai, "AI·FoundationModels") : (ai, "AI·FoundationModels")
+        }
+
+        // 兜底：本地关键词解析。
+        guard let fallback = ARCommandBus.parseKeywords(trimmed) else {
+            return (nil, "AI")
+        }
+        ARCommandBus.shared.dispatch(fallback, source: "AI·关键词")
+        return (fallback, "AI·关键词")
+    }
+
+    @available(iOS 26.0, *)
+    private static func interpretWithFoundationModels(_ text: String) async -> ARStageCommand? {
+        do {
+            let session = LanguageModelSession(
+                instructions: """
+                你是 AR 角色「安娜丝塔夏」的指令解析器。把用户的中文或英文口语映射成下面之一：
+                跳舞、走动、停止走动、左转、右转、左移、右移、重置、手势放置、扫描放置。
+                只输出最匹配的一个词，不要解释；无法判断时输出 unknown。
+                """
+            )
+            let response = try await session.respond(to: text)
+            let answer = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            return ARStageCommand(rawValue: answer) ?? ARCommandBus.parseKeywords(answer)
+        } catch {
+            return nil
+        }
+    }
+}

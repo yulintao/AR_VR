@@ -9,6 +9,7 @@ struct StageHUD: View {
     @State private var showsPhoto = false
     @State private var showsMocap = false
     @State private var showsMainMenu = false
+    @State private var showsAICommand = false
 
     var body: some View {
         VStack {
@@ -82,6 +83,18 @@ struct StageHUD: View {
                         .accessibilityIdentifier("test.gestureMenuRoute")
                     Button("捏合取消") { stage.previewGestureMenuPinch("取消") }
                         .accessibilityIdentifier("test.gestureMenuCancel")
+                    Button("触人物") { stage.previewGestureTouchCharacter() }
+                        .accessibilityIdentifier("test.gestureTouch")
+                    Button("捏跳舞") { stage.previewGestureMenuPinch("跳舞") }
+                        .accessibilityIdentifier("test.gestureMenuDance")
+                    Button("捏走动") { stage.previewGestureMenuPinch("走动") }
+                        .accessibilityIdentifier("test.gestureMenuWalk")
+                    Button("手势转") { stage.previewGestureRotateByHand() }
+                        .accessibilityIdentifier("test.gestureRotateChar")
+                    Button("手势移") { stage.previewGestureMoveByHand() }
+                        .accessibilityIdentifier("test.gestureMoveChar")
+                    Button("AI口令") { stage.previewVoiceCommand("跳个舞") }
+                        .accessibilityIdentifier("test.aiCommand")
                     Button("正0") { stage.previewSetYaw(0) }
                         .accessibilityIdentifier("test.yaw0")
                     Button("正90") { stage.previewSetYaw(90) }
@@ -124,6 +137,11 @@ struct StageHUD: View {
         }
         .sheet(isPresented: $showsMainMenu) {
             mainMenu
+        }
+        .sheet(isPresented: $showsAICommand) {
+            AICommandSheet { text in
+                stage.previewVoiceCommand(text)
+            }
         }
     }
 
@@ -380,6 +398,9 @@ struct StageHUD: View {
                     }
 
                     menuSection("工具") {
+                        menuRow("AI 口令 / Siri", icon: "sparkles", id: "menu.ai") {
+                            openMenuChild { showsAICommand = true }
+                        }
                         menuRow("拍照造", icon: "camera.badge.ellipsis", id: "menu.photo") {
                             openMenuChild { showsPhoto = true }
                         }
