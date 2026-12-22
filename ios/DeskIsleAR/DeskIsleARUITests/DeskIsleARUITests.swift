@@ -187,6 +187,18 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(debug.label.contains("跳舞"), "AI 口令解析后没有驱动角色：\(debug.label)")
         capture("19-ai-voice-command", window)
 
+        // Siri 对话：听写原句 → 角色回应 → AR 场景里角色嘴边 3D 气泡。
+        app.buttons["test.siriDialogue"].tap()
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertTrue(debug.label.contains("Siri对话"), "Siri 对话没有生成回应：\(debug.label)")
+        XCTAssertTrue(debug.label.contains("看仔细了"), "Siri 对话回应不对：\(debug.label)")
+        capture("23-siri-dialogue-bubble", window)
+
+        app.buttons["test.siriWeather"].tap()
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertTrue(debug.label.contains("天色如何"), "Siri 闲聊回应不对：\(debug.label)")
+        capture("24-siri-dialogue-chat", window)
+
         // 全手势操作：从任意情境进「更多」→ 翻页 → 执行场景/路线动作，全程不进 2D 菜单。
         app.buttons["test.gestureMore"].tap()
         Thread.sleep(forTimeInterval: 0.3)

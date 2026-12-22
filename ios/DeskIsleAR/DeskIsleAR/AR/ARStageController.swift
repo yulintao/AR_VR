@@ -104,6 +104,12 @@ final class ARStageController: NSObject, ObservableObject {
     private let planeScan = PlaneScanManager()
     /// AR 场景内 3D 悬浮确认菜单：指尖悬停高亮 + 捏合选择，全程在摄像头画面里完成。
     private let gestureMenu = ARGestureMenu()
+    /// Siri / AI 对话气泡：贴在角色嘴边，随角色和相机移动。
+    private let speechBubble = ARSpeechBubble()
+    private var bubbleTask: Task<Void, Never>?
+    /// 最近一次对话的用户原句与角色回应，HUD / UI 测试核对用。
+    @Published private(set) var dialogueUtterance: String = ""
+    @Published private(set) var dialogueReply: String = ""
     /// 选完就收起菜单的动作；「加入路线/旋转/移动/翻页/更多」保留菜单，便于连续操作。
     private let gestureActionsThatHideMenu: Set<ARGestureMenu.Action> = [
         .place, .cancel, .dance, .walk, .routeWalk, .clearRoute,
@@ -215,6 +221,10 @@ final class ARStageController: NSObject, ObservableObject {
         ARCommandBus.shared.register { [weak self] command, source in
             self?.runStageCommand(command, source: source)
         }
+        // Siri 对话通道：听写原句与角色回应都要在 AR 里出现气泡。
+        ARCommandBus.shared.registerConversation { [weak self] utterance, reply, source in
+            self?.showDialogue(utterance: utterance, reply: reply, source: source)
+        }
 
         let root = Entity()
         root.name = "stage.root"
@@ -267,6 +277,7 @@ final class ARStageController: NSObject, ObservableObject {
         if let orientationObserver {
             NotificationCenter.default.removeObserver(orientationObserver)
         }
+        bubbleTask?.cancel()
         Task { @MainActor in ARCommandBus.shared.unregister() }
     }
 
@@ -401,6 +412,40 @@ final class ARStageController: NSObject, ObservableObject {
         Task { @MainActor in
             await ARAICommandService.handle(text, allowsFoundationModels: false)
         }
+    }
+
+    /// Siri / AI 对话：在角色嘴边出气泡，并让角色做说话口型。
+    func showDialogue(utterance: String, reply: String, source: String) {
+        dialogueUtterance = utterance
+        dialogueReply = reply
+        viewDebug = "截图测试 · \(source)对话「\(utterance)」→「\(reply)」"
+
+        character.speak(duration: 5.0)
+        guard let arView else { return }
+        let camera = screenshotTestMode
+            ? SIMD3<Float>(0, 0.22, 0.85)
+            : (arView.session.currentFrame?.camera.transform.translation
+               ?? SIMD3<Float>(0, 0.22, 0.85))
+        let mouth = character.mouthWorldPosition ?? SIMD3<Float>(
+            0, YinYueProfile.realWorldHeight * 0.82, 0
+        )
+        speechBubble.show(user: utterance, reply: reply, mouth: mouth, camera: camera, in: arView)
+
+        bubbleTask?.cancel()
+        bubbleTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.speechBubble.hide()
+        }
+    }
+
+    /// UI 测试用：模拟 Siri 听写一句话，验证「口令执行 + 嘴边气泡」整条链路。
+    func previewSiriConversation(_ text: String) {
+        let reply = ARConversationService.reply(for: text, source: "Siri")
+        if let command = ARCommandBus.parseKeywords(text) {
+            runStageCommand(command, source: "Siri")
+        }
+        ARCommandBus.shared.dispatchConversation(text, reply: reply, source: "Siri")
     }
 
     /// UI 测试用：非 AR 模式没有摄像头画面跑 Vision，直接模拟"指尖落点 + 3D 悬浮菜单"。
@@ -723,6 +768,10 @@ final class ARStageController: NSObject, ObservableObject {
 
     func resetScene() {
         lineTask?.cancel()
+        bubbleTask?.cancel()
+        speechBubble.hide()
+        dialogueUtterance = ""
+        dialogueReply = ""
         autoPlaceTask?.cancel()
         autoPlaceTask = nil
         didAutoPlace = false
@@ -2070,6 +2119,16 @@ extension ARStageController: ARSessionDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.character.updateFacing(cameraTransform: cameraTransform)
+
+            // Siri 对话气泡跟着角色嘴部与相机走，角色走动/旋转时不脱离嘴边。
+            if self.speechBubble.isShown, let mouth = self.character.mouthWorldPosition {
+                let cameraPos = SIMD3<Float>(
+                    cameraTransform.columns.3.x,
+                    cameraTransform.columns.3.y,
+                    cameraTransform.columns.3.z
+                )
+                self.speechBubble.update(mouth: mouth, camera: cameraPos)
+            }
 
             // 诊断文字按 4 Hz 刷新就够看，跟着 60 fps 刷会让 SwiftUI 一直重排。
             let now = CACurrentMediaTime()

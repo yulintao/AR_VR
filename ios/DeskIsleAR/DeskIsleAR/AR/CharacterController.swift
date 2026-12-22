@@ -167,6 +167,11 @@ final class CharacterController {
     }
     /// 角色脚下的世界位置（含路线位移）。
     var worldPosition: SIMD3<Float>? { worldTransform?.translation }
+    /// 嘴部世界位置：气泡贴着这里显示。模型缩放到 realWorldHeight，嘴约在身高 82% 处。
+    var mouthWorldPosition: SIMD3<Float>? {
+        guard let pos = worldPosition else { return nil }
+        return SIMD3<Float>(pos.x, pos.y + YinYueProfile.realWorldHeight * 0.82, pos.z)
+    }
 
     /// 截图测试诊断：把 pivot 的真实偏航角与锚点位置暴露给 HUD，
     /// 用来区分"按钮没触发"和"旋转被动画覆盖"两种故障。

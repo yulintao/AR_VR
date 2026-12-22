@@ -84,6 +84,22 @@ struct StageResetIntent: AppIntent {
     }
 }
 
+/// 真正的 Siri 对话入口：用户随便说一句，Siri 把原句传进来，
+/// 角色在 AR 场景里用气泡回应，同时能听懂「跳舞/走动」这类口令。
+struct StageAskIntent: AppIntent {
+    static let title: LocalizedStringResource = "问安娜丝塔夏"
+    static let description = IntentDescription("对 AR 里的安娜丝塔夏说话，她会用气泡回应")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "说的话")
+    var utterance: String
+
+    func perform() async throws -> some IntentResult {
+        ARVoiceBridge.ask(utterance, source: "Siri")
+        return .result()
+    }
+}
+
 /// Siri 快捷短语：安装 App 后系统会自动索引，说「嘿 Siri，让安娜丝塔夏跳舞」即可命中。
 struct DeskIsleAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
@@ -128,6 +144,13 @@ struct DeskIsleAppShortcuts: AppShortcutsProvider {
             phrases: ["重置\(.applicationName)"],
             shortTitle: "重置",
             systemImageName: "arrow.triangle.2.circlepath"
+        )
+        // 对话：Siri 把 \(.utterance) 交给 App Intent，角色嘴边气泡显示她的回应。
+        AppShortcut(
+            intent: StageAskIntent(),
+            phrases: ["问\(.applicationName) \(.utterance)", "跟\(.applicationName)说 \(.utterance)"],
+            shortTitle: "对话",
+            systemImageName: "bubble.left.and.bubble.right"
         )
     }
 }

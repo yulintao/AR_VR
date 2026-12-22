@@ -31,10 +31,7 @@ struct StageHUD: View {
             if stage.showsPlacementDiagnostics {
                 placementDiagnosticsPanel
             }
-            if let line = stage.spokenLine {
-                lineBubble(line)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            // 角色台词已改成 AR 场景内嘴边 3D 气泡（ARSpeechBubble），不再占用屏幕底部。
             if ProcessInfo.processInfo.arguments.contains("--screenshot-test") {
                 // 每 0.25 秒重算一次诊断文字，否则 SwiftUI 不重绘时
                 // 走路/路线的位置会是点击那一刻的旧快照，截图看不出角色有没有动。
@@ -117,6 +114,12 @@ struct StageHUD: View {
                         Button("AI口令") { stage.previewVoiceCommand("跳个舞") }
                             .accessibilityIdentifier("test.aiCommand")
                     }
+                    HStack(spacing: 6) {
+                        Button("Siri说话") { stage.previewSiriConversation("跳个舞") }
+                            .accessibilityIdentifier("test.siriDialogue")
+                        Button("问天气") { stage.previewSiriConversation("今天天气怎么样") }
+                            .accessibilityIdentifier("test.siriWeather")
+                    }
                     HStack(spacing: 10) {
                         Button("正0") { stage.previewSetYaw(0) }
                             .accessibilityIdentifier("test.yaw0")
@@ -183,7 +186,7 @@ struct StageHUD: View {
         }
     }
 
-    // MARK: - 台词
+    // MARK: - 台词（保留 2D 气泡实现作为无 AR 环境降级备用；正常走 AR 3D 嘴边气泡）
 
     private func lineBubble(_ line: String) -> some View {
         HStack(alignment: .top, spacing: 10) {

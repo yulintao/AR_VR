@@ -40,14 +40,34 @@ final class ARCommandBus {
     /// 最近一条指令，供 UI 测试与真机调试核对。
     private(set) var lastCommand: ARStageCommand?
     private(set) var lastSource: String = ""
+    /// 最近一次 Siri/AI 对话内容与角色回应，供 HUD 气泡与 UI 测试核对。
+    private(set) var lastUtterance: String = ""
+    private(set) var lastReply: String = ""
     private var handler: ((ARStageCommand, String) -> Void)?
+    private var conversationHandler: ((String, String, String) -> Void)?
 
     func register(_ handler: @escaping (ARStageCommand, String) -> Void) {
         self.handler = handler
     }
 
+    /// 注册对话通道：Siri 听写原句 + 角色回应，用来在角色嘴边显示气泡。
+    func registerConversation(_ handler: @escaping (String, String, String) -> Void) {
+        self.conversationHandler = handler
+    }
+
     func unregister() {
         handler = nil
+        conversationHandler = nil
+    }
+
+    /// 走对话通道（不是简单命令）：保留原句与回应，驱动 AR 场景内气泡。
+    @discardableResult
+    func dispatchConversation(_ utterance: String, reply: String, source: String) -> Bool {
+        lastUtterance = utterance
+        lastReply = reply
+        guard let conversationHandler else { return false }
+        conversationHandler(utterance, reply, source)
+        return true
     }
 
     @discardableResult
@@ -76,6 +96,18 @@ nonisolated enum ARVoiceBridge {
     static func perform(_ command: ARStageCommand, source: String) {
         Task { @MainActor in
             ARCommandBus.shared.dispatch(command, source: source)
+        }
+    }
+
+    /// Siri 听写的一句话：生成角色回应后走对话通道，让 AR 里角色嘴边出气泡。
+    static func ask(_ utterance: String, source: String = "Siri") {
+        Task { @MainActor in
+            let reply = ARConversationService.reply(for: utterance, source: source)
+            // 能听懂的语句同时执行对应动作，对话与动作一体完成。
+            if let command = ARCommandBus.parseKeywords(utterance) {
+                ARCommandBus.shared.dispatch(command, source: source)
+            }
+            ARCommandBus.shared.dispatchConversation(utterance, reply: reply, source: source)
         }
     }
 }
