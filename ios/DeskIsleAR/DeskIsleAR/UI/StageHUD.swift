@@ -44,75 +44,87 @@ struct StageHUD: View {
                         .foregroundStyle(.yellow)
                         .accessibilityIdentifier("test.debug")
                 }
-                HStack(spacing: 10) {
-                    Button("转90°") { stage.previewRotate(by: 90) }
-                        .accessibilityIdentifier("test.rotate")
-                    Button("转180°") { stage.previewRotate(by: 180) }
-                        .accessibilityIdentifier("test.rotate180")
-                    Button("移动") { stage.previewMove() }
-                        .accessibilityIdentifier("test.move")
-                    Button("路线走") { stage.previewRouteWalk() }
-                        .accessibilityIdentifier("test.routewalk")
-                    Button("3D路线自检") { stage.previewRouteSelfCheck() }
-                        .accessibilityIdentifier("test.routeselfcheck")
-                    Button("3D天气") { stage.showWeatherScene(weather.mode) }
-                        .accessibilityIdentifier("test.weather3d")
-                    Button("扫描放置") { stage.previewScanToPlace() }
-                        .accessibilityIdentifier("test.planescan")
-                    Button("选点") { stage.previewTargetPicking() }
-                        .accessibilityIdentifier("test.targetpick")
-                    Button("右手") { stage.previewGesturePlacement(hand: "右手") }
-                        .accessibilityIdentifier("test.gestureRight")
-                    Button("左手") { stage.previewGesturePlacement(hand: "左手") }
-                        .accessibilityIdentifier("test.gestureLeft")
-                    Button("无手") { stage.previewGestureNoHand() }
-                        .accessibilityIdentifier("test.gestureNoHand")
-                    Button("右捏") { stage.previewGesturePinch(hand: "右手") }
-                        .accessibilityIdentifier("test.gesturePinchRight")
-                    Button("左捏") { stage.previewGesturePinch(hand: "左手") }
-                        .accessibilityIdentifier("test.gesturePinchLeft")
-                    Button("手势自检") { stage.previewGestureSelfCheck() }
-                        .accessibilityIdentifier("test.gestureCheck")
-                    Button("悬停确认") { stage.previewGestureHover("确认放置") }
-                        .accessibilityIdentifier("test.gestureHoverPlace")
-                    Button("悬停取消") { stage.previewGestureHover("取消") }
-                        .accessibilityIdentifier("test.gestureHoverCancel")
-                    Button("捏合确认") { stage.previewGestureMenuPinch("确认放置") }
-                        .accessibilityIdentifier("test.gestureMenuPlace")
-                    Button("捏合路线") { stage.previewGestureMenuPinch("加入路线") }
-                        .accessibilityIdentifier("test.gestureMenuRoute")
-                    Button("捏合取消") { stage.previewGestureMenuPinch("取消") }
-                        .accessibilityIdentifier("test.gestureMenuCancel")
-                    Button("触人物") { stage.previewGestureTouchCharacter() }
-                        .accessibilityIdentifier("test.gestureTouch")
-                    Button("捏跳舞") { stage.previewGestureMenuPinch("跳舞") }
-                        .accessibilityIdentifier("test.gestureMenuDance")
-                    Button("捏走动") { stage.previewGestureMenuPinch("走动") }
-                        .accessibilityIdentifier("test.gestureMenuWalk")
-                    Button("手势转") { stage.previewGestureRotateByHand() }
-                        .accessibilityIdentifier("test.gestureRotateChar")
-                    Button("手势移") { stage.previewGestureMoveByHand() }
-                        .accessibilityIdentifier("test.gestureMoveChar")
-                    Button("更多") { stage.previewGestureMenuPinch("更多") }
-                        .accessibilityIdentifier("test.gestureMore")
-                    Button("下一页") { stage.previewGestureMenuPinch("下一页") }
-                        .accessibilityIdentifier("test.gestureNext")
-                    Button("上一页") { stage.previewGestureMenuPinch("上一页") }
-                        .accessibilityIdentifier("test.gestureBack")
-                    Button("平面") { stage.previewGestureMenuPinch("显示平面") }
-                        .accessibilityIdentifier("test.gesturePlanes")
-                    Button("手势清线") { stage.previewGestureMenuPinch("清路线") }
-                        .accessibilityIdentifier("test.gestureClearRoute")
-                    Button("AI口令") { stage.previewVoiceCommand("跳个舞") }
-                        .accessibilityIdentifier("test.aiCommand")
-                    Button("正0") { stage.previewSetYaw(0) }
-                        .accessibilityIdentifier("test.yaw0")
-                    Button("正90") { stage.previewSetYaw(90) }
-                        .accessibilityIdentifier("test.yaw90")
-                    Button("正180") { stage.previewSetYaw(180) }
-                        .accessibilityIdentifier("test.yaw180")
-                    Button("正270") { stage.previewSetYaw(270) }
-                        .accessibilityIdentifier("test.yaw270")
+                // 截图测试入口很多，单行 HStack 会把靠后的按钮挤成 0 宽，
+                // 导致 XCTest scroll-to-visible 失败；分多行保证每个 identifier 都可点。
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Button("转90°") { stage.previewRotate(by: 90) }
+                            .accessibilityIdentifier("test.rotate")
+                        Button("转180°") { stage.previewRotate(by: 180) }
+                            .accessibilityIdentifier("test.rotate180")
+                        Button("移动") { stage.previewMove() }
+                            .accessibilityIdentifier("test.move")
+                        Button("路线走") { stage.previewRouteWalk() }
+                            .accessibilityIdentifier("test.routewalk")
+                        Button("路线自检") { stage.previewRouteSelfCheck() }
+                            .accessibilityIdentifier("test.routeselfcheck")
+                        Button("天气") { stage.showWeatherScene(weather.mode) }
+                            .accessibilityIdentifier("test.weather3d")
+                        Button("扫描") { stage.previewScanToPlace() }
+                            .accessibilityIdentifier("test.planescan")
+                        Button("选点") { stage.previewTargetPicking() }
+                            .accessibilityIdentifier("test.targetpick")
+                    }
+                    HStack(spacing: 6) {
+                        Button("右手") { stage.previewGesturePlacement(hand: "右手") }
+                            .accessibilityIdentifier("test.gestureRight")
+                        Button("左手") { stage.previewGesturePlacement(hand: "左手") }
+                            .accessibilityIdentifier("test.gestureLeft")
+                        Button("无手") { stage.previewGestureNoHand() }
+                            .accessibilityIdentifier("test.gestureNoHand")
+                        Button("右捏") { stage.previewGesturePinch(hand: "右手") }
+                            .accessibilityIdentifier("test.gesturePinchRight")
+                        Button("左捏") { stage.previewGesturePinch(hand: "左手") }
+                            .accessibilityIdentifier("test.gesturePinchLeft")
+                        Button("自检") { stage.previewGestureSelfCheck() }
+                            .accessibilityIdentifier("test.gestureCheck")
+                        Button("悬确认") { stage.previewGestureHover("确认放置") }
+                            .accessibilityIdentifier("test.gestureHoverPlace")
+                        Button("悬取消") { stage.previewGestureHover("取消") }
+                            .accessibilityIdentifier("test.gestureHoverCancel")
+                    }
+                    HStack(spacing: 6) {
+                        Button("捏确认") { stage.previewGestureMenuPinch("确认放置") }
+                            .accessibilityIdentifier("test.gestureMenuPlace")
+                        Button("捏路线") { stage.previewGestureMenuPinch("加入路线") }
+                            .accessibilityIdentifier("test.gestureMenuRoute")
+                        Button("捏取消") { stage.previewGestureMenuPinch("取消") }
+                            .accessibilityIdentifier("test.gestureMenuCancel")
+                        Button("触人物") { stage.previewGestureTouchCharacter() }
+                            .accessibilityIdentifier("test.gestureTouch")
+                        Button("捏跳舞") { stage.previewGestureMenuPinch("跳舞") }
+                            .accessibilityIdentifier("test.gestureMenuDance")
+                        Button("捏走动") { stage.previewGestureMenuPinch("走动") }
+                            .accessibilityIdentifier("test.gestureMenuWalk")
+                        Button("手势转") { stage.previewGestureRotateByHand() }
+                            .accessibilityIdentifier("test.gestureRotateChar")
+                        Button("手势移") { stage.previewGestureMoveByHand() }
+                            .accessibilityIdentifier("test.gestureMoveChar")
+                    }
+                    HStack(spacing: 6) {
+                        Button("更多") { stage.previewGestureMenuPinch("更多") }
+                            .accessibilityIdentifier("test.gestureMore")
+                        Button("下一页") { stage.previewGestureMenuPinch("下一页") }
+                            .accessibilityIdentifier("test.gestureNext")
+                        Button("上一页") { stage.previewGestureMenuPinch("上一页") }
+                            .accessibilityIdentifier("test.gestureBack")
+                        Button("平面") { stage.previewGestureMenuPinch("显示平面") }
+                            .accessibilityIdentifier("test.gesturePlanes")
+                        Button("清线") { stage.previewGestureMenuPinch("清路线") }
+                            .accessibilityIdentifier("test.gestureClearRoute")
+                        Button("AI口令") { stage.previewVoiceCommand("跳个舞") }
+                            .accessibilityIdentifier("test.aiCommand")
+                    }
+                    HStack(spacing: 10) {
+                        Button("正0") { stage.previewSetYaw(0) }
+                            .accessibilityIdentifier("test.yaw0")
+                        Button("正90") { stage.previewSetYaw(90) }
+                            .accessibilityIdentifier("test.yaw90")
+                        Button("正180") { stage.previewSetYaw(180) }
+                            .accessibilityIdentifier("test.yaw180")
+                        Button("正270") { stage.previewSetYaw(270) }
+                            .accessibilityIdentifier("test.yaw270")
+                    }
                 }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
