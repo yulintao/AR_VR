@@ -661,10 +661,12 @@ final class ARStageController: NSObject, ObservableObject {
     /// UI 测试用：给一条带高度变化的折线路线并开走，验证 3D 跟随（含 Y 方向）。
     func previewRouteWalk() {
         let origin = character.worldTransform?.translation ?? SIMD3<Float>(0, 0, 0)
+        // 高度差 6 cm：UI 测试只采样 3 个点，3 cm 时采样点可能都落在同一段、
+        // 高度差不到 5 mm 触发误报；6 cm 仍能代表桌面微缩场景的跨层路线。
         let pts = [
             origin,
-            origin + SIMD3<Float>(0.10, 0.03, 0),
-            origin + SIMD3<Float>(0.10, 0.03, 0.08),
+            origin + SIMD3<Float>(0.10, 0.06, 0),
+            origin + SIMD3<Float>(0.10, 0.06, 0.08),
             origin + SIMD3<Float>(0, 0, 0.08),
         ]
         character.setRoute(pts)

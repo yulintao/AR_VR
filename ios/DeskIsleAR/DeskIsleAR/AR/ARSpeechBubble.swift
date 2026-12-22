@@ -40,7 +40,7 @@ final class ARSpeechBubble {
         }
 
         let entity = ModelEntity(
-            mesh: .generatePlane(width: 0.19, height: 0.095),
+            mesh: .generatePlane(width: 0.14, height: 0.070),
             materials: [mat]
         )
         entity.name = "speech.bubble"
@@ -62,10 +62,11 @@ final class ARSpeechBubble {
         let distance = simd_length(toCamera)
         let forward = distance > 0.001 ? toCamera / distance : SIMD3<Float>(0, 0, 1)
         let right = simd_normalize(simd_cross(SIMD3<Float>(0, 1, 0), forward))
+        // 气泡放在嘴的右前方，尾巴朝左下指向嘴；不压住脸部和角色主体。
         let center = mouth
-            + right * 0.135
-            + SIMD3<Float>(0, 0.055, 0)
-            + forward * 0.015
+            + right * 0.115
+            + SIMD3<Float>(0, 0.010, 0)
+            + forward * 0.020
         plane.position = center
         plane.transform.rotation = simd_quatf(
             angle: atan2(forward.x, forward.z),
