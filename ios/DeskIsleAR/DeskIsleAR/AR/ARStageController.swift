@@ -438,12 +438,9 @@ final class ARStageController: NSObject, ObservableObject {
     func previewGestureMenuPinch(_ raw: String, hand: String? = nil) {
         guard isGesturePlacement, let action = ARGestureMenu.Action(rawValue: raw) else { return }
         if let hand { gestureHandName = hand }
-        let who = gestureHandName
+        // 各动作自己写入更具体的截图调试文本（放置/跳舞/走动/完成旋转移动），
+        // 这里不要覆盖，否则真机链路与测试断言看到的都会是泛化的「捏合 xxx」。
         performGestureMenu(action: action)
-        // 「确认放置」会由 confirmGesturePlacement 写好 debug，别覆盖掉供断言核对。
-        if action != .place {
-            viewDebug = "截图测试 · \(who)捏合 \(action.rawValue)"
-        }
     }
 
     /// UI 测试用：模拟在 3D 菜单「确认放置」上捏合，把定格落点放成人物。

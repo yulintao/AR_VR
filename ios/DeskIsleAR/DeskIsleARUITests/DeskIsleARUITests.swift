@@ -142,6 +142,10 @@ final class DeskIsleARUITests: XCTestCase {
                       "手势核心算法自检未通过：\(debug.label)")
 
         // 手势与人物交互：触碰人物 → 3D 动作菜单 → 捏合跳舞 / 走动 / 指尖旋转 / 指尖移动。
+        // 上一步「确认放置」会自动收起手势，这里先重新打开再模拟触碰人物。
+        app.buttons["test.gestureRight"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(status.waitForExistence(timeout: 8), "重新开启手势后状态没有显示")
         app.buttons["test.gestureTouch"].tap()
         Thread.sleep(forTimeInterval: 0.3)
         XCTAssertTrue(status.label.contains("触碰人物"), "指尖触碰人物未弹出动作菜单：\(status.label)")
