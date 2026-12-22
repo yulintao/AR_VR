@@ -796,13 +796,18 @@ final class ARStageController: NSObject, ObservableObject {
         let fastBlend = Self.reticleBlendFactor(step: 0.06)
         let reticleOK = slowBlend <= 0.57 && fastBlend >= 0.90
 
+        // 15. 自适应检测降频：有手时 15fps 跟手，长时间无手降到 5fps 省电。
+        let activeInterval = HandTrackingManager.adaptiveInterval(consecutiveEmpty: 0)
+        let idleInterval = HandTrackingManager.adaptiveInterval(consecutiveEmpty: 8)
+        let adaptiveOK = activeInterval <= 0.07 && idleInterval >= 0.19
+
         let ok = pinchScales && smoothing && hysteresis && handFollow
             && mappingOK && screenOK && extrapolateOK && trackingOK
             && screenExtOK && menuHitOK && handSwitchOK && pinchLockOK && dwellOK
-            && trustOK && reticleOK
+            && trustOK && reticleOK && adaptiveOK
         viewDebug = ok
-            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/轨迹预测/防连发/手跟随/坐标映射/指尖外推/菜单命中/双手切换/捏合锁光标/停留确认/置信度加权/圆盘自适应）"
-            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) track=\(trackingOK) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK) screenExt=\(screenExtOK) menu=\(menuHitOK) switch=\(handSwitchOK) lock=\(pinchLockOK) dwell=\(dwellOK) trust=\(trustOK) reticle=\(reticleOK)"
+            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/轨迹预测/防连发/手跟随/坐标映射/指尖外推/菜单命中/双手切换/捏合锁光标/停留确认/置信度加权/圆盘自适应/自适应降频）"
+            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) track=\(trackingOK) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK) screenExt=\(screenExtOK) menu=\(menuHitOK) switch=\(handSwitchOK) lock=\(pinchLockOK) dwell=\(dwellOK) trust=\(trustOK) reticle=\(reticleOK) adaptive=\(adaptiveOK)"
     }
 
     /// UI 测试用：给一条带高度变化的折线路线并开走，验证 3D 跟随（含 Y 方向）。
@@ -1609,7 +1614,7 @@ final class ARStageController: NSObject, ObservableObject {
         // 1) 菜单已唤出：悬停停留确认后再捏合才执行，避免扫过/抖动误触隔壁按钮。
         if gestureMenu.isVisible {
             let raw = gestureMenu.hoverAction(at: point, in: arView)
-            let settled = gestureMenu.settleHover(at: point, in: arView)
+            let settled = gestureMenu.settleHover(raw: raw)
             gestureHoverAction = settled
             if let action = settled {
                 gestureStatus = "\(hand)停留「\(action.rawValue)」· 捏合选择"

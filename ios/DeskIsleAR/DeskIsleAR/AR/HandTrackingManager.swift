@@ -51,6 +51,10 @@ final class HandTrackingManager {
     private var busy = false
     private var lastDetect: CFTimeInterval = 0
     private let interval: CFTimeInterval
+    /// 长时间没有手时把 Vision 神经推理降到 5fps 省电；一有手立刻恢复 15fps。
+    private let idleInterval: CFTimeInterval = 0.20
+    private var consecutiveEmpty = 0
+    private let idleThreshold = 6
 
     // MARK: 捏合判定
     private let pinchRequiredFrames = 2
@@ -88,6 +92,7 @@ final class HandTrackingManager {
         visionQueue.async { [weak self] in
             guard let self else { return }
             self.lastDetect = 0
+            self.consecutiveEmpty = 0
             self.pinchFrames = 0
             self.pinchArmed = true
             self.pinchCooldownUntil = 0
@@ -116,7 +121,12 @@ final class HandTrackingManager {
             guard let self else { return }
             let now = CACurrentMediaTime()
             // 忙时直接丢弃本帧，避免积压；节流统一在队列内按单调时钟做。
-            guard !self.busy, now - self.lastDetect >= self.interval else { return }
+            // 长时间无手时降到 5fps，省下 Vision 神经推理的耗电，来手立刻恢复 15fps。
+            let interval = Self.adaptiveInterval(
+                consecutiveEmpty: self.consecutiveEmpty,
+                active: self.interval, idle: self.idleInterval,
+                threshold: self.idleThreshold)
+            guard !self.busy, now - self.lastDetect >= interval else { return }
             self.busy = true
             defer { self.busy = false }
             self.lastDetect = now
@@ -127,6 +137,7 @@ final class HandTrackingManager {
                 viewSize: viewSize,
                 orientation: orientation
             )
+            self.consecutiveEmpty = sample == nil ? self.consecutiveEmpty + 1 : 0
             // 捏合判定带迟滞/冷却状态，必须留在 visionQueue 内执行，避免跨线程竞争。
             let pinch = sample.map { self.isPinch($0) } ?? false
             completion(sample, pinch)
@@ -134,6 +145,16 @@ final class HandTrackingManager {
     }
 
     // MARK: - 可独立测试的纯逻辑
+
+    /// 自适应检测间隔：长时间无手时降到 idleInterval 省电，一有手立即恢复 activeInterval。
+    static func adaptiveInterval(
+        consecutiveEmpty: Int,
+        active: CFTimeInterval = 0.067,
+        idle: CFTimeInterval = 0.20,
+        threshold: Int = 6
+    ) -> CFTimeInterval {
+        consecutiveEmpty >= threshold ? idle : active
+    }
 
     /// α-β 指尖跟踪：先按上一帧速度预测，再用本帧观测修正位置与速度。
     /// 相比纯 EMA，快速移动时不会落后一拍，静止时仍能压住 Vision 的抖动。

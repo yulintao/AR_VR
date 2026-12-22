@@ -245,7 +245,10 @@ final class ARGestureMenu {
     func hoverAction(at screenPoint: CGPoint, in arView: ARView?) -> Action? {
         guard let arView, isVisible else { return nil }
         let boxes = hitBoxes(in: arView)
-        return Self.resolveHover(at: screenPoint, boxes: boxes, previous: highlighted)
+        // 停留确认中途 setHighlighted(nil) 会清掉 highlighted；用 dwellAction 兜底做迟滞锚点，
+        // 否则第 2 帧失去锚点容易在相邻按钮间跳选。
+        return Self.resolveHover(at: screenPoint, boxes: boxes,
+                                 previous: highlighted ?? dwellAction)
     }
 
     /// 纯逻辑停留确认：连续命中同一按钮累计帧数，达到 required 才确认；
@@ -267,7 +270,13 @@ final class ARGestureMenu {
     /// 同时驱动高亮，让「停留够了」在画面上有明确反馈。
     @discardableResult
     func settleHover(at screenPoint: CGPoint, in arView: ARView?) -> Action? {
-        let raw = hoverAction(at: screenPoint, in: arView)
+        settleHover(raw: hoverAction(at: screenPoint, in: arView))
+    }
+
+    /// 复用已算好的 raw 悬停做停留确认，避免一次采样里重复投影按钮四角
+    /// （每次 hoverAction 都要对每个按钮做 4 次 arView.project，15fps 下白白翻倍）。
+    @discardableResult
+    func settleHover(raw: Action?) -> Action? {
         let settled = Self.settle(raw: raw, dwellAction: dwellAction,
                                   dwellFrames: dwellFrames,
                                   required: dwellRequiredFrames)

@@ -486,8 +486,11 @@ final class CharacterController {
         let target = PatrolLinkTarget()
         target.owner = self
         let link = CADisplayLink(target: target, selector: #selector(PatrolLinkTarget.tick(_:)))
-        // 不锁 30fps：这个 link 同时负责舞蹈动画的循环边界检查，
-        // 锁帧会让 120Hz 屏上的 RealityKit 动画一起掉到 30fps，看起来一顿一顿。
+        // 30fps 足够：这个 link 只做路线/绕圈位移、朝向缓动与骨骼剪辑的循环边界检查，
+        // 位移与缓动都按 dt 积分，与帧率无关；RealityKit 的 AnimationPlaybackController
+        // 走自己的渲染循环，不受本 CADisplayLink 的 preferredFramesPerSecond 影响。
+        // 在 120Hz ProMotion 上不锁帧会每秒额外派发 120 次 MainActor Task，白耗电量。
+        link.preferredFramesPerSecond = 30
         link.add(to: .main, forMode: .common)
         patrolLinkTarget = target
         patrolDisplayLink = link
