@@ -1,0 +1,186 @@
+import Foundation
+import ARKit
+import RealityKit
+import UIKit
+
+/// AR 摄像头画面里悬浮的 3D 确认菜单。
+///
+/// 挂在相机锚点上，始终浮在用户视线前方，跟着摄像头画面一起走；
+/// 三个按钮「确认放置 / 加入路线 / 取消」用指尖悬停高亮、捏合选择，
+/// 全程在 AR 场景里完成，不用进菜单、也不用点屏幕底部的 2D 面板。
+@MainActor
+final class ARGestureMenu {
+
+    enum Action: String, CaseIterable {
+        case place = "确认放置"
+        case route = "加入路线"
+        case cancel = "取消"
+
+        var accent: UIColor {
+            switch self {
+            case .place: return UIColor(red: 0.36, green: 0.95, blue: 0.78, alpha: 1) // 银月青
+            case .route: return UIColor(red: 0.55, green: 0.80, blue: 1.00, alpha: 1)
+            case .cancel: return UIColor(red: 1.00, green: 0.48, blue: 0.48, alpha: 1)
+            }
+        }
+    }
+
+    private struct Button {
+        let action: Action
+        let entity: ModelEntity
+        var normal: UnlitMaterial
+        var highlighted: UnlitMaterial
+    }
+
+    private var anchor: AnchorEntity?
+    private var buttons: [Button] = []
+    private(set) var highlighted: Action?
+
+    /// 按钮尺寸与间距（米）：3 个横排放在相机前方 0.42 m，略低于视线中心。
+    private let buttonWidth: Float = 0.108
+    private let buttonHeight: Float = 0.044
+    private let buttonGap: Float = 0.012
+    private let cameraDistance: Float = 0.42
+    private let verticalOffset: Float = -0.055
+    /// 悬停命中容差（屏幕点），让指尖不用绝对精准也能选中按钮。
+    private let hitPadding: CGFloat = 12
+
+    var isShown: Bool { anchor != nil }
+
+    /// 显示 3D 菜单。`testMode` 下无 AR 相机，改为放在截图测试相机前方的世界锚点。
+    func show(in arView: ARView, testMode: Bool = false) {
+        guard anchor == nil else { return }
+        let container: AnchorEntity
+        if testMode {
+            container = AnchorEntity(world: SIMD3<Float>(0, 0.16, 0.42))
+        } else {
+            container = AnchorEntity(.camera)
+        }
+        container.name = "gesture.menu"
+
+        let spacing = buttonWidth + buttonGap
+        for (index, action) in Action.allCases.enumerated() {
+            let x = (Float(index) - (Float(Action.allCases.count) - 1) / 2) * spacing
+            let y = testMode ? 0 : verticalOffset
+            let z = testMode ? 0 : -cameraDistance
+            let normal = Self.material(for: action, active: false)
+            let active = Self.material(for: action, active: true)
+            // 用 XY 平面（法线 +Z）而不是 XZ 水平面，菜单正对镜头才看得见字。
+            let entity = ModelEntity(
+                mesh: .generatePlane(width: buttonWidth, height: buttonHeight),
+                materials: [normal]
+            )
+            entity.name = "gesture.menu.\(action.rawValue)"
+            entity.position = SIMD3<Float>(x, y, z)
+            container.addChild(entity)
+            buttons.append(Button(action: action, entity: entity,
+                                  normal: normal, highlighted: active))
+        }
+        arView.scene.addAnchor(container)
+        anchor = container
+        highlighted = nil
+    }
+
+    func hide() {
+        anchor?.removeFromParent()
+        anchor = nil
+        buttons.removeAll()
+        highlighted = nil
+    }
+
+    /// 高亮被指尖悬停的按钮；传 nil 恢复全部常态。
+    func setHighlighted(_ action: Action?) {
+        guard highlighted != action else { return }
+        highlighted = action
+        for i in buttons.indices {
+            let isActive = buttons[i].action == action
+            buttons[i].entity.model?.materials = [isActive ? buttons[i].highlighted : buttons[i].normal]
+        }
+    }
+
+    /// 指尖屏幕坐标是否落在某个 3D 按钮上：把按钮四角投影到屏幕求命中矩形。
+    func hoverAction(at screenPoint: CGPoint, in arView: ARView?) -> Action? {
+        guard let arView, anchor != nil else { return nil }
+        let hw = buttonWidth / 2
+        let hh = buttonHeight / 2
+        for button in buttons {
+            let corners = [
+                SIMD3<Float>(-hw, -hh, 0),
+                SIMD3<Float>( hw, -hh, 0),
+                SIMD3<Float>( hw,  hh, 0),
+                SIMD3<Float>(-hw,  hh, 0),
+            ].map { button.entity.convert(position: $0, to: nil) }
+            let projected = corners.compactMap { arView.project($0) }
+            guard projected.count == 4 else { continue }
+            let minX = projected.map(\.x).min()! - hitPadding
+            let maxX = projected.map(\.x).max()! + hitPadding
+            let minY = projected.map(\.y).min()! - hitPadding
+            let maxY = projected.map(\.y).max()! + hitPadding
+            let rect = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+            if rect.contains(screenPoint) { return button.action }
+        }
+        return nil
+    }
+
+    // MARK: - 内部
+
+    /// 用 CoreGraphics 画出带中文标签的圆角按钮，转成 RealityKit 纹理。
+    private static func material(for action: Action, active: Bool) -> UnlitMaterial {
+        let texture = buttonTexture(for: action, active: active)
+        var mat = UnlitMaterial()
+        if let texture {
+            mat.color.texture = .init(texture)
+        } else {
+            mat.color.tint = active ? action.accent : UIColor.black.withAlphaComponent(0.72)
+        }
+        mat.blending = .transparent(opacity: 1)
+        // 菜单浮在摄像头画面最前，不被真实物体遮挡，保证始终可点。
+        mat.readsDepth = false
+        return mat
+    }
+
+    private static func buttonTexture(for action: Action, active: Bool) -> TextureResource? {
+        guard let cgImage = buttonCGImage(label: action.rawValue, active: active,
+                                          accent: action.accent) else { return nil }
+        // 写到临时 PNG 再同步加载：TextureResource.load(contentsOf:) 在所有 iOS 17 环境稳定可用。
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gesture.menu.\(action.rawValue).\(active ? "on" : "off").png")
+        guard let data = UIImage(cgImage: cgImage).pngData() else { return nil }
+        try? data.write(to: url, options: .atomic)
+        return try? TextureResource.load(contentsOf: url)
+    }
+
+    private static func buttonCGImage(label: String, active: Bool, accent: UIColor) -> CGImage? {
+        let size = CGSize(width: 360, height: 144)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.opaque = false
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let image = renderer.image { ctx in
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 6, dy: 6)
+            let path = UIBezierPath(roundedRect: rect, cornerRadius: 28)
+            if active {
+                accent.setFill()
+                path.fill()
+                UIColor.white.setStroke()
+            } else {
+                UIColor.black.withAlphaComponent(0.72).setFill()
+                path.fill()
+                accent.setStroke()
+            }
+            ctx.cgContext.setLineWidth(active ? 6 : 4)
+            ctx.cgContext.addPath(path.cgPath)
+            ctx.cgContext.strokePath()
+
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 52, weight: .bold),
+                .foregroundColor: active ? UIColor.black : UIColor.white,
+            ]
+            let text = NSAttributedString(string: label, attributes: attrs)
+            let textSize = text.size()
+            text.draw(at: CGPoint(x: (size.width - textSize.width) / 2,
+                                  y: (size.height - textSize.height) / 2))
+        }
+        return image.cgImage
+    }
+}

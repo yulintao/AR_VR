@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import ARKit
 import Vision
 import ImageIO
@@ -9,12 +10,19 @@ import QuartzCore
 ///
 /// iOS 的 ARKit 没有手部骨骼 API（ARHandAnchor 只在 visionOS），所以走 Vision 的
 /// VNDetectHumanHandPoseRequest：从 ARFrame 的摄像头画面里检出 2D 指尖关键点，
-/// 再把归一化坐标映射到屏幕，交给现有的"点屏幕放人"链路。
+/// 再把归一化坐标精确映射到 ARView 屏幕，交给现有的"点屏幕放人"链路。
+///
+/// 精准度关键： Vision 关键点是在「旋正后的图像」里的归一化坐标（左下原点），
+/// 而 ARView 显示的摄像头画面是原始 sensor 图像经 displayTransform 旋转+裁切的结果。
+/// 因此先把 Vision 坐标逆旋转回原始 capturedImage 归一化坐标（左上原点），
+/// 再用 ARFrame.displayTransform(for:viewportSize:) 映射到屏幕——这与 ARKit 渲染
+/// 摄像头画面用的是同一个变换，圆盘因此能精准贴合指尖，不再有系统性偏移。
 ///
 /// 真机稳定性设计：
 /// - Vision 检测跑在独立后台串行队列，绝不阻塞 ARKit 帧回调线程（卡顿主因）；
 ///   忙时丢弃积压帧，只在队列内做节流，零数据竞争。
 /// - 指尖坐标做指数平滑 + 跳变重置，消除 Vision 2D 关键点的抖动。
+/// - 指尖沿「掌指关节→指尖」方向做小幅外推，补偿 Vision 常把点落在指尖偏后的偏差。
 /// - 捏合距离用掌宽（indexMCP↔littleMCP）归一化，手离摄像头远近都能稳定判定。
 /// - 捏合加迟滞：必须明显张开手才能再次捏合，避免一直捏着连发放置。
 /// - 同手优先但不冻结：置信度波动时圆盘始终跟随可见的手，不会卡住。
@@ -55,14 +63,14 @@ final class HandTrackingManager {
     // MARK: 指尖平滑
     private var smoothedTip: CGPoint?
     private var smoothedHand: String = ""
-    /// 更高的响应系数，让圆盘紧跟手指，不拖沓。
-    private let smoothAlpha: CGFloat = 0.6
-    private let jumpResetPixels: CGFloat = 240
+    /// 响应系数：更跟手，同时仍压掉 Vision 关键点的单帧抖动。
+    private let smoothAlpha: CGFloat = 0.72
+    private let jumpResetPixels: CGFloat = 220
 
     // MARK: 手选择（同手优先，永不冻结）
     private var lockedHand: String = ""
 
-    init(interval: CFTimeInterval = 0.125) {
+    init(interval: CFTimeInterval = 0.067) {
         self.interval = interval
     }
 
@@ -81,18 +89,18 @@ final class HandTrackingManager {
     }
 
     /// 异步检测：调用方在 ARKit 回调线程调用，只投递一个 block 就立即返回，不阻塞相机管线。
+    /// - Parameters:
+    ///   - display: 当前帧 `ARFrame.displayTransform(for:viewportSize:)`，与摄像头画面渲染完全一致。
+    ///   - orientation: Vision 旋正用的图像朝向。
     /// - Note: Swift ARC 自动管理 CVPixelBuffer 生命周期，回调线程可安全释放 ARFrame。
     /// - Completion 在后台检测队列触发，调用方需切回主线程更新 UI/AR 场景。
-    /// 确认改为 AR 面板按钮，不再在检测链路里跑捏合判定，减少每帧计算。
     func detectAsync(
         pixelBuffer: CVPixelBuffer,
+        display: CGAffineTransform,
         viewSize: CGSize,
-        imageResolution: CGSize,
         orientation: CGImagePropertyOrientation,
-        completion: @escaping (HandSample?) -> Void
+        completion: @escaping (HandSample?, Bool) -> Void
     ) {
-        // Swift ARC 会自动管理 CVPixelBuffer 生命周期：闭包捕获后，
-        // 即使 ARKit 回调线程释放了 ARFrame，buffer 也会存活到异步检测结束。
         visionQueue.async { [weak self] in
             guard let self else { return }
             let now = CACurrentMediaTime()
@@ -104,11 +112,13 @@ final class HandTrackingManager {
 
             let sample = self.detectSync(
                 pixelBuffer: pixelBuffer,
+                display: display,
                 viewSize: viewSize,
-                imageResolution: imageResolution,
                 orientation: orientation
             )
-            completion(sample)
+            // 捏合判定带迟滞/冷却状态，必须留在 visionQueue 内执行，避免跨线程竞争。
+            let pinch = sample.map { self.isPinch($0) } ?? false
+            completion(sample, pinch)
         }
     }
 
@@ -172,35 +182,63 @@ final class HandTrackingManager {
         return false
     }
 
-    /// 把 Vision 归一化坐标映射到 ARView 屏幕像素（真实分辨率 + aspect fill）。
-    static func screenPoint(
+    /// 把 Vision「旋正后、左下原点」的归一化关键点，逆旋转回原始 capturedImage
+    /// 「左上原点」的归一化坐标，供 ARFrame.displayTransform 使用。
+    ///
+    /// 推导（W×H 原始横屏 sensor，Vision 的 orientation 指明如何旋正）：
+    /// - .up：无旋转 → (vx, 1-vy)
+    /// - .down：180° → (1-vx, vy)
+    /// - .right：顺时针 90° → (1-vy, 1-vx)
+    /// - .left：逆时针 90° → (vy, vx)
+    static func rawImageNormalized(
         from norm: CGPoint,
-        viewSize: CGSize,
-        imageResolution: CGSize,
         orientation: CGImagePropertyOrientation
     ) -> CGPoint {
-        let viewW = max(viewSize.width, 1)
-        let viewH = max(viewSize.height, 1)
-        let imageAspect = rotatedImageAspect(
-            imageResolution: imageResolution,
-            orientation: orientation
-        )
+        let vx = min(max(norm.x, 0), 1)
+        let vy = min(max(norm.y, 0), 1)
+        switch orientation {
+        case .up, .upMirrored:
+            return CGPoint(x: vx, y: 1 - vy)
+        case .down, .downMirrored:
+            return CGPoint(x: 1 - vx, y: vy)
+        case .right, .rightMirrored:
+            return CGPoint(x: 1 - vy, y: 1 - vx)
+        case .left, .leftMirrored:
+            return CGPoint(x: vy, y: vx)
+        @unknown default:
+            return CGPoint(x: vx, y: 1 - vy)
+        }
+    }
 
-        // Vision 归一化坐标（左下原点）→ 左上原点。
-        let ux = min(max(norm.x, 0), 1)
-        let uy = 1 - min(max(norm.y, 0), 1)
-
-        // 把图像表示为逻辑尺寸 (imageAspect, 1)，按 aspect fill 铺满 view。
-        let scale = max(viewW / imageAspect, viewH)
-        let drawnW = imageAspect * scale
-        let drawnH = scale
-        let offsetX = (drawnW - viewW) / 2
-        let offsetY = (drawnH - viewH) / 2
-
+    /// Vision 归一化点 → ARView 屏幕像素（左上原点）。
+    /// 这是精准度核心：走 ARKit 自己的 displayTransform，与摄像头画面逐像素对齐。
+    static func screenPoint(
+        from norm: CGPoint,
+        display: CGAffineTransform,
+        viewSize: CGSize,
+        orientation: CGImagePropertyOrientation
+    ) -> CGPoint {
+        let raw = rawImageNormalized(from: norm, orientation: orientation)
+        let viewNorm = raw.applying(display)
         return CGPoint(
-            x: ux * drawnW - offsetX,
-            y: uy * drawnH - offsetY
+            x: viewNorm.x * max(viewSize.width, 1),
+            y: viewNorm.y * max(viewSize.height, 1)
         )
+    }
+
+    /// 指尖沿「掌指关节 → 指尖」方向小幅外推，补偿 Vision 把点落在指尖偏后的系统偏差。
+    /// MCP 置信度不足时原样返回，避免放大噪声。
+    static func extrapolatedTip(
+        indexTip: CGPoint,
+        indexMCP: CGPoint?,
+        factor: CGFloat = 0.10
+    ) -> CGPoint {
+        guard let mcp = indexMCP else { return indexTip }
+        let dx = indexTip.x - mcp.x
+        let dy = indexTip.y - mcp.y
+        // 掌指距离过小说明关节不稳，不外推。
+        guard hypot(dx, dy) > 0.015 else { return indexTip }
+        return CGPoint(x: indexTip.x + dx * factor, y: indexTip.y + dy * factor)
     }
 
     /// 掌宽归一化的捏合比例。indexMCP/littleMCP 不可用时退回到"画幅宽度 22%"的近似掌宽。
@@ -254,8 +292,8 @@ final class HandTrackingManager {
 
     private func detectSync(
         pixelBuffer: CVPixelBuffer,
+        display: CGAffineTransform,
         viewSize: CGSize,
-        imageResolution: CGSize,
         orientation: CGImagePropertyOrientation
     ) -> HandSample? {
         let handler = VNImageRequestHandler(
@@ -267,9 +305,14 @@ final class HandTrackingManager {
         guard let observations = request.results, !observations.isEmpty else { return nil }
 
         var candidates: [HandSample] = []
+        let imageResolution = CGSize(
+            width: CGFloat(CVPixelBufferGetWidth(pixelBuffer)),
+            height: CGFloat(CVPixelBufferGetHeight(pixelBuffer))
+        )
         for observation in observations {
             if let sample = makeSample(
                 from: observation,
+                display: display,
                 viewSize: viewSize,
                 imageResolution: imageResolution,
                 orientation: orientation
@@ -285,6 +328,7 @@ final class HandTrackingManager {
 
     private func makeSample(
         from observation: VNHumanHandPoseObservation,
+        display: CGAffineTransform,
         viewSize: CGSize,
         imageResolution: CGSize,
         orientation: CGImagePropertyOrientation
@@ -295,19 +339,20 @@ final class HandTrackingManager {
               indexTip.confidence > 0.25 else { return nil }
 
         let indexNorm = CGPoint(x: CGFloat(indexTip.location.x), y: CGFloat(indexTip.location.y))
-        let screen = Self.screenPoint(
-            from: indexNorm,
-            viewSize: viewSize,
-            imageResolution: imageResolution,
-            orientation: orientation
-        )
-
         let indexMCP = try? observation.recognizedPoint(.indexMCP)
         let littleMCP = try? observation.recognizedPoint(.littleMCP)
         let mcpA: CGPoint? = (indexMCP.map { $0.confidence > 0.2 } == true)
             ? CGPoint(x: CGFloat(indexMCP!.location.x), y: CGFloat(indexMCP!.location.y)) : nil
         let mcpB: CGPoint? = (littleMCP.map { $0.confidence > 0.2 } == true)
             ? CGPoint(x: CGFloat(littleMCP!.location.x), y: CGFloat(littleMCP!.location.y)) : nil
+
+        let tipNorm = Self.extrapolatedTip(indexTip: indexNorm, indexMCP: mcpA)
+        let screen = Self.screenPoint(
+            from: tipNorm,
+            display: display,
+            viewSize: viewSize,
+            orientation: orientation
+        )
 
         let pinch: Float
         if let thumbTip = try? observation.recognizedPoint(.thumbTip), thumbTip.confidence > 0.2 {

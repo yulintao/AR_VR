@@ -74,38 +74,38 @@ final class DeskIsleARUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.2)
         }
 
-        // 手势放置：AR 内直接点「确认放置 / 加入路线 / 取消」，无需进菜单切换。
+        // 手势放置：AR 场景内 3D 悬浮菜单，指尖悬停高亮 + 捏合选择，无需进菜单。
         // 大平面圆盘已隐藏，只保留指尖小圆盘。
         let status = app.staticTexts["gesture.status"]
         let debug = app.staticTexts["test.debug"]
         let quickToggle = app.buttons["gesture.quickToggle"]
-        let confirm = app.buttons["gesture.confirm"]
-        let route = app.buttons["gesture.route"]
-        let cancel = app.buttons["gesture.cancel"]
 
-        // 常驻小按钮一键开手势，确认面板随即出现。
+        // 常驻小按钮一键开手势，状态提示随即出现。
         XCTAssertTrue(quickToggle.exists, "缺少 AR 常驻手势开关按钮")
         quickToggle.tap()
         Thread.sleep(forTimeInterval: 0.4)
-        XCTAssertTrue(cancel.waitForExistence(timeout: 8), "点手势开关后没有出现 AR 确认面板")
-        XCTAssertTrue(confirm.exists, "缺少「确认放置」按钮")
-        XCTAssertTrue(route.exists, "缺少「加入路线」按钮")
-        cancel.tap()
+        XCTAssertTrue(status.waitForExistence(timeout: 8), "点手势开关后没有出现手势状态")
+        // 在 3D 菜单「取消」上捏合，直接退出手势模式。
+        app.buttons["test.gestureMenuCancel"].tap()
         Thread.sleep(forTimeInterval: 0.3)
-        XCTAssertFalse(cancel.exists, "点「取消」后应退出手势模式")
+        XCTAssertFalse(status.exists, "捏合 3D 菜单「取消」后应退出手势模式")
 
         app.buttons["test.gestureRight"].tap()
         Thread.sleep(forTimeInterval: 0.4)
         XCTAssertTrue(status.waitForExistence(timeout: 8), "手势状态没有显示")
         XCTAssertTrue(status.label.contains("右手指尖对准桌面"), "右手指尖状态不对：\(status.label)")
         XCTAssertTrue(debug.label.contains("平面圆盘隐藏"), "手势模式仍显示旧的大平面圆盘：\(debug.label)")
-        XCTAssertTrue(confirm.isEnabled, "对准落点后「确认放置」应可用")
         capture("14-gesture-right", window)
+
+        // 悬停 3D 菜单「确认放置」→ 状态提示高亮，圆盘保持定格。
+        app.buttons["test.gestureHoverPlace"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(status.label.contains("悬停「确认放置」"), "悬停 3D 菜单高亮失败：\(status.label)")
+        capture("14a-gesture-menu-hover", window)
 
         app.buttons["test.gestureNoHand"].tap()
         Thread.sleep(forTimeInterval: 0.3)
         XCTAssertTrue(status.label.contains("圆盘定格"), "手离开时圆盘应定格：\(status.label)")
-        XCTAssertTrue(confirm.isEnabled, "圆盘定格后「确认放置」仍应可用")
         capture("14b-gesture-no-hand", window)
 
         app.buttons["test.gestureLeft"].tap()
@@ -113,29 +113,29 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(status.label.contains("左手指尖对准桌面"), "左手指尖状态不对：\(status.label)")
         capture("14c-gesture-left", window)
 
-        // 点 AR 面板「加入路线」验证手势选路点。
-        route.tap()
+        // 在 3D 菜单「加入路线」上捏合，验证手势选路点。
+        app.buttons["test.gestureMenuRoute"].tap()
         Thread.sleep(forTimeInterval: 0.3)
-        XCTAssertTrue(status.label.contains("已加入路线"), "手势加入路线失败：\(status.label)")
+        XCTAssertTrue(status.label.contains("已加入路线"), "3D 菜单加入路线失败：\(status.label)")
 
-        // 再模拟左手指向并点「确认放置」放人物。
+        // 再模拟左手指向并在 3D 菜单「确认放置」上捏合放人物。
         app.buttons["test.gestureLeft"].tap()
         Thread.sleep(forTimeInterval: 0.3)
-        confirm.tap()
+        app.buttons["test.gestureMenuPlace"].tap()
         Thread.sleep(forTimeInterval: 0.4)
-        XCTAssertFalse(cancel.exists, "点「确认放置」后手势模式应自动收起")
+        XCTAssertFalse(status.exists, "捏合 3D 菜单「确认放置」后手势模式应自动收起")
         XCTAssertTrue(debug.label.contains("左手确认放置 · 已放到指尖位置"),
-                      "左手确认放置状态不对：\(debug.label)")
+                      "左手 3D 菜单确认放置状态不对：\(debug.label)")
 
         app.buttons["test.gestureRight"].tap()
         Thread.sleep(forTimeInterval: 0.3)
-        confirm.tap()
+        app.buttons["test.gestureMenuPlace"].tap()
         Thread.sleep(forTimeInterval: 0.4)
         XCTAssertTrue(debug.label.contains("右手确认放置 · 已放到指尖位置"),
-                      "右手确认放置状态不对：\(debug.label)")
+                      "右手 3D 菜单确认放置状态不对：\(debug.label)")
         capture("15-gesture-right-placed", window)
 
-        // 手势核心算法自检：掌宽归一化 / 平滑 / 防连发 / 手锁定。
+        // 手势核心算法自检：掌宽归一化 / 平滑 / 防连发 / 手跟随 / 坐标映射 / 指尖外推。
         app.buttons["test.gestureCheck"].tap()
         Thread.sleep(forTimeInterval: 0.4)
         XCTAssertTrue(debug.label.contains("手势自检通过"),

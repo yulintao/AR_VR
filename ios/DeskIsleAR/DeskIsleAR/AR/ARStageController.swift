@@ -62,14 +62,17 @@ final class ARStageController: NSObject, ObservableObject {
     @Published var isPickingTarget = false
     @Published private(set) var pickedTarget: SIMD3<Float>?
     /// 手势放置模式（默认关，可用 AR 常驻手势小按钮或菜单开启）：Vision 检测食指指尖当屏幕光标，
-    /// 圆盘跟随指尖，AR 面板点「确认放置 / 加入路线 / 取消」，关闭时完全不跑检测。
+    /// 圆盘跟随指尖，悬停 AR 场景内 3D 悬浮菜单并捏合选择「确认放置 / 加入路线 / 取消」。
+    /// 关闭时完全不跑检测。
     @Published var isGesturePlacement = false {
         didSet { applyGestureMode() }
     }
     /// 手势检测状态，给 HUD 显示，便于真机调试坐标映射。
     @Published private(set) var gestureStatus: String = ""
-    /// 指尖当前锁定的世界落点：手离开画面时圆盘定格在这里，供点 AR 确认按钮用。
+    /// 指尖当前锁定的世界落点：手离开或悬停菜单时圆盘定格在这里，供捏合确认用。
     @Published private(set) var gestureCandidate: SIMD3<Float>?
+    /// 指尖当前悬停的 3D 菜单按钮（nil 表示不在菜单上，圆盘继续跟随指尖）。
+    @Published private(set) var gestureHoverAction: ARGestureMenu.Action?
     /// 当前锁定手的名字，给确认提示用。
     private var gestureHandName: String = "手"
     /// 已画路点数，HUD 上提示用。
@@ -85,9 +88,11 @@ final class ARStageController: NSObject, ObservableObject {
     private let character = CharacterController()
     private let weatherScene = WeatherSceneController()
     private let planeScan = PlaneScanManager()
+    /// AR 场景内 3D 悬浮确认菜单：指尖悬停高亮 + 捏合选择，全程在摄像头画面里完成。
+    private let gestureMenu = ARGestureMenu()
     /// 手势检测。内部把 Vision 放到后台队列异步跑，只把结果抛回主线程。
     nonisolated(unsafe) private let handTracker = HandTrackingManager()
-    /// 回调线程轻量节流：8 fps 投递一次检测任务，避免 ARKit 回调线程积压 block。
+    /// 回调线程轻量节流：约 15 fps 投递一次检测任务，跟手且不积压 block。
     nonisolated(unsafe) private var lastHandDispatch: TimeInterval = 0
     /// 连续没检出手的帧数：累计几帧才收起圆盘，避免单帧漏检导致闪烁。
     private var consecutiveNoHand = 0
@@ -99,6 +104,8 @@ final class ARStageController: NSObject, ObservableObject {
     /// 设备朝向镜像。UIDevice.current 是 MainActor 隔离的，回调线程不能直接读，
     /// 所以在主线程缓存后给 Vision 用；横竖屏切换时由通知刷新。
     nonisolated(unsafe) private var handOrientationPlain: CGImagePropertyOrientation = .right
+    /// UI 界面朝向镜像：ARFrame.displayTransform(for:) 需要它，同样在主线程缓存。
+    nonisolated(unsafe) private var handUIOrientationPlain: UIInterfaceOrientation = .portrait
     private var orientationObserver: NSObjectProtocol?
     private var arView: ARView?
     private var coaching: ARCoachingOverlayView?
@@ -333,7 +340,7 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试 · 选点定位"
     }
 
-    /// UI 测试用：非 AR 模式没有摄像头画面跑 Vision，直接模拟"指尖落点 + AR 确认面板"。
+    /// UI 测试用：非 AR 模式没有摄像头画面跑 Vision，直接模拟"指尖落点 + 3D 悬浮菜单"。
     /// 只显示指尖小圆盘，不再显示旧的大平面圆盘。
     func previewGesturePlacement(hand: String = "右手", confidence: Float = 0.92) {
         guard let worldRoot else { return }
@@ -351,18 +358,42 @@ final class ARStageController: NSObject, ObservableObject {
         pickedTarget = target
         gestureCandidate = target
         gestureHandName = hand
-        gestureStatus = "\(hand)指尖对准桌面 · 点「确认放置」（置信度 \(Int(confidence * 100))%）"
-        hint = "手势放置：食指指向落点，点下方确认"
+        gestureStatus = "\(hand)指尖对准桌面 · 悬停 3D 菜单捏合确认（置信度 \(Int(confidence * 100))%）"
+        hint = "手势放置：食指指向落点，悬停 3D 菜单捏合确认"
         viewDebug = "截图测试 · 手势放置 · 平面圆盘隐藏"
     }
 
-    /// UI 测试用：模拟手离开画面，圆盘定格、确认按钮仍可用。
+    /// UI 测试用：模拟手离开画面，圆盘定格、3D 菜单仍可用。
     func previewGestureNoHand() {
         guard isGesturePlacement else { return }
-        gestureStatus = "手已离开 · 圆盘定格，点「确认放置」或「取消」"
+        gestureHoverAction = nil
+        gestureMenu.setHighlighted(nil)
+        gestureStatus = "手已离开 · 圆盘定格，悬停 3D 菜单捏合确认"
     }
 
-    /// UI 测试用：模拟点 AR 面板「确认放置」，把定格落点放成人物。
+    /// UI 测试用：模拟指尖悬停在 3D 菜单某个按钮上（highlights 高亮）。
+    func previewGestureHover(_ raw: String) {
+        guard isGesturePlacement, let action = ARGestureMenu.Action(rawValue: raw) else { return }
+        gestureHoverAction = action
+        gestureMenu.setHighlighted(action)
+        gestureStatus = "右手悬停「\(action.rawValue)」· 捏合选择"
+        viewDebug = "截图测试 · 手势悬停 \(action.rawValue)"
+    }
+
+    /// UI 测试用：模拟在 3D 菜单上捏合选中某按钮。
+    /// 不传 hand 时沿用当前锁定的手，保证「左手指向→捏合确认」的断言能核对到左手。
+    func previewGestureMenuPinch(_ raw: String, hand: String? = nil) {
+        guard isGesturePlacement, let action = ARGestureMenu.Action(rawValue: raw) else { return }
+        if let hand { gestureHandName = hand }
+        let who = gestureHandName
+        performGestureMenu(action: action)
+        // 「确认放置」会由 confirmGesturePlacement 写好 debug，别覆盖掉供断言核对。
+        if action != .place {
+            viewDebug = "截图测试 · \(who)捏合 \(action.rawValue)"
+        }
+    }
+
+    /// UI 测试用：模拟在 3D 菜单「确认放置」上捏合，把定格落点放成人物。
     func previewGesturePinch(hand: String = "右手") {
         guard let target = gestureCandidate else { return }
         confirmGesturePlacement(atWorld: target, hand: hand)
@@ -415,10 +446,30 @@ final class ARStageController: NSObject, ObservableObject {
         let switchNow = tHand.selectHand(from: [left])
         let handFollow = hold?.handName == "右手" && switchNow?.handName == "左手"
 
+        // 5. 坐标映射：竖屏 .right 的中心应映射到原始画面中心，
+        //    旋正画面顶部应映射到原始 sensor 左缘（displayTransform 前的逆旋转）。
+        let rawCenter = HandTrackingManager.rawImageNormalized(
+            from: CGPoint(x: 0.5, y: 0.5), orientation: .right)
+        let rawTop = HandTrackingManager.rawImageNormalized(
+            from: CGPoint(x: 0.5, y: 1.0), orientation: .right)
+        let mappingOK = abs(rawCenter.x - 0.5) < 0.001 && abs(rawCenter.y - 0.5) < 0.001
+            && abs(rawTop.x - 0.0) < 0.001 && abs(rawTop.y - 0.5) < 0.001
+        // 用 identity display + 390x844 屏幕验证 screenPoint 落在正确像素。
+        let sp = HandTrackingManager.screenPoint(
+            from: CGPoint(x: 0.5, y: 0.5),
+            display: .identity, viewSize: CGSize(width: 390, height: 844), orientation: .right)
+        let screenOK = abs(sp.x - 195) < 0.5 && abs(sp.y - 422) < 0.5
+
+        // 6. 指尖外推：沿 MCP→指尖方向轻微前移，补偿 Vision 落点偏后。
+        let ext = HandTrackingManager.extrapolatedTip(
+            indexTip: CGPoint(x: 0.6, y: 0.6), indexMCP: CGPoint(x: 0.5, y: 0.5))
+        let extrapolateOK = ext.x > 0.6 && ext.y > 0.6 && ext.x < 0.63
+
         let ok = pinchScales && smoothing && hysteresis && handFollow
+            && mappingOK && screenOK && extrapolateOK
         viewDebug = ok
-            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/防连发/手跟随）"
-            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) hyst=\(hysteresis) follow=\(handFollow)"
+            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/防连发/手跟随/坐标映射/指尖外推）"
+            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK)"
     }
 
     /// UI 测试用：给一条带高度变化的折线路线并开走，验证 3D 跟随（含 Y 方向）。
@@ -1015,19 +1066,31 @@ final class ARStageController: NSObject, ObservableObject {
 
     // MARK: - 手势放置（食指指向 + 捏合确认）
 
-    /// 在主线程读取设备朝向并缓存，供 ARSession 回调线程做 Vision 图像旋正。
+    /// 在主线程读取设备朝向并缓存，供 ARSession 回调线程做 Vision 图像旋正与显示变换。
     @MainActor
     private func refreshHandOrientation() {
         handOrientationPlain = Self.visionOrientation()
+        switch UIDevice.current.orientation {
+        case .landscapeLeft: handUIOrientationPlain = .landscapeLeft
+        case .landscapeRight: handUIOrientationPlain = .landscapeRight
+        case .portraitUpsideDown: handUIOrientationPlain = .portraitUpsideDown
+        case .portrait, .faceUp, .faceDown, .unknown: handUIOrientationPlain = .portrait
+        @unknown default: handUIOrientationPlain = .portrait
+        }
+        if let arView, arView.bounds.width > 0, arView.bounds.height > 0 {
+            handViewSize = arView.bounds.size
+        }
     }
 
     /// 菜单开关：开手势放置时，与触摸选点/扫描/画路线互斥；关时清掉圆盘与状态。
     private func applyGestureMode() {
         gestureEnabledPlain = isGesturePlacement
         consecutiveNoHand = 0
+        gestureHoverAction = nil
         if isGesturePlacement {
-            // ARView 全屏，用主屏尺寸做指尖坐标映射（makeUIView 时 view.bounds 还是 0）。
-            handViewSize = UIScreen.main.bounds.size
+            // 用 ARView 真实 bounds 做指尖坐标映射（makeUIView 时 view.bounds 还是 0）。
+            handViewSize = (arView?.bounds.size).map { $0.width > 0 ? $0 : UIScreen.main.bounds.size }
+                ?? UIScreen.main.bounds.size
             handTracker.reset()
             isPickingTarget = false
             isScanningToPlace = false
@@ -1035,14 +1098,16 @@ final class ARStageController: NSObject, ObservableObject {
             pickedTarget = nil
             gestureCandidate = nil
             gestureStatus = "手势放置已开 · 举起手，食指指尖对准桌面或地面"
-            hint = "手势放置：食指指向落点，点下方确认"
+            hint = "手势放置：食指指向落点，悬停 AR 菜单捏合确认"
             // 手势只需要指尖小圆盘；旧的大平面圆盘不再显示，避免误以为那是落点。
             planeScan.showsPlanes = false
             planeScan.showsReticle = true
+            if let arView { gestureMenu.show(in: arView, testMode: screenshotTestMode) }
         } else {
             handTracker.reset()
             gestureStatus = ""
             gestureCandidate = nil
+            gestureMenu.hide()
             planeScan.showsReticle = false
             planeScan.showsPlanes = isScanningToPlace
             if character.isPlaced {
@@ -1057,44 +1122,73 @@ final class ARStageController: NSObject, ObservableObject {
     /// - Parameters:
     ///   - frame: 当前帧
     ///   - viewSize: ARView 屏幕尺寸
-    ///   - imageResolution: 摄像头真实分辨率，用于坐标映射与捏合归一化
-    ///   - orientation: 设备朝向，用于旋正摄像头画面
+    ///   - uiOrientation: 界面朝向，供 ARFrame.displayTransform 精确映射摄像头画面
+    ///   - orientation: Vision 图像旋正朝向
     nonisolated func pollHandGesture(
         frame: ARFrame,
         viewSize: CGSize,
-        imageResolution: CGSize,
+        uiOrientation: UIInterfaceOrientation,
         orientation: CGImagePropertyOrientation
     ) {
         // 开关没开就直接返回，一帧 Vision 都不跑，零开销。
         guard gestureEnabledPlain else { return }
         // 回调线程只做轻量节流，Vision 检测投递到后台队列，绝不阻塞相机管线。
         let now = frame.timestamp
-        guard now - lastHandDispatch >= 0.125 else { return }
+        guard now - lastHandDispatch >= 0.067 else { return }
         lastHandDispatch = now
 
+        // 与 ARView 渲染摄像头画面用的是同一个变换，圆盘因此贴合指尖、无系统偏移。
+        let display = frame.displayTransform(for: uiOrientation, viewportSize: viewSize)
         handTracker.detectAsync(
             pixelBuffer: frame.capturedImage,
+            display: display,
             viewSize: viewSize,
-            imageResolution: imageResolution,
             orientation: orientation
-        ) { [weak self] sample in
+        ) { [weak self] sample, pinch in
             Task { @MainActor [weak self] in
                 guard let self, self.isGesturePlacement else { return }
                 guard let sample else {
                     self.consecutiveNoHand += 1
                     // 单帧漏检不收圆盘，连续几帧没手才提示，避免闪烁。
-                    // 手离开时圆盘定格在最后的落点，方便抬手去点下方确认/取消按钮。
+                    // 手离开时圆盘定格在最后的落点，方便抬手去捏合 3D 菜单。
                     guard self.consecutiveNoHand >= self.noHandGraceFrames else { return }
-                    let text = "手已离开 · 圆盘定格，点「确认放置」或「取消」"
+                    self.gestureHoverAction = nil
+                    self.gestureMenu.setHighlighted(nil)
+                    let text = "手已离开 · 圆盘定格，悬停 3D 菜单捏合确认"
                     if self.gestureStatus != text { self.gestureStatus = text }
                     return
                 }
                 self.consecutiveNoHand = 0
                 // 置信度按 5% 分档，避免数字每帧跳动让 SwiftUI 反复重排。
                 let confidence = Float(min(max(Int(sample.confidence * 20), 0), 20) * 5) / 100.0
-                self.updateGestureReticle(at: sample.fingertip, hand: sample.handName, confidence: confidence)
+                self.handleGestureSample(
+                    at: sample.fingertip,
+                    hand: sample.handName,
+                    confidence: confidence,
+                    pinch: pinch
+                )
             }
         }
+    }
+
+    /// 指尖落点主流程：先看是否悬停在 3D 悬浮菜单上，是则高亮并等待捏合；
+    /// 否则按精确射线更新指尖圆盘与候选落点。
+    private func handleGestureSample(
+        at point: CGPoint,
+        hand: String,
+        confidence: Float,
+        pinch: Bool
+    ) {
+        let hover = gestureMenu.hoverAction(at: point, in: arView)
+        gestureHoverAction = hover
+        gestureMenu.setHighlighted(hover)
+        if let action = hover {
+            // 悬停菜单时圆盘定格在最后指向的位置，捏合即执行对应按钮。
+            gestureStatus = "\(hand)悬停「\(action.rawValue)」· 捏合选择"
+            if pinch { performGestureMenu(action: action) }
+            return
+        }
+        updateGestureReticle(at: point, hand: hand, confidence: confidence)
     }
 
     /// 指尖屏幕坐标 → ARKit 精确落点（已识别平面 → 估算平面 → 虚拟桌面）→ 显示圆盘并锁定落点。
@@ -1106,15 +1200,24 @@ final class ARStageController: NSObject, ObservableObject {
         if let hit {
             gestureCandidate = hit
             gestureHandName = hand
-            gestureStatus = "\(hand)指尖对准落点 · 点「确认放置」（置信度 \(Int(confidence * 100))%）"
+            gestureStatus = "\(hand)指尖对准落点 · 悬停 3D 菜单捏合确认（置信度 \(Int(confidence * 100))%）"
         } else {
             gestureStatus = "\(hand)指尖已识别 · 缓慢移动手机扫描桌面或地面"
         }
     }
 
-    // MARK: - AR 面板手势确认（确认 / 加入路线 / 取消）
+    // MARK: - AR 场景 3D 菜单动作（确认 / 加入路线 / 取消）
 
-    /// 点 AR 面板「确认放置」：用指尖定格的世界落点放人物，然后收起手势模式。
+    /// 执行 3D 悬浮菜单里被捏合选中的按钮。
+    func performGestureMenu(action: ARGestureMenu.Action) {
+        switch action {
+        case .place: confirmGesturePlacementByButton()
+        case .route: addGestureCandidateToRoute()
+        case .cancel: cancelGesturePlacement()
+        }
+    }
+
+    /// 3D 菜单「确认放置」：用指尖定格的世界落点放人物，然后收起手势模式。
     func confirmGesturePlacementByButton() {
         guard let hit = gestureCandidate else {
             gestureStatus = "还没对准落点 · 举起手让指尖对准桌面或地面"
@@ -1124,19 +1227,19 @@ final class ARStageController: NSObject, ObservableObject {
         isGesturePlacement = false
     }
 
-    /// 点 AR 面板「加入路线」：把指尖定格点追加为路线路点，保持手势模式可继续选点。
+    /// 3D 菜单「加入路线」：把指尖定格点追加为路线路点，保持手势模式可继续选点。
     func addGestureCandidateToRoute() {
         guard let target = gestureCandidate else {
             gestureStatus = "还没对准落点 · 举起手让指尖对准桌面或地面"
             return
         }
         appendRoutePoint(target)
-        gestureStatus = "已加入路线（\(routeCount) 点）· 继续指向或点「取消」"
+        gestureStatus = "已加入路线（\(routeCount) 点）· 继续指向或捏合「取消」"
         planeScan.hideReticle()
         gestureCandidate = nil
     }
 
-    /// 点 AR 面板「取消」：直接退出手势模式，无需进菜单。
+    /// 3D 菜单「取消」：直接退出手势模式，无需进菜单。
     func cancelGesturePlacement() {
         isGesturePlacement = false
     }
@@ -1593,12 +1696,12 @@ extension ARStageController: ARSessionDelegate {
         let cameraTransform = frame.camera.transform
         let trackingState = frame.camera.trackingState
 
-        // 手势放置：只在开关打开时跑（内部还有 10fps 节流和早退）。
+        // 手势放置：只在开关打开时跑（内部还有 15fps 节流和早退）。
         if gestureEnabledPlain {
             self.pollHandGesture(
                 frame: frame,
                 viewSize: self.handViewSize,
-                imageResolution: frame.camera.imageResolution,
+                uiOrientation: self.handUIOrientationPlain,
                 orientation: self.handOrientationPlain
             )
         }

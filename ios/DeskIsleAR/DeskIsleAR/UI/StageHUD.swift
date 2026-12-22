@@ -15,8 +15,14 @@ struct StageHUD: View {
             // 主画面只留角色与场景：操作提示、调试标签、天气卡片已按要求移除。
             // 3D 海景入口挪到菜单「场景」分组。
             Spacer()
-            if stage.isGesturePlacement {
-                gestureConfirmPanel
+            if stage.isGesturePlacement && !stage.gestureStatus.isEmpty {
+                Text(stage.gestureStatus)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.black.opacity(0.6), in: Capsule())
+                    .accessibilityIdentifier("gesture.status")
             }
             if stage.isPickingTarget {
                 targetPickingPanel
@@ -66,6 +72,16 @@ struct StageHUD: View {
                         .accessibilityIdentifier("test.gesturePinchLeft")
                     Button("手势自检") { stage.previewGestureSelfCheck() }
                         .accessibilityIdentifier("test.gestureCheck")
+                    Button("悬停确认") { stage.previewGestureHover("确认放置") }
+                        .accessibilityIdentifier("test.gestureHoverPlace")
+                    Button("悬停取消") { stage.previewGestureHover("取消") }
+                        .accessibilityIdentifier("test.gestureHoverCancel")
+                    Button("捏合确认") { stage.previewGestureMenuPinch("确认放置") }
+                        .accessibilityIdentifier("test.gestureMenuPlace")
+                    Button("捏合路线") { stage.previewGestureMenuPinch("加入路线") }
+                        .accessibilityIdentifier("test.gestureMenuRoute")
+                    Button("捏合取消") { stage.previewGestureMenuPinch("取消") }
+                        .accessibilityIdentifier("test.gestureMenuCancel")
                     Button("正0") { stage.previewSetYaw(0) }
                         .accessibilityIdentifier("test.yaw0")
                     Button("正90") { stage.previewSetYaw(90) }
@@ -134,56 +150,9 @@ struct StageHUD: View {
         .padding(.bottom, 12)
     }
 
-    // MARK: - 手势确认（AR 内直接确认 / 加入路线 / 取消）
-
-    private var gestureConfirmPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("手势放置", systemImage: "hand.point.up")
-                    .font(.system(size: 13, weight: .semibold))
-                Spacer()
-                Button("取消") { stage.cancelGesturePlacement() }
-                    .font(.system(size: 12))
-                    .accessibilityIdentifier("gesture.cancel")
-            }
-            if !stage.gestureStatus.isEmpty {
-                Text(stage.gestureStatus)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .accessibilityIdentifier("gesture.status")
-            }
-            HStack(spacing: 8) {
-                Button {
-                    stage.confirmGesturePlacementByButton()
-                } label: {
-                    Label("确认放置", systemImage: "figure.stand")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(YinYueProfile.silver)
-                .disabled(stage.gestureCandidate == nil)
-                .accessibilityIdentifier("gesture.confirm")
-
-                Button {
-                    stage.addGestureCandidateToRoute()
-                } label: {
-                    Label("加入路线", systemImage: "map")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .tint(.white)
-                .disabled(stage.gestureCandidate == nil)
-                .accessibilityIdentifier("gesture.route")
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(12)
-        .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
-        // 容器不设 accessibilityIdentifier：SwiftUI 会把子按钮合并进容器，
-        // 导致 gesture.confirm / gesture.route / gesture.cancel 在 XCTest 里消失。
-    }
+    // MARK: - 手势确认已迁移到 AR 场景内 3D 悬浮菜单（ARGestureMenu）：
+    // 指尖悬停高亮按钮、捏合选择，不再需要屏幕底部的 2D 确认面板。
+    // 这里只保留一行手势状态提示，方便真机核对坐标映射与自检。
 
     // MARK: - 选点确认
 
