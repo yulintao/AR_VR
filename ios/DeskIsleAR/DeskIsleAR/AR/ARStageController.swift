@@ -120,7 +120,7 @@ final class ARStageController: NSObject, ObservableObject {
     /// 选完就收起菜单的动作；「加入路线/旋转/移动/翻页/更多」保留菜单，便于连续操作。
     private let gestureActionsThatHideMenu: Set<ARGestureMenu.Action> = [
         .place, .cancel, .dance, .walk, .routeWalk, .clearRoute,
-        .weather, .reset, .planes, .diagnostics, .imageTracking,
+        .reset, .planes, .diagnostics, .imageTracking,
         .ai, .voice, .powerSave, .photo, .mocap, .studio, .done,
     ]
     /// 手势检测。内部把 Vision 放到后台队列异步跑，只把结果抛回主线程。
@@ -1776,7 +1776,6 @@ final class ARStageController: NSObject, ObservableObject {
         case .back: gestureMenu.stepBrowser(in: arView, by: -1)
         case .routeWalk: startRouteWalk()
         case .clearRoute: clearRoute()
-        case .weather: toggleGestureWeather()
         case .reset: resetScene()
         case .planes: planeScan.showsPlanes.toggle()
         case .diagnostics: togglePlacementDiagnostics()
@@ -1805,6 +1804,7 @@ final class ARStageController: NSObject, ObservableObject {
     }
 
     /// 3D 菜单里的 3D 海景开关；手势模式保持开启，不打断后续操作。
+    /// 3D 海景功能暂时移除，此方法与 showWeatherScene/hideWeatherScene 一并保留便于恢复。
     private func toggleGestureWeather() {
         if isWeatherSceneVisible {
             hideWeatherScene()

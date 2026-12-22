@@ -38,12 +38,14 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertFalse(app.buttons["weather.card"].exists, "天气卡片应已从主画面移除")
         XCTAssertFalse(app.buttons["weather.button"].exists, "天气按钮应已从主页面移除")
 
-        // 3D 天气场景：入口已挪到菜单「场景」分组，验证大海/沙滩/棕榈树微缩场景渲染。
-        menuAction("menu.weather")
-        Thread.sleep(forTimeInterval: 0.8)
-        capture("11-weather-3d-scene", window)
-        // 再点一次收起，避免海景留在后续截图里。
-        menuAction("menu.weather")
+        // 3D 海景功能暂时移除：菜单「场景」分组里不再有 3D 海景入口。
+        let menu = app.buttons["menu.main"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "缺少主菜单按钮")
+        menu.tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertFalse(app.buttons["menu.weather"].exists, "3D 海景入口应已暂时移除")
+        app.buttons["完成"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
 
         // 扫描放置：验证进入扫描模式后显示已识别平面网格与提示。
         let planeScan = app.buttons["test.planescan"]

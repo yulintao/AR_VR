@@ -3,7 +3,6 @@ import SwiftUI
 /// 操作层。桌面 AR 的 UI 必须“贴在边上”，中间要留给场景本身。
 struct StageHUD: View {
     @ObservedObject var stage: ARStageController
-    @ObservedObject var weather: WeatherService
     @State private var showsStudio = false
     @State private var showsMarker = false
     @State private var showsPhoto = false
@@ -14,7 +13,7 @@ struct StageHUD: View {
     var body: some View {
         VStack {
             // 主画面只留角色与场景：操作提示、调试标签、天气卡片已按要求移除。
-            // 3D 海景入口挪到菜单「场景」分组。
+            // 3D 海景功能暂时移除，入口与资源保留便于日后恢复。
             Spacer()
             if stage.isGesturePlacement && !stage.gestureStatus.isEmpty {
                 Text(stage.gestureStatus)
@@ -55,8 +54,6 @@ struct StageHUD: View {
                             .accessibilityIdentifier("test.routewalk")
                         Button("路线自检") { stage.previewRouteSelfCheck() }
                             .accessibilityIdentifier("test.routeselfcheck")
-                        Button("天气") { stage.showWeatherScene(weather.mode) }
-                            .accessibilityIdentifier("test.weather3d")
                         Button("扫描") { stage.previewScanToPlace() }
                             .accessibilityIdentifier("test.planescan")
                         Button("选点") { stage.previewTargetPicking() }
@@ -370,7 +367,6 @@ struct StageHUD: View {
         if stage.isDrawingRoute { return "画路线" }
         if stage.isPatrolling { return stage.routeCount >= 2 ? "沿路线走" : "走动中" }
         if stage.isImageTracking { return "扫图" }
-        if stage.isWeatherSceneVisible { return "3D天气" }
         return nil
     }
 
@@ -450,16 +446,6 @@ struct StageHUD: View {
                                 active: stage.isScanningToPlace,
                                 id: "scan.place") {
                             stage.toggleScanToPlace()
-                        }
-                        menuRow(stage.isWeatherSceneVisible ? "隐藏3D海景" : "3D海景",
-                                icon: "water.waves",
-                                active: stage.isWeatherSceneVisible,
-                                id: "menu.weather") {
-                            if stage.isWeatherSceneVisible {
-                                stage.hideWeatherScene()
-                            } else {
-                                stage.showWeatherScene(weather.mode)
-                            }
                         }
                     }
 
