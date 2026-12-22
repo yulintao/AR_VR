@@ -29,12 +29,17 @@ enum ARAICommandService {
     /// 用 @MainActor 隔离：指令总线是 MainActor，避免跨 actor 分发。
     @discardableResult
     @MainActor
-    static func handle(_ text: String) async -> (ARStageCommand?, String) {
+    static func handle(
+        _ text: String,
+        allowsFoundationModels: Bool = true
+    ) async -> (ARStageCommand?, String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return (nil, "AI") }
 
         // 先用端侧大模型做语义解析（能理解「转过来看看」「跳一段」这类口语）。
-        if #available(iOS 26.0, *), isAppleIntelligenceReady,
+        // 模拟器 / UI 测试可关闭此路径：首次加载端侧模型可能耗时数秒甚至不可用，
+        // 测试只需验证「解析 → 指令总线 → 角色动作」这条链路。
+        if allowsFoundationModels, #available(iOS 26.0, *), isAppleIntelligenceReady,
            let ai = await interpretWithFoundationModels(trimmed) {
             ARCommandBus.shared.dispatch(ai, source: "AI·FoundationModels")
             return (ai, "AI·FoundationModels")

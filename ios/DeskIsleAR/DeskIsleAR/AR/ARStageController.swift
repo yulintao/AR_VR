@@ -389,7 +389,7 @@ final class ARStageController: NSObject, ObservableObject {
     /// UI 测试用：模拟语音/AI 输入一句话，走完整解析与分发链路。
     func previewVoiceCommand(_ text: String) {
         Task { @MainActor in
-            await ARAICommandService.handle(text)
+            await ARAICommandService.handle(text, allowsFoundationModels: false)
         }
     }
 
