@@ -143,7 +143,8 @@ final class HandTrackingManager {
         for raw: CGPoint,
         hand: String,
         now: CFTimeInterval = CACurrentMediaTime(),
-        pinchActive: Bool = false
+        pinchActive: Bool = false,
+        confidence: Float = 1.0
     ) -> CGPoint {
         guard let prev = smoothedTip, smoothedHand == hand else {
             resetTipState(to: raw, hand: hand, now: now)
@@ -178,8 +179,10 @@ final class HandTrackingManager {
         let residual = CGPoint(x: raw.x - predicted.x, y: raw.y - predicted.y)
         // 残差越大说明手指正在快速移动，立刻提高增益跟手；静止时回到低增益压抖。
         let responsiveness = min(max((hypot(residual.x, residual.y) - 4) / 36, 0), 1)
-        let alpha = alphaIdle + (alphaMoving - alphaIdle) * responsiveness
-        let beta = betaIdle + (betaMoving - betaIdle) * responsiveness
+        // Vision 关键点置信度低时收紧增益，避免一次误检把光标拽走（下限 0.3 保证仍跟手）。
+        let trust = min(max(CGFloat(confidence), 0.30), 1.0)
+        let alpha = (alphaIdle + (alphaMoving - alphaIdle) * responsiveness) * trust
+        let beta = (betaIdle + (betaMoving - betaIdle) * responsiveness) * trust
         let next = CGPoint(
             x: predicted.x + alpha * residual.x,
             y: predicted.y + alpha * residual.y
@@ -431,7 +434,8 @@ final class HandTrackingManager {
             for: chosen.fingertip,
             hand: chosen.handName,
             now: CACurrentMediaTime(),
-            pinchActive: pinchActive
+            pinchActive: pinchActive,
+            confidence: chosen.confidence
         )
         return result
     }

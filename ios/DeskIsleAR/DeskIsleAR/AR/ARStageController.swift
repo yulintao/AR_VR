@@ -780,12 +780,29 @@ final class ARStageController: NSObject, ObservableObject {
         let dwellOK = s1.frames == 1 && s2.frames == 1 && s3.frames == 2
             && s4.frames == 1 && s5.frames == 2
 
+        // 13. 置信度加权：低置信度观测不应把光标大幅拽走。
+        let tTrust = HandTrackingManager()
+        _ = tTrust.smoothedTip(for: CGPoint(x: 200, y: 300), hand: "右手", confidence: 0.95)
+        let highTrust = tTrust.smoothedTip(for: CGPoint(x: 260, y: 300), hand: "右手",
+                                           now: CACurrentMediaTime() + 0.067, confidence: 0.95)
+        let tLow = HandTrackingManager()
+        _ = tLow.smoothedTip(for: CGPoint(x: 200, y: 300), hand: "右手", confidence: 0.95)
+        let lowTrust = tLow.smoothedTip(for: CGPoint(x: 260, y: 300), hand: "右手",
+                                        now: CACurrentMediaTime() + 0.067, confidence: 0.30)
+        let trustOK = (highTrust.x - 200) > (lowTrust.x - 200) + 15
+
+        // 14. 圆盘自适应平滑：慢移压抖、快移跟手。
+        let slowBlend = Self.reticleBlendFactor(step: 0.002)
+        let fastBlend = Self.reticleBlendFactor(step: 0.06)
+        let reticleOK = slowBlend <= 0.57 && fastBlend >= 0.90
+
         let ok = pinchScales && smoothing && hysteresis && handFollow
             && mappingOK && screenOK && extrapolateOK && trackingOK
             && screenExtOK && menuHitOK && handSwitchOK && pinchLockOK && dwellOK
+            && trustOK && reticleOK
         viewDebug = ok
-            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/轨迹预测/防连发/手跟随/坐标映射/指尖外推/菜单命中/双手切换/捏合锁光标/停留确认）"
-            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) track=\(trackingOK) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK) screenExt=\(screenExtOK) menu=\(menuHitOK) switch=\(handSwitchOK) lock=\(pinchLockOK) dwell=\(dwellOK)"
+            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/轨迹预测/防连发/手跟随/坐标映射/指尖外推/菜单命中/双手切换/捏合锁光标/停留确认/置信度加权/圆盘自适应）"
+            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) track=\(trackingOK) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK) screenExt=\(screenExtOK) menu=\(menuHitOK) switch=\(handSwitchOK) lock=\(pinchLockOK) dwell=\(dwellOK) trust=\(trustOK) reticle=\(reticleOK)"
     }
 
     /// UI 测试用：给一条带高度变化的折线路线并开走，验证 3D 跟随（含 Y 方向）。
@@ -1707,16 +1724,23 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试 · \(hand)手势完成\(action)人物"
     }
 
+    /// 圆盘世界落点的自适应平滑增益：微抖时压住（0.55），快移时紧跟（0.92）。
+    static func reticleBlendFactor(step: Float) -> Float {
+        min(max(0.55 + step * 6.0, 0.55), 0.92)
+    }
+
     /// 指尖屏幕坐标 → ARKit 精确落点（已识别平面 → 估算平面 → 虚拟桌面）→ 显示圆盘并锁定落点。
     /// 地面、桌面都能落点；即使还没扫出平面，圆盘也会跟着指尖走，不会消失。
     private func updateGestureReticle(at point: CGPoint, hand: String, confidence: Float) {
         guard let worldRoot else { return }
         let hit = placement.gestureHit(at: point, in: arView)
         if let hit {
-            // 小幅抖动平滑，大幅换平面/换手立刻跟上，避免圆盘在桌面与地面之间拖一条线。
+            // 自适应平滑：大幅换平面/换手立刻跟上，避免圆盘在桌面与地面之间拖一条线；
+            // 小幅抖动时按位移大小调增益——慢移压抖、快移跟手，不再一刀切拖尾。
             let stable: SIMD3<Float>
             if let prev = smoothedReticle, simd_distance(prev, hit) < 0.14 {
-                stable = simd_mix(prev, hit, SIMD3<Float>(repeating: 0.75))
+                let factor = Self.reticleBlendFactor(step: simd_distance(prev, hit))
+                stable = simd_mix(prev, hit, SIMD3<Float>(repeating: factor))
             } else {
                 stable = hit
             }

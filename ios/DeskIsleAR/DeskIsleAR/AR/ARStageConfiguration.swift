@@ -74,6 +74,13 @@ enum ARStageConfiguration {
         // 自动对焦会持续驱动马达与 focus 搜索，桌面微缩场景用固定对焦足够清晰。
         config.isAutoFocusEnabled = !lowPower
 
+        // 相机采集帧率是 AR 耗电最大的一项：默认 60fps 会同时驱动摄像头、ARKit 跟踪
+        // 和每帧回调。省电模式下挑 30fps 里分辨率最高的一档，直接省掉一半采集与跟踪功耗，
+        // 又保留足够像素给平面检测与指尖定位。高画质模式沿用系统默认。
+        if lowPower, let format = Self.preferredLowPowerVideoFormat() {
+            config.videoFormat = format
+        }
+
         // 环境贴图：让角色的金属/珠光材质吃到真实光照，暗光环境下不会糊成一片。
         config.environmentTexturing = lowPower ? .none : .automatic
 
@@ -99,5 +106,15 @@ enum ARStageConfiguration {
         let config = make()
         config.initialWorldMap = worldMap
         return config
+    }
+
+    /// 在设备支持的采集格式里挑 30fps 且分辨率最高的一档；没有 30fps 档就退回原配置。
+    static func preferredLowPowerVideoFormat() -> ARConfiguration.VideoFormat? {
+        let formats = ARWorldTrackingConfiguration.supportedVideoFormats
+        let thirty = formats.filter { $0.framesPerSecond <= 30 }
+        return thirty.max {
+            ($0.imageResolution.width * $0.imageResolution.height)
+                < ($1.imageResolution.width * $1.imageResolution.height)
+        }
     }
 }

@@ -158,8 +158,9 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(debug.label.contains("手势自检通过"),
                       "手势核心算法自检未通过：\(debug.label)")
         XCTAssertTrue(debug.label.contains("菜单命中") && debug.label.contains("双手切换")
-                        && debug.label.contains("捏合锁光标") && debug.label.contains("停留确认"),
-                      "菜单命中/双手切换/捏合锁光标/停留确认自检未覆盖：\(debug.label)")
+                        && debug.label.contains("捏合锁光标") && debug.label.contains("停留确认")
+                        && debug.label.contains("置信度加权") && debug.label.contains("圆盘自适应"),
+                      "手势自检项未覆盖完整：\(debug.label)")
 
         // 手势与人物交互：触碰人物 → 3D 动作菜单 → 捏合跳舞 / 走动 / 指尖旋转 / 指尖移动。
         // 上一步「确认放置」会自动收起手势，这里先重新打开再模拟触碰人物。
