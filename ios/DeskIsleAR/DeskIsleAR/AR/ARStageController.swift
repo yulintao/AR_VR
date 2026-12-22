@@ -1405,7 +1405,7 @@ final class ARStageController: NSObject, ObservableObject {
             // 小幅抖动平滑，大幅换平面/换手立刻跟上，避免圆盘在桌面与地面之间拖一条线。
             let stable: SIMD3<Float>
             if let prev = smoothedReticle, simd_distance(prev, hit) < 0.18 {
-                stable = simd_mix(prev, hit, 0.62)
+                stable = simd_mix(prev, hit, SIMD3<Float>(repeating: 0.62))
             } else {
                 stable = hit
             }
