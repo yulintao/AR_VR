@@ -22,6 +22,8 @@ final class ARStageController: NSObject, ObservableObject {
     @Published private(set) var phase: Phase = .initializing
     @Published private(set) var hint: String = "正在初始化 AR 会话"
     @Published private(set) var capabilityText: String = ARDeviceCapability.summary
+    /// 省电模式（关闭每帧人物分割/LiDAR 网格/自动对焦），默认开，可持久化切换。
+    @Published private(set) var isLowPowerMode: Bool = ARStageConfiguration.lowPowerEnabled
     @Published private(set) var surfaceText: String = ""
     @Published private(set) var spokenLine: String?
     @Published private(set) var isUsingPlaceholder: Bool = false
@@ -119,7 +121,7 @@ final class ARStageController: NSObject, ObservableObject {
     private let gestureActionsThatHideMenu: Set<ARGestureMenu.Action> = [
         .place, .cancel, .dance, .walk, .routeWalk, .clearRoute,
         .weather, .reset, .planes, .diagnostics, .imageTracking,
-        .ai, .voice, .photo, .mocap, .studio, .done,
+        .ai, .voice, .powerSave, .photo, .mocap, .studio, .done,
     ]
     /// 手势检测。内部把 Vision 放到后台队列异步跑，只把结果抛回主线程。
     nonisolated(unsafe) private let handTracker = HandTrackingManager()
@@ -145,6 +147,8 @@ final class ARStageController: NSObject, ObservableObject {
     /// 相机帧回调本身是 60fps，每帧都派发一个 Task 到主线程很耗电。
     /// 角色朝向和诊断 30fps 足够，省一半主线程调度。
     nonisolated(unsafe) private var lastFrameDispatch: TimeInterval = 0
+    /// 锚点（网格/平面）更新同频 60fps，10Hz 足够遮挡与平面显示，再省一笔主线程调度。
+    nonisolated(unsafe) private var lastAnchorDispatch: TimeInterval = 0
     private var worldRoot: Entity?
     private var activeReference: ARReferenceImage?
     private var placedImageAnchors: Set<UUID> = []
@@ -759,12 +763,29 @@ final class ARStageController: NSObject, ObservableObject {
         let handSwitchOK = tSwitch.selectHand(
             from: [farRight, nearLeft], lastTip: CGPoint(x: 152, y: 302))?.handName == "左手"
 
+        // 11. 捏合锁光标：拇指靠拢带偏指尖时，捏合帧不应把光标甩到相邻按钮。
+        let tPinchLock = HandTrackingManager()
+        _ = tPinchLock.smoothedTip(for: CGPoint(x: 200, y: 300), hand: "右手")
+        let lockedTip = tPinchLock.smoothedTip(
+            for: CGPoint(x: 260, y: 300), hand: "右手",
+            now: CACurrentMediaTime() + 0.067, pinchActive: true)
+        let pinchLockOK = lockedTip.x > 200 && lockedTip.x < 215
+
+        // 12. 悬停停留确认：单帧扫过不选中，连续停够 2 帧才确认，换按钮立即重计。
+        let s1 = ARGestureMenu.settle(raw: .place, dwellAction: nil, dwellFrames: 0)
+        let s2 = ARGestureMenu.settle(raw: .route, dwellAction: s1.action, dwellFrames: s1.frames)
+        let s3 = ARGestureMenu.settle(raw: .route, dwellAction: s2.action, dwellFrames: s2.frames)
+        let s4 = ARGestureMenu.settle(raw: .cancel, dwellAction: s3.action, dwellFrames: s3.frames)
+        let s5 = ARGestureMenu.settle(raw: .cancel, dwellAction: s4.action, dwellFrames: s4.frames)
+        let dwellOK = s1.frames == 1 && s2.frames == 1 && s3.frames == 2
+            && s4.frames == 1 && s5.frames == 2
+
         let ok = pinchScales && smoothing && hysteresis && handFollow
             && mappingOK && screenOK && extrapolateOK && trackingOK
-            && screenExtOK && menuHitOK && handSwitchOK
+            && screenExtOK && menuHitOK && handSwitchOK && pinchLockOK && dwellOK
         viewDebug = ok
-            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/轨迹预测/防连发/手跟随/坐标映射/指尖外推/菜单命中/双手切换）"
-            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) track=\(trackingOK) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK) screenExt=\(screenExtOK) menu=\(menuHitOK) switch=\(handSwitchOK)"
+            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/轨迹预测/防连发/手跟随/坐标映射/指尖外推/菜单命中/双手切换/捏合锁光标/停留确认）"
+            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) track=\(trackingOK) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK) screenExt=\(screenExtOK) menu=\(menuHitOK) switch=\(handSwitchOK) lock=\(pinchLockOK) dwell=\(dwellOK)"
     }
 
     /// UI 测试用：给一条带高度变化的折线路线并开走，验证 3D 跟随（含 Y 方向）。
@@ -884,9 +905,56 @@ final class ARStageController: NSObject, ObservableObject {
     }
 
     func pause() {
+        pausedForBackground = false
         arView?.session.pause()
+        weatherScene.stopDisplayLink()
         occlusion.removeAll()
         character.remove()
+    }
+
+    /// 是否因切后台暂停过；避免首次 .active 就无条件重启会话。
+    private var pausedForBackground = false
+
+    /// 进入后台：只暂停 AR 会话与动画驱动，保留角色与场景，
+    /// 回到前台可原地恢复，不必重新扫描放置。
+    func pauseForBackground() {
+        guard !pausedForBackground else { return }
+        pausedForBackground = true
+        arView?.session.pause()
+        weatherScene.stopDisplayLink()
+        character.pauseAnimations()
+    }
+
+    /// 回到前台：只有确实因后台暂停过才恢复，角色仍在原位。
+    func resumeFromBackground() {
+        guard pausedForBackground, let arView else { return }
+        pausedForBackground = false
+        runSession()
+        if character.isPlaced {
+            weatherScene.startDisplayLinkIfBuilt()
+        }
+        character.resumeAnimations()
+    }
+
+    /// 省电模式开关：关掉每帧人物分割、LiDAR 网格重建与自动对焦，
+    /// 需要改动 ARSession 配置，所以重启会话；角色已在场时按原变换原地保留。
+    func toggleLowPowerMode() {
+        ARStageConfiguration.lowPowerEnabled.toggle()
+        let on = ARStageConfiguration.lowPowerEnabled
+        isLowPowerMode = on
+        // 截图测试是无相机的 nonAR 会话，不重启 ARSession，只切状态供测试核对。
+        if !screenshotTestMode {
+            let saved = lastPlacement
+            let wasPlaced = character.isPlaced
+            let custom = customModelURL
+            runSession()
+            if wasPlaced, let saved, let arView {
+                character.place(into: arView, worldTransform: saved, assetURL: custom)
+                phase = .placed
+            }
+        }
+        hint = on ? "省电模式已开 · 关闭遮挡神经网络更省电" : "高画质遮挡已开 · 人物/物体遮挡更真实"
+        viewDebug = "截图测试 · \(on ? "省电模式开" : "高画质遮挡开")"
     }
 
     func resetScene() {
@@ -1521,24 +1589,29 @@ final class ARStageController: NSObject, ObservableObject {
         confidence: Float,
         pinch: Bool
     ) {
-        // 1) 菜单已唤出：悬停按钮捏合执行，空白处捏合收起。
+        // 1) 菜单已唤出：悬停停留确认后再捏合才执行，避免扫过/抖动误触隔壁按钮。
         if gestureMenu.isVisible {
-            let hover = gestureMenu.hoverAction(at: point, in: arView)
-            gestureHoverAction = hover
-            gestureMenu.setHighlighted(hover)
-            if let action = hover {
-                gestureStatus = "\(hand)悬停「\(action.rawValue)」· 捏合选择"
+            let raw = gestureMenu.hoverAction(at: point, in: arView)
+            let settled = gestureMenu.settleHover(at: point, in: arView)
+            gestureHoverAction = settled
+            if let action = settled {
+                gestureStatus = "\(hand)停留「\(action.rawValue)」· 捏合选择"
                 if pinch { performGestureMenu(action: action) }
                 lastGesturePoint = point
                 return
             }
             if pinch {
-                hideGestureMenu(reason: "\(hand)收起 3D 菜单 · 再捏合可唤出")
-                viewDebug = "截图测试 · \(hand)收起 3D 菜单"
+                // 指尖还在按钮上但没停够确认帧：忽略这次捏合，不误收起也不误选。
+                if raw == nil {
+                    hideGestureMenu(reason: "\(hand)收起 3D 菜单 · 再捏合可唤出")
+                    viewDebug = "截图测试 · \(hand)收起 3D 菜单"
+                }
                 lastGesturePoint = point
                 return
             }
-            gestureStatus = "\(hand)悬停按钮捏合选择 · 空白处捏合收起"
+            gestureStatus = raw == nil
+                ? "\(hand)悬停按钮捏合选择 · 空白处捏合收起"
+                : "\(hand)停留确认「\(raw!.rawValue)」中…"
             lastGesturePoint = point
             return
         }
@@ -1686,6 +1759,7 @@ final class ARStageController: NSObject, ObservableObject {
         case .imageTracking: gestureSheetRequest = "marker"
         case .ai: gestureSheetRequest = "ai"
         case .voice: toggleVoiceControl()
+        case .powerSave: toggleLowPowerMode()
         case .photo: gestureSheetRequest = "photo"
         case .mocap: gestureSheetRequest = "mocap"
         case .studio: gestureSheetRequest = "studio"
@@ -2224,9 +2298,10 @@ extension ARStageController: ARSessionDelegate {
     }
 
     nonisolated func session(_ session: ARSession, didUpdate frame: ARFrame) {
-        // 60fps 全量派发到主线程是耗电大头；30fps 对朝向/诊断完全够用。
+        // 60fps 全量派发到主线程是耗电大头；手势时 30fps 跟手，平时 24fps 足够朝向/诊断。
         let now = frame.timestamp
-        guard now - lastFrameDispatch >= 1.0 / 30 else { return }
+        let minInterval = gestureEnabledPlain ? 1.0 / 30 : 1.0 / 24
+        guard now - lastFrameDispatch >= minInterval else { return }
         lastFrameDispatch = now
 
         let cameraTransform = frame.camera.transform
@@ -2302,6 +2377,13 @@ extension ARStageController: ARSessionDelegate {
         let images = anchors.compactMap { $0 as? ARImageAnchor }
         let planes = anchors.compactMap { $0 as? ARPlaneAnchor }
         guard !meshes.isEmpty || !images.isEmpty || !planes.isEmpty else { return }
+        // 网格/平面每帧都会微调，10Hz 更新足够跟手，省下大量主线程任务与网格重建；
+        // 图片追踪的锚定必须跟满 60fps，不能节流，否则角色会从图上滑开。
+        if images.isEmpty {
+            let now = CACurrentMediaTime()
+            guard now - lastAnchorDispatch >= 0.10 else { return }
+            lastAnchorDispatch = now
+        }
         Task { @MainActor [weak self] in
             guard let self else { return }
             if let root = self.worldRoot {

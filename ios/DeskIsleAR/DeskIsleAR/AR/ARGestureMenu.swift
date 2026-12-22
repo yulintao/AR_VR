@@ -38,6 +38,7 @@ final class ARGestureMenu {
         case imageTracking = "扫图"
         case ai = "AI口令"
         case voice = "语音操控"
+        case powerSave = "省电模式"
         case photo = "拍照造"
         case mocap = "面部动捕"
         case studio = "转3D"
@@ -56,6 +57,8 @@ final class ARGestureMenu {
                 return UIColor(red: 0.78, green: 0.68, blue: 1.00, alpha: 1)
             case .dance, .ai, .voice:
                 return UIColor(red: 1.00, green: 0.72, blue: 0.88, alpha: 1)
+            case .powerSave:
+                return UIColor(red: 0.62, green: 0.95, blue: 0.70, alpha: 1)
             case .walk, .more:
                 return UIColor(red: 0.55, green: 0.95, blue: 0.66, alpha: 1)
             case .clearRoute, .imageTracking, .photo, .studio, .cancel:
@@ -75,7 +78,7 @@ final class ARGestureMenu {
         [.back, .weather, .reset, .planes, .next],
         [.back, .diagnostics, .imageTracking, .ai, .next],
         [.back, .photo, .mocap, .studio, .voice],
-        [.back, .voice, .cancel],
+        [.back, .voice, .powerSave, .cancel],
     ]
 
     private struct Button {
@@ -92,6 +95,9 @@ final class ARGestureMenu {
     private var testMode = false
     private var cameraDistance: Float = 0.42
     private var browserPage = 0
+    /// 悬停停留状态：连续命中同一按钮的帧数，达到 dwellRequiredFrames 才确认选中。
+    private var dwellAction: Action?
+    private var dwellFrames = 0
 
     /// 按钮尺寸与间距（米）：竖排放在相机前方 0.42 m。
     /// 宽高比 2.5:1 与标签纹理 360×144 一致，避免中文被拉伸；
@@ -103,7 +109,10 @@ final class ARGestureMenu {
     private var verticalOffset: Float { actions.count >= 5 ? 0.07 : 0.10 }
     /// 悬停命中容差（屏幕点），让指尖不用绝对精准也能选中按钮。
     /// 容差不能太大，否则相邻按钮判定区重叠、捏合时选错动作。
-    private let hitPadding: CGFloat = 9
+    private let hitPadding: CGFloat = 7
+    /// 悬停停留确认帧数：指尖要在同一按钮上稳定停够这么多帧才允许捏合选中，
+    /// 消除扫过/抖动时的瞬时误触（15fps 下 2 帧约 130ms，跟手又不误选）。
+    private let dwellRequiredFrames = 2
 
     private var buttonHeight: Float {
         switch actions.count {
@@ -122,7 +131,10 @@ final class ARGestureMenu {
     /// 手指捏合唤出 / 收起菜单；不动锚点，只切显隐，位置和分页都保留。
     func setVisible(_ visible: Bool) {
         anchor?.isEnabled = visible
-        if !visible { highlighted = nil }
+        if !visible {
+            highlighted = nil
+            resetDwell()
+        }
     }
 
     /// 从任意情境进入全局操作浏览器（第 1 页）。
@@ -176,6 +188,12 @@ final class ARGestureMenu {
         highlighted = nil
         actions = []
         browserPage = 0
+        resetDwell()
+    }
+
+    private func resetDwell() {
+        dwellAction = nil
+        dwellFrames = 0
     }
 
     /// 高亮被指尖悬停的按钮；传 nil 恢复全部常态。
@@ -208,13 +226,15 @@ final class ARGestureMenu {
 
         let candidates = boxes
             .map { ($0, distance($0)) }
-            .filter { $0.1 <= 1.25 }
+            .filter { $0.1 <= 1.20 }
             .sorted { $0.1 < $1.1 }
         guard let best = candidates.first else { return nil }
 
+        // 迟滞更强：只有新候选明显更近（< 0.72×）才允许从当前按钮切走，
+        // 避免指尖在两按钮分界附近抖动时来回跳、捏合瞬间误触隔壁。
         if let previous,
            let current = candidates.first(where: { $0.0.action == previous }),
-           current.1 <= 1.15, best.1 > current.1 * 0.80 {
+           current.1 <= 1.15, best.1 > current.1 * 0.72 {
             return previous
         }
         return best.0.action
@@ -226,6 +246,39 @@ final class ARGestureMenu {
         guard let arView, isVisible else { return nil }
         let boxes = hitBoxes(in: arView)
         return Self.resolveHover(at: screenPoint, boxes: boxes, previous: highlighted)
+    }
+
+    /// 纯逻辑停留确认：连续命中同一按钮累计帧数，达到 required 才确认；
+    /// 一旦命中不同按钮或离开，立即重新计数，避免扫过误触。
+    static func settle(
+        raw: Action?,
+        dwellAction: Action?,
+        dwellFrames: Int,
+        required: Int = 2
+    ) -> (action: Action?, frames: Int) {
+        if raw == dwellAction {
+            return (raw, dwellFrames + 1)
+        }
+        return (raw, raw == nil ? 0 : 1)
+    }
+
+    /// 带停留确认的悬停：指尖必须在同一按钮上连续稳定 dwellRequiredFrames 帧，
+    /// 才返回可捏合选中的动作；返回 nil 表示还在停留确认中或不在按钮上。
+    /// 同时驱动高亮，让「停留够了」在画面上有明确反馈。
+    @discardableResult
+    func settleHover(at screenPoint: CGPoint, in arView: ARView?) -> Action? {
+        let raw = hoverAction(at: screenPoint, in: arView)
+        let settled = Self.settle(raw: raw, dwellAction: dwellAction,
+                                  dwellFrames: dwellFrames,
+                                  required: dwellRequiredFrames)
+        dwellAction = settled.action
+        dwellFrames = settled.frames
+        guard let action = dwellAction, dwellFrames >= dwellRequiredFrames else {
+            setHighlighted(nil)
+            return nil
+        }
+        setHighlighted(action)
+        return action
     }
 
     /// UI 测试用：返回当前按钮中心的屏幕坐标，用来注入真实投影路径的悬停测试点。
@@ -270,6 +323,7 @@ final class ARGestureMenu {
         for button in buttons { button.entity.removeFromParent() }
         buttons.removeAll()
         highlighted = nil
+        resetDwell()
         guard let container = anchor else { return }
 
         let spacing = buttonHeight + buttonGap

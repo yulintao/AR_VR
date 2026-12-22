@@ -123,6 +123,8 @@ struct StageHUD: View {
                             .accessibilityIdentifier("test.siriWeather")
                         Button("语音AI") { stage.previewVoiceInput("转过来看看") }
                             .accessibilityIdentifier("test.voiceAI")
+                        Button("省电") { stage.toggleLowPowerMode() }
+                            .accessibilityIdentifier("test.lowPower")
                     }
                     HStack(spacing: 10) {
                         Button("正0") { stage.previewSetYaw(0) }
@@ -462,6 +464,12 @@ struct StageHUD: View {
                     }
 
                     menuSection("工具") {
+                        menuRow(stage.isLowPowerMode ? "高画质遮挡（较耗电）" : "省电模式（已关遮挡）",
+                                icon: "battery.bolt",
+                                active: !stage.isLowPowerMode,
+                                id: "menu.lowPower") {
+                            stage.toggleLowPowerMode()
+                        }
                         menuRow("语音操控 iPhone AI", icon: "mic.fill", id: "menu.voice") {
                             stage.toggleVoiceControl()
                         }

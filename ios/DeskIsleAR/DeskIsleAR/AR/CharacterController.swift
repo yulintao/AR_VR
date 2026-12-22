@@ -408,6 +408,20 @@ final class CharacterController {
         onStateChange?(state)
     }
 
+    /// 后台暂停 / 前台恢复所有动画驱动，不卸载角色，回前台原地继续。
+    func pauseAnimations() {
+        animator.stopDisplayLink()
+        stopClipLoopTimer()
+    }
+
+    func resumeAnimations() {
+        guard root != nil else { return }
+        animator.startDisplayLinkIfNeeded()
+        if animator.isPatrolling || isDancing {
+            startClipLoopTimer()
+        }
+    }
+
     /// 图片追踪时用：图在动，角色得跟着动。
     /// 只改锚点变换，不重载模型，所以每帧调用也不会有明显开销。
     func align(to worldTransform: simd_float4x4) {

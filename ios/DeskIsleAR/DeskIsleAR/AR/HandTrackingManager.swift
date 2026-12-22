@@ -142,7 +142,8 @@ final class HandTrackingManager {
     func smoothedTip(
         for raw: CGPoint,
         hand: String,
-        now: CFTimeInterval = CACurrentMediaTime()
+        now: CFTimeInterval = CACurrentMediaTime(),
+        pinchActive: Bool = false
     ) -> CGPoint {
         guard let prev = smoothedTip, smoothedHand == hand else {
             resetTipState(to: raw, hand: hand, now: now)
@@ -152,6 +153,21 @@ final class HandTrackingManager {
         if jump > jumpResetPixels {
             resetTipState(to: raw, hand: hand, now: now)
             return raw
+        }
+
+        // 捏合瞬间拇指靠拢会带偏 Vision 的食指指尖 2D 坐标，
+        // 如果照常预测就会让光标在按下的一刹那跳到相邻按钮（误触主因）。
+        // 捏合期间大幅压低增益并清零速度，把光标稳稳锁在按钮上。
+        if pinchActive {
+            let locked = CGPoint(
+                x: prev.x + (raw.x - prev.x) * 0.18,
+                y: prev.y + (raw.y - prev.y) * 0.18
+            )
+            smoothedTip = locked
+            tipVelocity = .zero
+            lastSampleTime = now
+            smoothedHand = hand
+            return locked
         }
 
         let dt = min(max(now - lastSampleTime, 0.001), 0.10)
@@ -409,10 +425,13 @@ final class HandTrackingManager {
         }
         guard let chosen = selectHand(from: candidates, lastTip: smoothedTip) else { return nil }
         var result = chosen
+        // 捏合期间锁定光标，防止拇指靠拢带偏指尖导致误触相邻按钮。
+        let pinchActive = chosen.pinchRatio < pinchThreshold
         result.fingertip = smoothedTip(
             for: chosen.fingertip,
             hand: chosen.handName,
-            now: CACurrentMediaTime()
+            now: CACurrentMediaTime(),
+            pinchActive: pinchActive
         )
         return result
     }

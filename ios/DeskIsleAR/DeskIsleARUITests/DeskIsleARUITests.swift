@@ -157,8 +157,9 @@ final class DeskIsleARUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.4)
         XCTAssertTrue(debug.label.contains("手势自检通过"),
                       "手势核心算法自检未通过：\(debug.label)")
-        XCTAssertTrue(debug.label.contains("菜单命中") && debug.label.contains("双手切换"),
-                      "菜单命中/双手切换自检未覆盖：\(debug.label)")
+        XCTAssertTrue(debug.label.contains("菜单命中") && debug.label.contains("双手切换")
+                        && debug.label.contains("捏合锁光标") && debug.label.contains("停留确认"),
+                      "菜单命中/双手切换/捏合锁光标/停留确认自检未覆盖：\(debug.label)")
 
         // 手势与人物交互：触碰人物 → 3D 动作菜单 → 捏合跳舞 / 走动 / 指尖旋转 / 指尖移动。
         // 上一步「确认放置」会自动收起手势，这里先重新打开再模拟触碰人物。
@@ -216,6 +217,17 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(debug.label.contains("转过来看看"), "语音识别文本没有显示：\(debug.label)")
         XCTAssertTrue(debug.label.contains("指令「右转」"), "语音口令没有驱动角色：\(debug.label)")
         capture("25-voice-ai-command", window)
+
+        // 省电模式切换：两次点击应来回切换（UserDefaults 会持久化，不假设初始态）。
+        app.buttons["test.lowPower"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        let firstPower = debug.label
+        XCTAssertTrue(firstPower.contains("省电模式开") || firstPower.contains("高画质遮挡开"),
+                      "省电模式切换失败：\(firstPower)")
+        app.buttons["test.lowPower"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        let secondPower = debug.label
+        XCTAssertTrue(secondPower != firstPower, "省电模式第二次点击没有来回切换：\(secondPower)")
 
         // 全手势操作：从任意情境进「更多」→ 翻页 → 执行场景/路线动作，全程不进 2D 菜单。
         app.buttons["test.gestureMore"].tap()

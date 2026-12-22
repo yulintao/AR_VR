@@ -36,11 +36,24 @@ enum ARDeviceCapability {
 
 enum ARStageConfiguration {
 
+    /// 省电模式开关的持久化键。默认开启：AR 里最耗电的不是渲染，而是每帧的
+    /// 人物分割神经网络 + LiDAR 逐帧网格重建，桌面小场景里几乎看不出差别。
+    private static let lowPowerKey = "deskaisle.ar.lowPower"
+    static var lowPowerEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: lowPowerKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: lowPowerKey) }
+    }
+
     /// 桌面场景的基准配置。
     /// - 只保留必要的语义，帧语义越多 GPU/CPU 开销越大，桌面场景不需要 bodyTracking。
     /// - Parameter tracking: 传入参考图时开启图片追踪，此时不用先找平面，
     ///   角色直接站在那张图上。传 nil 就是常规的平面检测模式。
-    static func make(tracking referenceImage: ARReferenceImage? = nil) -> ARWorldTrackingConfiguration {
+    /// - Parameter lowPower: 省电模式关掉每帧人物分割、LiDAR 网格重建与自动对焦；
+    ///   只留水平面检测，放置/路线/交互完全不受影响，续航明显更久。
+    static func make(
+        tracking referenceImage: ARReferenceImage? = nil,
+        lowPower: Bool = lowPowerEnabled
+    ) -> ARWorldTrackingConfiguration {
         let config = ARWorldTrackingConfiguration()
 
         // 桌面场景只需要水平面。竖平面之前是给"靠墙立着看"用的，但画路线
@@ -58,20 +71,23 @@ enum ARStageConfiguration {
             config.automaticImageScaleEstimationEnabled = false
         }
         config.worldAlignment = .gravity
-        config.isAutoFocusEnabled = true
+        // 自动对焦会持续驱动马达与 focus 搜索，桌面微缩场景用固定对焦足够清晰。
+        config.isAutoFocusEnabled = !lowPower
 
         // 环境贴图：让角色的金属/珠光材质吃到真实光照，暗光环境下不会糊成一片。
-        config.environmentTexturing = .automatic
+        config.environmentTexturing = lowPower ? .none : .automatic
 
+        // 人物分割（.personSegmentationWithDepth）每帧跑一次神经推理，是 AR 耗电大头；
+        // 省电模式下关掉，只有用户主动切到「高画质遮挡」才启用。
         var semantics: ARConfiguration.FrameSemantics = []
-        if ARDeviceCapability.supportsPersonOcclusion {
+        if !lowPower, ARDeviceCapability.supportsPersonOcclusion {
             semantics.insert(.personSegmentationWithDepth)
         }
         config.frameSemantics = semantics
 
         // LiDAR：只重建网格做遮挡。分类（floor/table/wall）目前没有任何代码读取，
-        // 却要多跑一遍语义推理，是耗电大头；等真要用分类时再打开。
-        if ARDeviceCapability.hasLiDAR {
+        // 却要多跑一遍语义推理，是耗电大头；省电模式直接不重建网格。
+        if !lowPower, ARDeviceCapability.hasLiDAR {
             config.sceneReconstruction = .mesh
         }
 

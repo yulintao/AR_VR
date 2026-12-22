@@ -7,7 +7,7 @@ import SwiftUI
 ///
 /// 全部用程序化几何生成，不依赖外部模型/贴图，包体零增量。
 /// 海面用一组小方块做行波，雨/雪用一组下落粒子循环复用，
-/// 由 CADisplayLink 驱动，不锁帧（锁帧会把整个渲染拖慢）。
+/// 由 CADisplayLink 驱动，30fps 节流（只降本回调频率，不影响 RealityKit 渲染）。
 @MainActor
 final class WeatherSceneController {
 
@@ -184,6 +184,8 @@ final class WeatherSceneController {
     private func start() {
         guard displayLink == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+        // 海浪/云是缓慢环境动画，30fps 足够，省下高刷屏上的多余 CPU/GPU 唤醒。
+        link.preferredFramesPerSecond = 30
         link.add(to: .main, forMode: .common)
         displayLink = link
     }
@@ -192,6 +194,13 @@ final class WeatherSceneController {
         displayLink?.invalidate()
         displayLink = nil
         lastTimestamp = 0
+    }
+
+    /// 后台暂停 / 前台恢复，不动已建好的场景。
+    func stopDisplayLink() { stop() }
+    func startDisplayLinkIfBuilt() {
+        guard root != nil, displayLink == nil else { return }
+        start()
     }
 
     @objc private func step(_ link: CADisplayLink) {

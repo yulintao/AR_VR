@@ -185,9 +185,24 @@ final class CharacterAnimator: NSObject {
     private func start() {
         guard displayLink == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+        // 呼吸/ glance/裙摆都是低频动作，30fps 足够，60/120Hz 全速跑只是白耗 CPU 与电量。
+        link.preferredFramesPerSecond = 30
         link.add(to: .main, forMode: .common)
         displayLink = link
         isRunning = true
+    }
+
+    /// 后台暂停 / 前台恢复，保留 root 与动画状态（stop() 会清空 root，不能复用）。
+    func stopDisplayLink() {
+        displayLink?.invalidate()
+        displayLink = nil
+        isRunning = false
+        lastTimestamp = 0
+    }
+
+    func startDisplayLinkIfNeeded() {
+        guard root != nil, displayLink == nil else { return }
+        start()
     }
 
     @objc private func step(_ link: CADisplayLink) {
