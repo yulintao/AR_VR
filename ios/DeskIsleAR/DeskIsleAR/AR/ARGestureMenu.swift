@@ -92,10 +92,9 @@ final class ARGestureMenu {
         }
         let container: AnchorEntity
         if testMode {
-            // 截图测试相机在 (0, 0.22, 0.85)，把菜单抬到角色头顶上方、圆盘之上；
-            // 5 按钮时菜单更高，锚点略降以免顶部按钮出画。
-            container = AnchorEntity(world: SIMD3<Float>(
-                0, self.actions.count >= 5 ? 0.26 : 0.30, 0.42))
+            // 截图测试相机在 (0, 0.22, 0.85)，把菜单抬到角色头顶上方、圆盘之上。
+            // 世界锚点一旦加入场景不要再改 position，否则 RealityKit 会丢失锚定位置。
+            container = AnchorEntity(world: SIMD3<Float>(0, 0.30, 0.42))
         } else {
             container = AnchorEntity(.camera)
         }
@@ -109,10 +108,7 @@ final class ARGestureMenu {
     func setActions(_ actions: [Action], in arView: ARView?) {
         guard actions != self.actions else { return }
         self.actions = actions
-        guard let arView, let anchor else { return }
-        if testMode {
-            anchor.position = SIMD3<Float>(0, actions.count >= 5 ? 0.26 : 0.30, 0.42)
-        }
+        guard let arView, anchor != nil else { return }
         rebuildButtons(in: arView)
     }
 
