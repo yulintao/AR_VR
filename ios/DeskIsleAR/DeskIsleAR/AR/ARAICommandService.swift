@@ -11,6 +11,7 @@ import FoundationModels
 enum ARAICommandService {
 
     /// 当前设备是否能用端侧大模型（供 UI 显示能力状态与测试断言）。
+    @MainActor
     static var foundationModelsAvailable: Bool {
         if #available(iOS 26.0, *), isAppleIntelligenceReady {
             return true
@@ -19,12 +20,15 @@ enum ARAICommandService {
     }
 
     @available(iOS 26.0, *)
+    @MainActor
     private static var isAppleIntelligenceReady: Bool {
         SystemLanguageModel.default.availability == .available
     }
 
     /// 解析一句自然语言口令并下发到 AR 舞台。返回最终命中的指令与来源。
+    /// 用 @MainActor 隔离：指令总线是 MainActor，避免跨 actor 分发。
     @discardableResult
+    @MainActor
     static func handle(_ text: String) async -> (ARStageCommand?, String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return (nil, "AI") }
@@ -32,8 +36,8 @@ enum ARAICommandService {
         // 先用端侧大模型做语义解析（能理解「转过来看看」「跳一段」这类口语）。
         if #available(iOS 26.0, *), isAppleIntelligenceReady,
            let ai = await interpretWithFoundationModels(trimmed) {
-            let hit = ARCommandBus.shared.dispatch(ai, source: "AI·FoundationModels")
-            return hit ? (ai, "AI·FoundationModels") : (ai, "AI·FoundationModels")
+            ARCommandBus.shared.dispatch(ai, source: "AI·FoundationModels")
+            return (ai, "AI·FoundationModels")
         }
 
         // 兜底：本地关键词解析。
@@ -45,6 +49,7 @@ enum ARAICommandService {
     }
 
     @available(iOS 26.0, *)
+    @MainActor
     private static func interpretWithFoundationModels(_ text: String) async -> ARStageCommand? {
         do {
             let session = LanguageModelSession(

@@ -76,9 +76,9 @@ final class ARGestureMenu {
     var isShown: Bool { anchor != nil }
 
     /// 显示 3D 菜单。`testMode` 下无 AR 相机，改为放在截图测试相机前方的世界锚点。
-    func show(in arView: ARView, testMode: Bool = false, actions: [Action] = ARGestureMenu.placementActions) {
+    func show(in arView: ARView, testMode: Bool = false, actions: [Action]? = nil) {
         self.testMode = testMode
-        self.actions = actions
+        self.actions = actions ?? ARGestureMenu.placementActions
         guard anchor == nil else {
             rebuildButtons(in: arView)
             return

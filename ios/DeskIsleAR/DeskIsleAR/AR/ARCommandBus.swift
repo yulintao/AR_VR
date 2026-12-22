@@ -60,7 +60,7 @@ final class ARCommandBus {
     }
 
     /// 纯逻辑：中文口令 → 指令（本地关键词兜底，长串优先匹配避免「停止走动」被「走动」吃掉）。
-    static func parseKeywords(_ text: String) -> ARStageCommand? {
+    nonisolated static func parseKeywords(_ text: String) -> ARStageCommand? {
         let normalized = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty else { return nil }
         let all = ARStageCommand.allCases.flatMap { cmd in cmd.keywords.map { ($0.lowercased(), cmd) } }
