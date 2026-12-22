@@ -202,3 +202,29 @@ jobs:
             ios/DeskIsleAR/screenshots/*.png
             ios/DeskIsleAR/screenshot-test.log
           if-no-files-found: warn
+
+      # 备用 IPA：macOS arm64 runner 容量紧张时 build job 可能在排队阶段被取消，
+      # 而本 job 已拿到 runner 并完成测试，顺带打一份无签名设备 IPA，避免整次运行拿不到包。
+      - name: Build unsigned device IPA (backup)
+        if: success()
+        working-directory: ios/DeskIsleAR
+        run: |
+          set -o pipefail
+          xcodebuild -project DeskIsleAR.xcodeproj -scheme DeskIsleAR -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | tee build-device.log | tail -80
+          APP=$(find build-device/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          test -f "$APP/yinyue_animated.usdz" || { echo "yinyue_animated.usdz 没有进 bundle"; exit 1; }
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry DeskIsleAR.ipa Payload
+          ls -lh DeskIsleAR.ipa
+
+      - name: Upload backup IPA
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskIsleAR-ipa-backup
+          path: ios/DeskIsleAR/DeskIsleAR.ipa
+          if-no-files-found: error
