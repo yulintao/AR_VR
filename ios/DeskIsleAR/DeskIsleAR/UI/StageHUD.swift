@@ -93,6 +93,16 @@ struct StageHUD: View {
                         .accessibilityIdentifier("test.gestureRotateChar")
                     Button("手势移") { stage.previewGestureMoveByHand() }
                         .accessibilityIdentifier("test.gestureMoveChar")
+                    Button("更多") { stage.previewGestureMenuPinch("更多") }
+                        .accessibilityIdentifier("test.gestureMore")
+                    Button("下一页") { stage.previewGestureMenuPinch("下一页") }
+                        .accessibilityIdentifier("test.gestureNext")
+                    Button("上一页") { stage.previewGestureMenuPinch("上一页") }
+                        .accessibilityIdentifier("test.gestureBack")
+                    Button("平面") { stage.previewGestureMenuPinch("显示平面") }
+                        .accessibilityIdentifier("test.gesturePlanes")
+                    Button("手势清线") { stage.previewGestureMenuPinch("清路线") }
+                        .accessibilityIdentifier("test.gestureClearRoute")
                     Button("AI口令") { stage.previewVoiceCommand("跳个舞") }
                         .accessibilityIdentifier("test.aiCommand")
                     Button("正0") { stage.previewSetYaw(0) }
@@ -142,6 +152,20 @@ struct StageHUD: View {
             AICommandSheet { text in
                 stage.previewVoiceCommand(text)
             }
+        }
+        // 3D 手势菜单里选中「扫图 / AI / 拍照造 / 面部动捕 / 转3D」时，
+        // 手势本身已在 AR 内完成；只有需要输入或选图的页面才弹对应 sheet。
+        .onChange(of: stage.gestureSheetRequest) { request in
+            guard !request.isEmpty else { return }
+            switch request {
+            case "marker": showsMarker = true
+            case "ai": showsAICommand = true
+            case "photo": showsPhoto = true
+            case "mocap": showsMocap = true
+            case "studio": showsStudio = true
+            default: break
+            }
+            stage.gestureSheetRequest = ""
         }
     }
 

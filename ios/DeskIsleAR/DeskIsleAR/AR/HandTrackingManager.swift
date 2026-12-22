@@ -60,12 +60,19 @@ final class HandTrackingManager {
     private var pinchArmed = true
     private var pinchCooldownUntil: CFTimeInterval = 0
 
-    // MARK: 指尖平滑
+    // MARK: 指尖跟踪（α-β 滤波：位置 + 速度，比纯 EMA 更跟手且不牺牲稳定性）
     private var smoothedTip: CGPoint?
+    private var tipVelocity: CGPoint = .zero
+    private var lastSampleTime: CFTimeInterval = 0
     private var smoothedHand: String = ""
-    /// 响应系数：更跟手，同时仍压掉 Vision 关键点的单帧抖动。
-    private let smoothAlpha: CGFloat = 0.72
+    /// 位置残差增益：越小越稳，越大越跟手。
+    private let alpha: CGFloat = 0.62
+    /// 速度增益：用前几帧运动趋势预测下一帧，抵消 15fps 检测带来的拖尾。
+    private let beta: CGFloat = 0.22
+    /// 超过 220pt 的瞬移视为换手/误检，直接重置，不拖尾。
     private let jumpResetPixels: CGFloat = 220
+    /// 速度上限，防止偶发误检把圆盘甩出屏幕。
+    private let maxTipSpeed: CGFloat = 2600
 
     // MARK: 手选择（同手优先，永不冻结）
     private var lockedHand: String = ""
@@ -83,6 +90,8 @@ final class HandTrackingManager {
             self.pinchArmed = true
             self.pinchCooldownUntil = 0
             self.smoothedTip = nil
+            self.tipVelocity = .zero
+            self.lastSampleTime = 0
             self.smoothedHand = ""
             self.lockedHand = ""
         }
@@ -124,25 +133,57 @@ final class HandTrackingManager {
 
     // MARK: - 可独立测试的纯逻辑
 
-    /// 对指尖屏幕坐标做指数平滑；换手或大幅跳变时重置，避免拖尾。
-    func smoothedTip(for raw: CGPoint, hand: String) -> CGPoint {
+    /// α-β 指尖跟踪：先按上一帧速度预测，再用本帧观测修正位置与速度。
+    /// 相比纯 EMA，快速移动时不会落后一拍，静止时仍能压住 Vision 的抖动。
+    /// 换手或大幅跳变时重置速度，避免拖尾/甩飞。
+    @discardableResult
+    func smoothedTip(
+        for raw: CGPoint,
+        hand: String,
+        now: CFTimeInterval = CACurrentMediaTime()
+    ) -> CGPoint {
         guard let prev = smoothedTip, smoothedHand == hand else {
-            smoothedTip = raw
-            smoothedHand = hand
+            resetTipState(to: raw, hand: hand, now: now)
             return raw
         }
         let jump = hypot(raw.x - prev.x, raw.y - prev.y)
         if jump > jumpResetPixels {
-            smoothedTip = raw
-            smoothedHand = hand
+            resetTipState(to: raw, hand: hand, now: now)
             return raw
         }
-        let next = CGPoint(
-            x: prev.x + (raw.x - prev.x) * smoothAlpha,
-            y: prev.y + (raw.y - prev.y) * smoothAlpha
+
+        let dt = min(max(now - lastSampleTime, 0.001), 0.10)
+        let predicted = CGPoint(
+            x: prev.x + tipVelocity.x * dt,
+            y: prev.y + tipVelocity.y * dt
         )
+        let residual = CGPoint(x: raw.x - predicted.x, y: raw.y - predicted.y)
+        let next = CGPoint(
+            x: predicted.x + alpha * residual.x,
+            y: predicted.y + alpha * residual.y
+        )
+        var velocity = CGPoint(
+            x: tipVelocity.x + beta * residual.x / dt,
+            y: tipVelocity.y + beta * residual.y / dt
+        )
+        let speed = hypot(velocity.x, velocity.y)
+        if speed > maxTipSpeed {
+            let k = maxTipSpeed / speed
+            velocity = CGPoint(x: velocity.x * k, y: velocity.y * k)
+        }
+
         smoothedTip = next
+        tipVelocity = velocity
+        lastSampleTime = now
+        smoothedHand = hand
         return next
+    }
+
+    private func resetTipState(to point: CGPoint, hand: String, now: CFTimeInterval) {
+        smoothedTip = point
+        tipVelocity = .zero
+        lastSampleTime = now
+        smoothedHand = hand
     }
 
     /// 同手优先，但锁定手不在时立刻切到当前置信度最高的手，绝不返回 nil 冻结圆盘。
@@ -322,7 +363,11 @@ final class HandTrackingManager {
         }
         guard let chosen = selectHand(from: candidates) else { return nil }
         var result = chosen
-        result.fingertip = smoothedTip(for: chosen.fingertip, hand: chosen.handName)
+        result.fingertip = smoothedTip(
+            for: chosen.fingertip,
+            hand: chosen.handName,
+            now: CACurrentMediaTime()
+        )
         return result
     }
 

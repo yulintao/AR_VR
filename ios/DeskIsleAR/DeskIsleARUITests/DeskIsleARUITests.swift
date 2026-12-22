@@ -178,6 +178,32 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(debug.label.contains("跳舞"), "AI 口令解析后没有驱动角色：\(debug.label)")
         capture("19-ai-voice-command", window)
 
+        // 全手势操作：从任意情境进「更多」→ 翻页 → 执行场景/路线动作，全程不进 2D 菜单。
+        app.buttons["test.gestureMore"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(debug.label.contains("捏合 更多"), "3D 菜单更多入口失败：\(debug.label)")
+        capture("20-gesture-browser-page1", window)
+
+        app.buttons["test.gestureNext"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(debug.label.contains("捏合 下一页"), "3D 菜单翻页失败：\(debug.label)")
+        capture("21-gesture-browser-page2", window)
+
+        app.buttons["test.gesturePlanes"].tap()
+        Thread.sleep(forTimeInterval: 0.2)
+        XCTAssertTrue(debug.label.contains("捏合 显示平面"), "平面开关手势失败：\(debug.label)")
+        app.buttons["test.gesturePlanes"].tap() // 恢复，避免影响后续截图
+        Thread.sleep(forTimeInterval: 0.2)
+
+        app.buttons["test.gestureClearRoute"].tap()
+        Thread.sleep(forTimeInterval: 0.2)
+        XCTAssertTrue(debug.label.contains("捏合 清路线"), "清路线手势失败：\(debug.label)")
+
+        app.buttons["test.gestureBack"].tap()
+        Thread.sleep(forTimeInterval: 0.2)
+        XCTAssertTrue(debug.label.contains("捏合 上一页"), "3D 菜单回退失败：\(debug.label)")
+        capture("22-gesture-browser-back", window)
+
         // 交互测试结束，收起手势模式避免影响后续旋转/走路截图。
         app.buttons["test.gestureMenuCancel"].tap()
         Thread.sleep(forTimeInterval: 0.2)

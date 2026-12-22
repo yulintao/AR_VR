@@ -83,6 +83,10 @@ final class ARStageController: NSObject, ObservableObject {
     private var gestureInteraction: GestureInteractionMode = .placement
     /// 上一帧指尖屏幕点，用于旋转/移动的增量计算。
     private var lastGesturePoint: CGPoint?
+    /// 世界落点也做平滑：Vision 2D 抖动经相机射线放大后会让圆盘跳，这里压掉小幅跳动。
+    private var smoothedReticle: SIMD3<Float>?
+    /// 3D 菜单选择需要弹出 2D 输入页时，用这个请求通知 HUD（手势本身仍全程在 AR 内完成）。
+    @Published var gestureSheetRequest: String = ""
     /// 当前锁定手的名字，给确认提示用。
     private var gestureHandName: String = "手"
     /// 已画路点数，HUD 上提示用。
@@ -557,11 +561,23 @@ final class ARStageController: NSObject, ObservableObject {
             indexTip: CGPoint(x: 0.6, y: 0.6), indexMCP: CGPoint(x: 0.5, y: 0.5))
         let extrapolateOK = ext.x > 0.6 && ext.y > 0.6 && ext.x < 0.63
 
+        // 7. α-β 轨迹预测：连续快速移动时圆盘应紧跟指尖，不能像纯 EMA 那样落后一拍。
+        let tTrack = HandTrackingManager()
+        let baseTime = CACurrentMediaTime()
+        var tracked = CGPoint(x: 100, y: 100)
+        for i in 0...4 {
+            tracked = tTrack.smoothedTip(
+                for: CGPoint(x: 100 + CGFloat(i) * 40, y: 100),
+                hand: "右手",
+                now: baseTime + CFTimeInterval(i) * 0.067)
+        }
+        let trackingOK = tracked.x > 235 && tracked.x < 265
+
         let ok = pinchScales && smoothing && hysteresis && handFollow
-            && mappingOK && screenOK && extrapolateOK
+            && mappingOK && screenOK && extrapolateOK && trackingOK
         viewDebug = ok
-            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/防连发/手跟随/坐标映射/指尖外推）"
-            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK)"
+            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/轨迹预测/防连发/手跟随/坐标映射/指尖外推）"
+            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) track=\(trackingOK) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK)"
     }
 
     /// UI 测试用：给一条带高度变化的折线路线并开走，验证 3D 跟随（含 Y 方向）。
@@ -1085,7 +1101,7 @@ final class ARStageController: NSObject, ObservableObject {
     /// HUD「沿路线走」：有路线就走路线，没有则提示先画。
     func startRouteWalk() {
         if !character.hasRoute {
-            hint = "先在菜单里点「画路线」设至少 2 个路点"
+            hint = "先用 3D 手势菜单「加入路线」捏合至少 2 个路点"
             return
         }
         isDrawingRoute = false
@@ -1189,10 +1205,11 @@ final class ARStageController: NSObject, ObservableObject {
             isDrawingRoute = false
             pickedTarget = nil
             gestureCandidate = nil
+            smoothedReticle = nil
             gestureInteraction = .placement
             lastGesturePoint = nil
-            gestureStatus = "手势已开 · 指向桌面放人，触碰人物弹出动作"
-            hint = "手势：指向落点放人 · 触碰人物选旋转/移动/跳舞/走动"
+            gestureStatus = "手势已开 · 指向放人，触碰人物，捏「更多」进全部操作"
+            hint = "手势：指向落点放人 · 触碰人物选动作 · 捏「更多」翻页操作场景/工具"
             // 手势只需要指尖小圆盘；旧的大平面圆盘不再显示，避免误以为那是落点。
             planeScan.showsPlanes = false
             planeScan.showsReticle = true
@@ -1204,6 +1221,7 @@ final class ARStageController: NSObject, ObservableObject {
             handTracker.reset()
             gestureStatus = ""
             gestureCandidate = nil
+            smoothedReticle = nil
             gestureInteraction = .placement
             lastGesturePoint = nil
             gestureMenu.hide()
@@ -1383,12 +1401,22 @@ final class ARStageController: NSObject, ObservableObject {
     private func updateGestureReticle(at point: CGPoint, hand: String, confidence: Float) {
         guard let worldRoot else { return }
         let hit = placement.gestureHit(at: point, in: arView)
-        planeScan.updateReticle(to: hit, valid: true, in: worldRoot)
         if let hit {
-            gestureCandidate = hit
+            // 小幅抖动平滑，大幅换平面/换手立刻跟上，避免圆盘在桌面与地面之间拖一条线。
+            let stable: SIMD3<Float>
+            if let prev = smoothedReticle, simd_distance(prev, hit) < 0.18 {
+                stable = simd_mix(prev, hit, 0.62)
+            } else {
+                stable = hit
+            }
+            smoothedReticle = stable
+            planeScan.updateReticle(to: stable, valid: true, in: worldRoot)
+            gestureCandidate = stable
             gestureHandName = hand
             gestureStatus = "\(hand)指尖对准落点 · 悬停 3D 菜单捏合确认（置信度 \(Int(confidence * 100))%）"
         } else {
+            planeScan.updateReticle(to: nil, valid: false, in: worldRoot)
+            gestureCandidate = nil
             gestureStatus = "\(hand)指尖已识别 · 缓慢移动手机扫描桌面或地面"
         }
     }
@@ -1406,6 +1434,40 @@ final class ARStageController: NSObject, ObservableObject {
         case .dance: performGestureDance()
         case .walk: performGestureWalk()
         case .done: finishGestureTransform(hand: gestureHandName)
+
+        // 全局操作浏览器：所有 2D 菜单操作都能在 AR 里用指尖悬停 + 捏合完成。
+        case .more: gestureMenu.openBrowser(in: arView)
+        case .next: gestureMenu.stepBrowser(in: arView, by: 1)
+        case .back: gestureMenu.stepBrowser(in: arView, by: -1)
+        case .routeWalk: startRouteWalk()
+        case .clearRoute: clearRoute()
+        case .weather: toggleGestureWeather()
+        case .reset: resetScene()
+        case .planes: planeScan.showsPlanes.toggle()
+        case .diagnostics: togglePlacementDiagnostics()
+        case .imageTracking: gestureSheetRequest = "marker"
+        case .ai: gestureSheetRequest = "ai"
+        case .photo: gestureSheetRequest = "photo"
+        case .mocap: gestureSheetRequest = "mocap"
+        case .studio: gestureSheetRequest = "studio"
+        }
+
+        switch action {
+        case .place, .route, .cancel, .rotate, .move, .dance, .walk, .done:
+            // 这些动作自己写了更具体的状态/调试文本，不覆盖。
+            break
+        default:
+            gestureStatus = "\(gestureHandName)捏合「\(action.rawValue)」"
+            viewDebug = "截图测试 · \(gestureHandName)捏合 \(action.rawValue)"
+        }
+    }
+
+    /// 3D 菜单里的 3D 海景开关；手势模式保持开启，不打断后续操作。
+    private func toggleGestureWeather() {
+        if isWeatherSceneVisible {
+            hideWeatherScene()
+        } else {
+            showWeatherScene(.sunny)
         }
     }
 
@@ -1465,6 +1527,7 @@ final class ARStageController: NSObject, ObservableObject {
         gestureStatus = "已加入路线（\(routeCount) 点）· 继续指向或捏合「取消」"
         planeScan.hideReticle()
         gestureCandidate = nil
+        smoothedReticle = nil
     }
 
     /// 3D 菜单「取消」：直接退出手势模式，无需进菜单。
@@ -1491,6 +1554,7 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试 · \(hand)确认放置 · 已放到指尖位置"
         hint = "已用手势放好 · 再开手势可换个位置"
         gestureCandidate = nil
+        smoothedReticle = nil
         planeScan.hideReticle()
     }
 

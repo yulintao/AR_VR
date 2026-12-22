@@ -25,27 +25,56 @@ final class ARGestureMenu {
         case walk = "走动"
         // 旋转/移动进行中
         case done = "完成"
+        // 全局手势操作浏览器（所有 2D 菜单操作都能在 AR 里捏合完成）
+        case more = "更多"
+        case next = "下一页"
+        case back = "上一页"
+        case routeWalk = "沿路线走"
+        case clearRoute = "清路线"
+        case weather = "3D海景"
+        case reset = "重扫"
+        case planes = "显示平面"
+        case diagnostics = "定位诊断"
+        case imageTracking = "扫图"
+        case ai = "AI口令"
+        case photo = "拍照造"
+        case mocap = "面部动捕"
+        case studio = "转3D"
         // 通用
         case cancel = "取消"
 
         var accent: UIColor {
             switch self {
-            case .place: return UIColor(red: 0.36, green: 0.95, blue: 0.78, alpha: 1) // 银月青
-            case .route: return UIColor(red: 0.55, green: 0.80, blue: 1.00, alpha: 1)
-            case .rotate: return UIColor(red: 0.62, green: 0.86, blue: 1.00, alpha: 1)
-            case .move: return UIColor(red: 0.78, green: 0.68, blue: 1.00, alpha: 1)
-            case .dance: return UIColor(red: 1.00, green: 0.72, blue: 0.88, alpha: 1)
-            case .walk: return UIColor(red: 0.55, green: 0.95, blue: 0.66, alpha: 1)
-            case .done: return UIColor(red: 0.36, green: 0.95, blue: 0.78, alpha: 1)
-            case .cancel: return UIColor(red: 1.00, green: 0.48, blue: 0.48, alpha: 1)
+            case .place, .done, .reset:
+                return UIColor(red: 0.36, green: 0.95, blue: 0.78, alpha: 1) // 银月青
+            case .route, .routeWalk, .weather, .next:
+                return UIColor(red: 0.55, green: 0.80, blue: 1.00, alpha: 1)
+            case .rotate, .planes, .diagnostics:
+                return UIColor(red: 0.62, green: 0.86, blue: 1.00, alpha: 1)
+            case .move, .mocap, .back:
+                return UIColor(red: 0.78, green: 0.68, blue: 1.00, alpha: 1)
+            case .dance, .ai:
+                return UIColor(red: 1.00, green: 0.72, blue: 0.88, alpha: 1)
+            case .walk, .more:
+                return UIColor(red: 0.55, green: 0.95, blue: 0.66, alpha: 1)
+            case .clearRoute, .imageTracking, .photo, .studio, .cancel:
+                return UIColor(red: 1.00, green: 0.48, blue: 0.48, alpha: 1)
             }
         }
     }
 
-    /// 三组情境按钮。
-    static let placementActions: [Action] = [.place, .route, .cancel]
-    static let characterActions: [Action] = [.rotate, .move, .dance, .walk, .cancel]
+    /// 三组情境按钮 + 全局操作分页。
+    static let placementActions: [Action] = [.place, .route, .more, .cancel]
+    static let characterActions: [Action] = [.rotate, .move, .dance, .walk, .more]
     static let transformActions: [Action] = [.done, .cancel]
+    /// 每页最多 5 个按钮，竖屏 3D 菜单能完整显示；捏合「下一页/上一页」翻页。
+    static let browserPages: [[Action]] = [
+        [.place, .route, .routeWalk, .clearRoute, .next],
+        [.rotate, .move, .dance, .walk, .next],
+        [.back, .weather, .reset, .planes, .next],
+        [.back, .diagnostics, .imageTracking, .ai, .next],
+        [.back, .photo, .mocap, .studio, .cancel],
+    ]
 
     private struct Button {
         let action: Action
@@ -60,6 +89,7 @@ final class ARGestureMenu {
     private(set) var actions: [Action] = []
     private var testMode = false
     private var cameraDistance: Float = 0.42
+    private var browserPage = 0
 
     /// 按钮尺寸与间距（米）：竖排放在相机前方 0.42 m。
     /// 宽高比 2.5:1 与标签纹理 360×144 一致，避免中文被拉伸；
@@ -81,6 +111,18 @@ final class ARGestureMenu {
     }
 
     var isShown: Bool { anchor != nil }
+
+    /// 从任意情境进入全局操作浏览器（第 1 页）。
+    func openBrowser(in arView: ARView?) {
+        browserPage = 0
+        setActions(Self.browserPages[0], in: arView)
+    }
+
+    /// 翻页；到达首尾时停住，不循环，避免误操作。
+    func stepBrowser(in arView: ARView?, by delta: Int) {
+        browserPage = max(0, min(Self.browserPages.count - 1, browserPage + delta))
+        setActions(Self.browserPages[browserPage], in: arView)
+    }
 
     /// 显示 3D 菜单。`testMode` 下无 AR 相机，改为放在截图测试相机前方的世界锚点。
     func show(in arView: ARView, testMode: Bool = false, actions: [Action]? = nil) {
@@ -118,6 +160,7 @@ final class ARGestureMenu {
         buttons.removeAll()
         highlighted = nil
         actions = []
+        browserPage = 0
     }
 
     /// 高亮被指尖悬停的按钮；传 nil 恢复全部常态。
@@ -131,10 +174,14 @@ final class ARGestureMenu {
     }
 
     /// 指尖屏幕坐标是否落在某个 3D 按钮上：把按钮四角投影到屏幕求命中矩形。
+    /// 5 按钮菜单里单个按钮很小，纯矩形判定容易“差一点没选中”，所以再加一层
+    /// 最近按钮中心的距离兜底，让指尖落在按钮边缘附近也能稳定选中。
     func hoverAction(at screenPoint: CGPoint, in arView: ARView?) -> Action? {
         guard let arView, anchor != nil else { return nil }
         let hw = buttonWidth / 2
         let hh = buttonHeight / 2
+        var hitboxes: [(action: Action, rect: CGRect)] = []
+
         for button in buttons {
             let corners = [
                 SIMD3<Float>(-hw, -hh, 0),
@@ -144,14 +191,32 @@ final class ARGestureMenu {
             ].map { button.entity.convert(position: $0, to: nil) }
             let projected = corners.compactMap { arView.project($0) }
             guard projected.count == 4 else { continue }
-            let minX = projected.map(\.x).min()! - hitPadding
-            let maxX = projected.map(\.x).max()! + hitPadding
-            let minY = projected.map(\.y).min()! - hitPadding
-            let maxY = projected.map(\.y).max()! + hitPadding
-            let rect = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+            let minX = projected.map(\.x).min()!
+            let maxX = projected.map(\.x).max()!
+            let minY = projected.map(\.y).min()!
+            let maxY = projected.map(\.y).max()!
+            let buttonSize = min(maxX - minX, maxY - minY)
+            let pad = max(hitPadding, buttonSize * 0.28)
+            let rect = CGRect(x: minX - pad, y: minY - pad,
+                              width: maxX - minX + pad * 2,
+                              height: maxY - minY + pad * 2)
+            hitboxes.append((button.action, rect))
             if rect.contains(screenPoint) { return button.action }
         }
-        return nil
+
+        // 兜底：离哪个按钮中心最近就选哪个，但距离超过按钮尺寸 + 12pt 时不响应，
+        // 避免指向桌面时也误高亮菜单。
+        var best: (action: Action, distance: CGFloat)?
+        for box in hitboxes {
+            let center = CGPoint(x: box.rect.midX, y: box.rect.midY)
+            let distance = hypot(screenPoint.x - center.x, screenPoint.y - center.y)
+            let limit = max(box.rect.width, box.rect.height) / 2 + 12
+            guard distance <= limit else { continue }
+            if best == nil || distance < best!.distance {
+                best = (box.action, distance)
+            }
+        }
+        return best?.action
     }
 
     // MARK: - 内部
