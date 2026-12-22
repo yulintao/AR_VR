@@ -97,6 +97,15 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(debug.label.contains("平面圆盘隐藏"), "手势模式仍显示旧的大平面圆盘：\(debug.label)")
         capture("14-gesture-right", window)
 
+        // 3D 菜单默认隐藏：捏一下唤出，再捏一下收起。
+        app.buttons["test.gestureMenuToggle"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(status.label.contains("已唤出 3D 菜单"), "捏合没有唤出菜单：\(status.label)")
+        capture("14-gesture-menu-summoned", window)
+        app.buttons["test.gestureMenuToggle"].tap()
+        Thread.sleep(forTimeInterval: 0.2)
+        XCTAssertTrue(status.label.contains("收起 3D 菜单"), "捏合没有收起菜单：\(status.label)")
+
         // 悬停 3D 菜单「确认放置」→ 状态提示高亮，圆盘保持定格。
         app.buttons["test.gestureHoverPlace"].tap()
         Thread.sleep(forTimeInterval: 0.3)

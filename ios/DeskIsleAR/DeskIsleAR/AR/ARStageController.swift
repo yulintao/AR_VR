@@ -104,6 +104,12 @@ final class ARStageController: NSObject, ObservableObject {
     private let planeScan = PlaneScanManager()
     /// AR 场景内 3D 悬浮确认菜单：指尖悬停高亮 + 捏合选择，全程在摄像头画面里完成。
     private let gestureMenu = ARGestureMenu()
+    /// 选完就收起菜单的动作；「加入路线/旋转/移动/翻页/更多」保留菜单，便于连续操作。
+    private let gestureActionsThatHideMenu: Set<ARGestureMenu.Action> = [
+        .place, .cancel, .dance, .walk, .routeWalk, .clearRoute,
+        .weather, .reset, .planes, .diagnostics, .imageTracking,
+        .ai, .photo, .mocap, .studio, .done,
+    ]
     /// 手势检测。内部把 Vision 放到后台队列异步跑，只把结果抛回主线程。
     nonisolated(unsafe) private let handTracker = HandTrackingManager()
     /// 回调线程轻量节流：约 15 fps 投递一次检测任务，跟手且不积压 block。
@@ -415,7 +421,7 @@ final class ARStageController: NSObject, ObservableObject {
         pickedTarget = target
         gestureCandidate = target
         gestureHandName = hand
-        gestureStatus = "\(hand)指尖对准桌面 · 悬停 3D 菜单捏合确认（置信度 \(Int(confidence * 100))%）"
+        gestureStatus = "\(hand)指尖对准桌面 · 捏合唤出菜单（置信度 \(Int(confidence * 100))%）"
         hint = "手势放置：食指指向落点，悬停 3D 菜单捏合确认"
         viewDebug = "截图测试 · 手势放置 · 平面圆盘隐藏"
     }
@@ -431,16 +437,31 @@ final class ARStageController: NSObject, ObservableObject {
     /// UI 测试用：模拟指尖悬停在 3D 菜单某个按钮上（highlights 高亮）。
     func previewGestureHover(_ raw: String) {
         guard isGesturePlacement, let action = ARGestureMenu.Action(rawValue: raw) else { return }
+        // 菜单平时隐藏，悬停测试前先模拟「捏合唤出」。
+        if !gestureMenu.isVisible { showGestureMenu(hand: gestureHandName) }
         gestureHoverAction = action
         gestureMenu.setHighlighted(action)
         gestureStatus = "右手悬停「\(action.rawValue)」· 捏合选择"
         viewDebug = "截图测试 · 手势悬停 \(action.rawValue)"
     }
 
+    /// UI 测试用：模拟在 AR 里捏一下空气唤出/收起 3D 菜单。
+    func previewGestureMenuToggle() {
+        guard isGesturePlacement else { return }
+        if gestureMenu.isVisible {
+            hideGestureMenu(reason: "\(gestureHandName)收起 3D 菜单 · 再捏合可唤出")
+            viewDebug = "截图测试 · \(gestureHandName)收起 3D 菜单"
+        } else {
+            showGestureMenu(hand: gestureHandName)
+        }
+    }
+
     /// UI 测试用：模拟在 3D 菜单上捏合选中某按钮。
     /// 不传 hand 时沿用当前锁定的手，保证「左手指向→捏合确认」的断言能核对到左手。
     func previewGestureMenuPinch(_ raw: String, hand: String? = nil) {
         guard isGesturePlacement, let action = ARGestureMenu.Action(rawValue: raw) else { return }
+        // 真机上只有菜单唤出后才会捏到按钮，预览先补上这一步。
+        if !gestureMenu.isVisible { showGestureMenu(hand: hand ?? gestureHandName) }
         if let hand { gestureHandName = hand }
         // 各动作自己写入更具体的截图调试文本（放置/跳舞/走动/完成旋转移动），
         // 这里不要覆盖，否则真机链路与测试断言看到的都会是泛化的「捏合 xxx」。
@@ -463,7 +484,7 @@ final class ARStageController: NSObject, ObservableObject {
         gestureMenu.setActions(ARGestureMenu.characterActions, in: arView)
         planeScan.hideReticle()
         gestureCandidate = nil
-        gestureStatus = "\(hand)触碰人物 · 悬停「旋转/移动/跳舞/走动」捏合选择"
+        gestureStatus = "\(hand)触碰人物 · 捏合唤出旋转/移动/跳舞/走动菜单"
         viewDebug = "截图测试 · \(hand)触碰人物 · 动作菜单"
     }
 
@@ -1190,6 +1211,35 @@ final class ARStageController: NSObject, ObservableObject {
         }
     }
 
+    /// 手指在 AR 里捏一下唤出菜单：复用当前情境按钮，翻页状态也保留。
+    private func showGestureMenu(hand: String? = nil) {
+        guard let arView else { return }
+        let who = hand ?? gestureHandName
+        if !gestureMenu.isShown {
+            let actions: [ARGestureMenu.Action]
+            if !gestureMenu.currentActions.isEmpty {
+                actions = gestureMenu.currentActions
+            } else {
+                switch gestureInteraction {
+                case .placement: actions = ARGestureMenu.placementActions
+                case .characterMenu: actions = ARGestureMenu.characterActions
+                case .rotating, .moving: actions = ARGestureMenu.transformActions
+                }
+            }
+            gestureMenu.show(in: arView, testMode: screenshotTestMode, actions: actions)
+        }
+        gestureMenu.setVisible(true)
+        gestureStatus = "\(who)已唤出 3D 菜单 · 悬停按钮捏合选择，空白处捏合收起"
+        viewDebug = "截图测试 · \(who)唤出 3D 菜单"
+    }
+
+    /// 收起菜单但保留手势模式；圆盘继续跟随指尖，方便继续指向落点。
+    private func hideGestureMenu(reason: String? = nil) {
+        gestureMenu.setVisible(false)
+        gestureHoverAction = nil
+        if let reason { gestureStatus = reason }
+    }
+
     /// 菜单开关：开手势放置时，与触摸选点/扫描/画路线互斥；关时清掉圆盘与状态。
     private func applyGestureMode() {
         gestureEnabledPlain = isGesturePlacement
@@ -1208,14 +1258,15 @@ final class ARStageController: NSObject, ObservableObject {
             smoothedReticle = nil
             gestureInteraction = .placement
             lastGesturePoint = nil
-            gestureStatus = "手势已开 · 指向放人，触碰人物，捏「更多」进全部操作"
-            hint = "手势：指向落点放人 · 触碰人物选动作 · 捏「更多」翻页操作场景/工具"
+            gestureStatus = "手势已开 · 捏合唤出菜单，指向放人，触碰人物"
+            hint = "手势：捏合唤出/收起 3D 菜单 · 指向落点放人 · 触碰人物选动作"
             // 手势只需要指尖小圆盘；旧的大平面圆盘不再显示，避免误以为那是落点。
             planeScan.showsPlanes = false
             planeScan.showsReticle = true
             if let arView {
                 gestureMenu.show(in: arView, testMode: screenshotTestMode,
                                  actions: ARGestureMenu.placementActions)
+                gestureMenu.setVisible(false)
             }
         } else {
             handTracker.reset()
@@ -1288,38 +1339,51 @@ final class ARStageController: NSObject, ObservableObject {
         }
     }
 
-    /// 指尖落点主流程：先看是否悬停在 3D 悬浮菜单上，是则高亮并等待捏合；
-    /// 旋转/移动进行中则按指尖增量驱动角色；否则先判是否触碰人物，再更新落点圆盘。
+    /// 指尖落点主流程：3D 菜单平时隐藏，捏合一下唤出；菜单显示时悬停高亮按钮、
+    /// 捏合执行动作，空白处捏合收起。旋转/移动进行中则按指尖增量驱动角色。
     private func handleGestureSample(
         at point: CGPoint,
         hand: String,
         confidence: Float,
         pinch: Bool
     ) {
-        // 1) 3D 菜单始终优先：悬停高亮，捏合执行对应按钮。
-        let hover = gestureMenu.hoverAction(at: point, in: arView)
-        gestureHoverAction = hover
-        gestureMenu.setHighlighted(hover)
-        if let action = hover {
-            gestureStatus = "\(hand)悬停「\(action.rawValue)」· 捏合选择"
-            if pinch { performGestureMenu(action: action) }
+        // 1) 菜单已唤出：悬停按钮捏合执行，空白处捏合收起。
+        if gestureMenu.isVisible {
+            let hover = gestureMenu.hoverAction(at: point, in: arView)
+            gestureHoverAction = hover
+            gestureMenu.setHighlighted(hover)
+            if let action = hover {
+                gestureStatus = "\(hand)悬停「\(action.rawValue)」· 捏合选择"
+                if pinch { performGestureMenu(action: action) }
+                lastGesturePoint = point
+                return
+            }
+            if pinch {
+                hideGestureMenu(reason: "\(hand)收起 3D 菜单 · 再捏合可唤出")
+                viewDebug = "截图测试 · \(hand)收起 3D 菜单"
+                lastGesturePoint = point
+                return
+            }
+            gestureStatus = "\(hand)悬停按钮捏合选择 · 空白处捏合收起"
             lastGesturePoint = point
             return
         }
 
-        // 2) 旋转 / 移动进行中：指尖增量驱动角色，再次捏合结束。
+        // 2) 菜单隐藏时，捏合就是「点击空气唤出菜单」，不误放人/误选路点。
+        if pinch {
+            showGestureMenu(hand: hand)
+            lastGesturePoint = point
+            return
+        }
+
+        // 3) 旋转 / 移动进行中：指尖增量驱动角色；捏合会先唤出「完成/取消」菜单。
         if gestureInteraction == .rotating || gestureInteraction == .moving {
-            if pinch {
-                finishGestureTransform(hand: hand)
-                lastGesturePoint = point
-                return
-            }
             applyGestureTransform(at: point, hand: hand)
             lastGesturePoint = point
             return
         }
 
-        // 3) 指尖触碰人物：切换到角色动作菜单，隐藏落点圆盘。
+        // 4) 指尖触碰人物：只切换情境，不自动弹菜单；捏合才唤出动作菜单。
         if character.isPlaced, isFingertipOnCharacter(point) {
             if gestureInteraction != .characterMenu {
                 gestureInteraction = .characterMenu
@@ -1327,12 +1391,12 @@ final class ARStageController: NSObject, ObservableObject {
                 planeScan.hideReticle()
                 gestureCandidate = nil
             }
-            gestureStatus = "\(hand)触碰人物 · 悬停「旋转/移动/跳舞/走动」捏合选择"
+            gestureStatus = "\(hand)触碰人物 · 捏合唤出旋转/移动/跳舞/走动菜单"
             lastGesturePoint = point
             return
         }
 
-        // 4) 指向桌面/地面：恢复放置菜单 + 圆盘跟随指尖。
+        // 5) 指向桌面/地面：恢复放置情境 + 圆盘跟随指尖，菜单仍保持隐藏。
         if gestureInteraction != .placement {
             gestureInteraction = .placement
             gestureMenu.setActions(ARGestureMenu.placementActions, in: arView)
@@ -1459,6 +1523,11 @@ final class ARStageController: NSObject, ObservableObject {
         default:
             gestureStatus = "\(gestureHandName)捏合「\(action.rawValue)」"
             viewDebug = "截图测试 · \(gestureHandName)捏合 \(action.rawValue)"
+        }
+
+        // 选完就收起；连续操作（加入路线/旋转/移动/翻页）保留菜单。
+        if gestureActionsThatHideMenu.contains(action) {
+            hideGestureMenu()
         }
     }
 

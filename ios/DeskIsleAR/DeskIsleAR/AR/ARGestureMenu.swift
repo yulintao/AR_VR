@@ -111,6 +111,16 @@ final class ARGestureMenu {
     }
 
     var isShown: Bool { anchor != nil }
+    /// 菜单当前是否真的显示。平时锚点存在但 disable，手指捏合时才亮出来。
+    var isVisible: Bool { anchor?.isEnabled == true }
+    /// 当前按钮集合，收起后重新唤出时沿用（翻页状态也保留）。
+    var currentActions: [Action] { actions }
+
+    /// 手指捏合唤出 / 收起菜单；不动锚点，只切显隐，位置和分页都保留。
+    func setVisible(_ visible: Bool) {
+        anchor?.isEnabled = visible
+        if !visible { highlighted = nil }
+    }
 
     /// 从任意情境进入全局操作浏览器（第 1 页）。
     func openBrowser(in arView: ARView?) {
@@ -141,6 +151,8 @@ final class ARGestureMenu {
             container = AnchorEntity(.camera)
         }
         container.name = "gesture.menu"
+        // 默认隐藏：手指在 AR 里捏一下才唤出，不占着画面。
+        container.isEnabled = false
         arView.scene.addAnchor(container)
         anchor = container
         rebuildButtons(in: arView)
@@ -177,7 +189,7 @@ final class ARGestureMenu {
     /// 5 按钮菜单里单个按钮很小，纯矩形判定容易“差一点没选中”，所以再加一层
     /// 最近按钮中心的距离兜底，让指尖落在按钮边缘附近也能稳定选中。
     func hoverAction(at screenPoint: CGPoint, in arView: ARView?) -> Action? {
-        guard let arView, anchor != nil else { return nil }
+        guard let arView, isVisible else { return nil }
         let hw = buttonWidth / 2
         let hh = buttonHeight / 2
         var hitboxes: [(action: Action, rect: CGRect)] = []
