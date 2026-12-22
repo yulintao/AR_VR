@@ -145,10 +145,12 @@ struct DeskIsleAppShortcuts: AppShortcutsProvider {
             shortTitle: "重置",
             systemImageName: "arrow.triangle.2.circlepath"
         )
-        // 对话：Siri 把 \(.utterance) 交给 App Intent，角色嘴边气泡显示她的回应。
+        // 对话入口固定短语：Siri 说出后打开 App，把一句话交给应用内的 AI 口令框。
+        // AppShortcut 短语只支持 \(.applicationName) 这一个 token，不能插入自定义参数；
+        // 想直接说整句话，可在「快捷指令」App 里用「问安娜丝塔夏」这个 Intent 传 utterance。
         AppShortcut(
             intent: StageAskIntent(),
-            phrases: ["问\(.applicationName) \(.utterance)", "跟\(.applicationName)说 \(.utterance)"],
+            phrases: ["跟\(.applicationName)说话", "问\(.applicationName)一句话"],
             shortTitle: "对话",
             systemImageName: "bubble.left.and.bubble.right"
         )

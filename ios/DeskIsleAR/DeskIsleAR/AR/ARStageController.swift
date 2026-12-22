@@ -411,6 +411,12 @@ final class ARStageController: NSObject, ObservableObject {
     func previewVoiceCommand(_ text: String) {
         Task { @MainActor in
             await ARAICommandService.handle(text, allowsFoundationModels: false)
+            // AI 口令框和 Siri 共用同一套嘴边气泡，用户能看到角色对口令的回应。
+            showDialogue(
+                utterance: text,
+                reply: ARConversationService.reply(for: text, source: "AI"),
+                source: "AI"
+            )
         }
     }
 
@@ -418,7 +424,13 @@ final class ARStageController: NSObject, ObservableObject {
     func showDialogue(utterance: String, reply: String, source: String) {
         dialogueUtterance = utterance
         dialogueReply = reply
-        viewDebug = "截图测试 · \(source)对话「\(utterance)」→「\(reply)」"
+        // 保留命令原文，AI 口令测试与 Siri 指令测试可共用同一条调试断言。
+        let commandText = ARCommandBus.parseKeywords(utterance).map { " 指令「\($0.rawValue)」" } ?? ""
+        viewDebug = "截图测试 · \(source)对话「\(utterance)」→「\(reply)」\(commandText)"
+        // Siri 固定短语启动但没有传句子时，弹出 AI 口令框让用户把话说完整。
+        if utterance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            gestureSheetRequest = "ai"
+        }
 
         character.speak(duration: 5.0)
         guard let arView else { return }
