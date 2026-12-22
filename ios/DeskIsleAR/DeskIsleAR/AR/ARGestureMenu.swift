@@ -36,12 +36,13 @@ final class ARGestureMenu {
     private var buttons: [Button] = []
     private(set) var highlighted: Action?
 
-    /// 按钮尺寸与间距（米）：3 个横排放在相机前方 0.42 m，略低于视线中心。
-    private let buttonWidth: Float = 0.108
-    private let buttonHeight: Float = 0.044
+    /// 按钮尺寸与间距（米）：竖排 3 个放在相机前方 0.42 m。
+    /// 宽高比 2.5:1 与标签纹理 360×144 一致，避免中文被拉伸；
+    /// 竖排而非横排，确保竖屏窄视场里三个按钮都完整落在画面内、指尖好点。
+    private let buttonWidth: Float = 0.125
+    private let buttonHeight: Float = 0.050
     private let buttonGap: Float = 0.012
     private let cameraDistance: Float = 0.42
-    private let verticalOffset: Float = -0.055
     /// 悬停命中容差（屏幕点），让指尖不用绝对精准也能选中按钮。
     private let hitPadding: CGFloat = 12
 
@@ -58,10 +59,11 @@ final class ARGestureMenu {
         }
         container.name = "gesture.menu"
 
-        let spacing = buttonWidth + buttonGap
+        let spacing = buttonHeight + buttonGap
         for (index, action) in Action.allCases.enumerated() {
-            let x = (Float(index) - (Float(Action.allCases.count) - 1) / 2) * spacing
-            let y = testMode ? 0 : verticalOffset
+            let x: Float = 0
+            // 竖排：确认放置在上、加入路线居中、取消在下；真机略低于视线中心。
+            let y = ((Float(Action.allCases.count) - 1) / 2 - Float(index)) * spacing
             let z = testMode ? 0 : -cameraDistance
             let normal = Self.material(for: action, active: false)
             let active = Self.material(for: action, active: true)
