@@ -95,7 +95,7 @@ final class ARGestureMenu {
             // 截图测试相机在 (0, 0.22, 0.85)，把菜单抬到角色头顶上方、圆盘之上；
             // 5 按钮时菜单更高，锚点略降以免顶部按钮出画。
             container = AnchorEntity(world: SIMD3<Float>(
-                0, actions.count >= 5 ? 0.26 : 0.30, 0.42))
+                0, self.actions.count >= 5 ? 0.26 : 0.30, 0.42))
         } else {
             container = AnchorEntity(.camera)
         }
