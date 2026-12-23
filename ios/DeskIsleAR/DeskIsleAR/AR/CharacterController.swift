@@ -84,11 +84,16 @@ final class CharacterController {
 
     /// RealityKit 把 USDZ 里的多个 SkelAnimation 合并成一条通用动画，
     /// 剪辑名拿不到，所以改成在同一条时间轴上按帧段播放。USD 的 30 fps 时间码：
-    /// 1–83 帧是参考 Walking.fbx 重定向后的协调走路，84–573 帧是 IRIS OUT 舞蹈。
+    /// 1–83 帧是参考 Walking.fbx 重定向后的协调走路，84–573 帧是 IRIS OUT 舞蹈，
+    /// 574–618 帧是烘焙进同一条时间轴的右手挥手打招呼（1.5s）。
     private let walkStart: TimeInterval = 1.0 / 30.0
     private let walkEnd: TimeInterval = 83.0 / 30.0
     private let danceStart: TimeInterval = 84.0 / 30.0
     private let danceEnd: TimeInterval = 573.0 / 30.0
+    private let waveStart: TimeInterval = 574.0 / 30.0
+    private let waveEnd: TimeInterval = 618.0 / 30.0
+    /// 打招呼挥手是否正在播放（供上层调试与截图自检）。
+    private(set) var isWaving = false
     /// 绕圈行走用 CADisplayLink 跟屏幕刷新同频，Timer 的 10 Hz 会明显一顿一顿。
     private final class PatrolLinkTarget: NSObject {
         weak var owner: CharacterController?
@@ -208,9 +213,10 @@ final class CharacterController {
                                 routeIndex, routePoints.count,
                                 isFollowingRoute ? "on" : "off", remain, walkTime)
         }
-        return String(format: "yaw %.0f+%.0f°/q%.0f pos %.3f,%.3f parent=%@ joints=%d(%@) clips=%@ scale[%@]%@",
+        return String(format: "yaw %.0f+%.0f°/q%.0f pos %.3f,%.3f parent=%@ joints=%d(%@) clips=%@ wave=%@ scale[%@]%@",
                       front, manual, pivotAngle, pos.x, pos.y, parent,
-                      animator.jointCount, animator.walkDebug, clips, debugScaleInfo, routeState)
+                      animator.jointCount, animator.walkDebug, clips,
+                      isWaving ? "on" : "off", debugScaleInfo, routeState)
     }
 
     /// 截图测试用：把偏航角设成绝对值（不是增量），便于验证 pivot 是否真的驱动渲染。
@@ -431,7 +437,7 @@ final class CharacterController {
     func resumeAnimations() {
         guard root != nil else { return }
         animator.startDisplayLinkIfNeeded()
-        if animator.isPatrolling || isDancing {
+        if animator.isPatrolling || isDancing || isWaving {
             startClipLoopTimer()
         }
     }
@@ -537,6 +543,22 @@ final class CharacterController {
         if isDancing, usesSkeletalDance, let playback = dancePlayback,
            Self.danceReachedEnd(playback.time) {
             finishDanceStanding()
+        }
+        // 打招呼挥手播完就回到垂手站姿，避免卡在举手帧或回落到走路开头。
+        if isWaving, let playback = effectPlayback, playback.time >= waveEnd - 1.0 / 30.0 {
+            finishWave()
+        }
+    }
+
+    /// 挥手收尾：停掉特效剪辑并回到垂手站姿。
+    func finishWave() {
+        guard isWaving else { return }
+        isWaving = false
+        effectPlayback?.stop()
+        effectPlayback = nil
+        playIdle()
+        if !animator.isPatrolling && !(isDancing && usesSkeletalDance) {
+            stopClipLoopTimer()
         }
     }
 
@@ -833,6 +855,7 @@ final class CharacterController {
     }
 
     private func stopAllAnimations() {
+        isWaving = false
         idlePlayback?.stop()
         idlePlayback = nil
         effectPlayback?.stop()
@@ -1093,6 +1116,9 @@ final class CharacterController {
     func playIdle() {
         guard let root else { return }
         animator.play(.idle)
+        isWaving = false
+        effectPlayback?.stop()
+        effectPlayback = nil
         walkPlayback?.stop()
         walkPlayback = nil
         idlePlayback?.stop()
@@ -1108,10 +1134,20 @@ final class CharacterController {
         idlePlayback?.pause()
     }
 
+    /// 打招呼：播 USDZ 内置的右手挥手帧段（574–618 帧）。
+    /// 之前 playClip(matching: ["wave","react"]) 在只有一个 IRIS_OUT_bone 剪辑的
+    /// USDZ 里永远找不到匹配剪辑，而程序化点头又被 hasSkeletalClips 屏蔽，
+    /// 结果「打招呼」没有任何可见动作。这里走与主剪辑同一条时间轴，真机与截图一致。
     func playReaction() {
-        guard root != nil else { return }
-        animator.play(.reacting, duration: 0.9)
-        playClip(matching: ["wave", "react"], loop: false)
+        guard let root, let clip = root.availableAnimations.first, !isDancing else { return }
+        stopBreathFallback()
+        isWaving = true
+        effectPlayback?.stop()
+        // 零过渡直接进挥手帧段，避免非零过渡从时间 0（走路段）闪一下多余动作。
+        effectPlayback = root.playAnimation(clip, transitionDuration: 0, startsPaused: false)
+        effectPlayback?.time = waveStart
+        startClipLoopTimer()
+        animator.play(.reacting, duration: 1.5)
     }
 
     /// 播放 GNM 面部动捕烘焙出来的剪辑（名字含 mocap）。

@@ -608,11 +608,13 @@ final class ARStageController: NSObject, ObservableObject {
         character.scale(by: 1 / 1.2)
         let restored = abs(character.currentUserScale - before) < 0.01
         character.spinOnce()
-        let greeting = ARConversationService.reply(for: "打招呼", source: "自检")
-        let ok = bigger && restored && !greeting.isEmpty
+        poke()
+        let waved = character.isWaving
+        let bubble = speechBubble.isShown
+        let ok = bigger && restored && waved && bubble
         viewDebug = ok
-            ? "截图测试 · 互动自检通过（看向我/变大变小/转一圈/打招呼）"
-            : "截图测试 · 互动自检失败 big=\(bigger) restore=\(restored) greet=\(greeting)"
+            ? "截图测试 · 互动自检通过（看向我/变大变小/转一圈/打招呼挥手+气泡）"
+            : "截图测试 · 互动自检失败 big=\(bigger) restore=\(restored) wave=\(waved) bubble=\(bubble)"
     }
 
     /// UI 测试用：验证「跳完舞保持站立」——段尾判定 + 收尾后停在站立姿势（不再循环）。
@@ -2430,10 +2432,42 @@ final class ARStageController: NSObject, ObservableObject {
         }
     }
 
-    /// 供 HUD 主动触发一句台词。
+    /// 供 HUD / 手势菜单 / 语音指令主动触发打招呼：挥手 + 嘴边 3D 气泡。
     func poke() {
         character.playReaction()
-        speak(YinYueProfile.randomLine())
+        showGreetingBubble(YinYueProfile.randomLine())
+    }
+
+    /// 主动打招呼的嘴边气泡（没有用户上行），与 Siri/AI 对话共用同一套 3D 气泡与自动收起。
+    private func showGreetingBubble(_ line: String) {
+        spokenLine = line
+        character.speak(duration: 3.6)
+        guard let arView else { return }
+        let camera = screenshotTestMode
+            ? SIMD3<Float>(0, 0.22, 0.85)
+            : (arView.session.currentFrame?.camera.transform.translation
+               ?? SIMD3<Float>(0, 0.22, 0.85))
+        let mouth = character.mouthWorldPosition ?? SIMD3<Float>(
+            0, YinYueProfile.realWorldHeight * 0.82, 0
+        )
+        speechBubble.show(user: "", reply: line, mouth: mouth, camera: camera, in: arView)
+        bubbleTask?.cancel()
+        bubbleTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_800_000_000)
+            guard !Task.isCancelled else { return }
+            self?.speechBubble.hide()
+            self?.spokenLine = nil
+        }
+    }
+
+    /// UI 测试用：直接验证「打招呼 = 挥手动画 + 嘴边气泡」整条链路。
+    func previewGreet() {
+        poke()
+        let waving = character.isWaving
+        let bubble = speechBubble.isShown
+        viewDebug = waving && bubble
+            ? "截图测试 · 打招呼自检通过（挥手 + 嘴边气泡）"
+            : "截图测试 · 打招呼自检失败 wave=\(waving) bubble=\(bubble)"
     }
 
     // MARK: - 世界地图持久化（M0 的“关掉再开还在原位”）

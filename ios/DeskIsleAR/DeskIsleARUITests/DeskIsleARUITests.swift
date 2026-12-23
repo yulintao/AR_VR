@@ -173,7 +173,7 @@ final class DeskIsleARUITests: XCTestCase {
         // 商业互动自检：看向我 / 变大变小 / 转一圈 / 打招呼真实驱动角色。
         app.buttons["test.interactions"].tap()
         Thread.sleep(forTimeInterval: 0.3)
-        XCTAssertTrue(debug.label.contains("互动自检通过"),
+        XCTAssertTrue(debug.label.contains("互动自检通过") && debug.label.contains("打招呼挥手+气泡"),
                       "商业互动自检未通过：\(debug.label)")
 
         // 手势与人物交互：触碰人物 → 3D 动作菜单 → 捏合跳舞 / 走动 / 指尖旋转 / 指尖移动。
@@ -366,6 +366,15 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(debug.label.contains("舞蹈收尾站立自检通过"),
                       "跳完舞未保持站立：\(debug.label)")
         capture("06a-dance-finished-standing", window)
+
+        // 打招呼：挥手动画（USDZ 574–618 帧）+ 嘴边 3D 气泡。
+        // 正对镜头挥手，截图能看到举手与气泡。
+        setYaw(0, id: "test.yaw0")
+        app.buttons["test.greet"].tap()
+        Thread.sleep(forTimeInterval: 0.55)
+        XCTAssertTrue(debug.label.contains("打招呼自检通过"),
+                      "打招呼未驱动挥手+气泡：\(debug.label)")
+        capture("06b-greeting-wave", window)
     }
 
     /// 所有操作都收进主页面唯一的菜单里：先展开菜单，点条目，再确认菜单已收起。

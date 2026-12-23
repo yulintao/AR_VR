@@ -128,10 +128,16 @@ final class ARSpeechBubble {
                 .paragraphStyle: replyStyle,
             ]
 
-            ("你：" + user).draw(in: CGRect(x: 44, y: 40, width: 632, height: 46),
-                                withAttributes: userAttrs)
-            reply.draw(in: CGRect(x: 44, y: 108, width: 632, height: 178),
-                       withAttributes: replyAttrs)
+            if user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // 主动打招呼等没有用户上行的场景：把台词居中显示，不出现空的「你：」。
+                reply.draw(in: CGRect(x: 44, y: 74, width: 632, height: 212),
+                           withAttributes: replyAttrs)
+            } else {
+                ("你：" + user).draw(in: CGRect(x: 44, y: 40, width: 632, height: 46),
+                                    withAttributes: userAttrs)
+                reply.draw(in: CGRect(x: 44, y: 108, width: 632, height: 178),
+                           withAttributes: replyAttrs)
+            }
         }
         return image.cgImage
     }

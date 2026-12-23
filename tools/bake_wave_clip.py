@@ -1,0 +1,136 @@
+"""Append a friendly right-arm waving segment to the Anastasia USDZ.
+
+The installed USDZ has one SkelAnimation (IRIS_OUT_bone) with 573 frames:
+  frames   1- 83 : walk / standing entrance
+  frames  84-573 : IRIS OUT dance
+
+RealityKit (iOS) exposes only the skel:animationSource clip as
+availableAnimations, so rather than adding a second clip that might be
+ignored, we append a 45-frame wave to the SAME clip:
+  frames 574-618 : right-arm greeting wave (1.5s @ 30fps)
+
+CharacterController.playReaction() plays this frame range via
+effectPlayback.time = waveStart, then returns to playIdle() at waveEnd.
+Existing frames 1-573 are byte-for-byte preserved.
+"""
+import math
+import tempfile
+import zipfile
+from pathlib import Path
+
+from pxr import Gf, Usd, UsdSkel
+
+USDZ = Path(r"E:/code/AR_VR/ios/DeskIsleAR/DeskIsleAR/Content/yinyue_animated.usdz")
+WAVE_START = 574
+WAVE_END = 618
+FPS = 30.0
+
+SAMPLED = ("rotations", "translations", "scales", "blendShapeWeights")
+
+# Right arm joint indices in the 828-joint skeleton (verified via joint tokens).
+J_SHOULDER_R = 558   # 肩_R
+J_ARM_R = 560        # 腕_R   (upper arm)
+J_ELBOW_R = 562      # ひじ_R
+J_WRIST_R = 564      # 手首_R
+
+
+def rotmat(q):
+    m = Gf.Matrix4d(1.0)
+    m.SetRotate(Gf.Rotation(Gf.Quatd(q.real, *q.imaginary)))
+    return m
+
+
+def delta(axis, deg):
+    m = Gf.Matrix4d(1.0)
+    m.SetRotate(Gf.Rotation(Gf.Vec3d(*axis), deg))
+    return m
+
+
+def mat_to_quatf(m):
+    q = m.ExtractRotation().GetQuat()
+    return Gf.Quatf(float(q.real), float(q.imaginary[0]),
+                    float(q.imaginary[1]), float(q.imaginary[2]))
+
+
+def smoothstep(x):
+    x = min(max(x, 0.0), 1.0)
+    return x * x * (3.0 - 2.0 * x)
+
+
+def main():
+    stage = Usd.Stage.Open(str(USDZ))
+    anim = next(p for p in stage.Traverse() if p.IsA(UsdSkel.Animation))
+    rot_attr = anim.GetAttribute("rotations")
+    base_times = sorted(rot_attr.GetTimeSamples())
+    assert int(base_times[-1]) == 573, f"unexpected last frame {base_times[-1]}"
+    r1 = rot_attr.Get(1.0)
+    n = len(r1)
+
+    base_rm = [rotmat(r1[i]) for i in range(n)]
+    values = {name: [] for name in SAMPLED}
+    for name in SAMPLED:
+        attr = anim.GetAttribute(name)
+        if attr:
+            values[name] = [(float(f), attr.Get(f)) for f in base_times]
+
+    n_frames = WAVE_END - WAVE_START + 1
+    for k in range(n_frames):
+        frame = WAVE_START + k
+        t = k / (n_frames - 1)                  # 0..1
+        # envelope: smooth raise -> hold -> smooth lower
+        env = smoothstep(min(t / 0.22, 1.0)) * smoothstep(min((1.0 - t) / 0.22, 1.0))
+        # 3 gentle side-to-side waves during the hold
+        swing = math.sin(2.0 * math.pi * 3.0 * t) * env
+
+        new_r = list(base_rm)
+        # Raise right upper arm out to the side and up (verified via FK: -Z is up, -X is her right).
+        new_r[J_ARM_R] = new_r[J_ARM_R] * delta((0, 0, 1), -72.0 * env)
+        # Small natural shoulder lift.
+        new_r[J_SHOULDER_R] = new_r[J_SHOULDER_R] * delta((0, 0, 1), -10.0 * env)
+        # Bend elbow up so the hand rises above head level, and wave side to side.
+        new_r[J_ELBOW_R] = new_r[J_ELBOW_R] * delta((1, 0, 0), (-58.0 + 16.0 * swing) * env)
+        # Lively wrist sway.
+        new_r[J_WRIST_R] = new_r[J_WRIST_R] * delta((0, 0, 1), 16.0 * swing * env)
+
+        for name in SAMPLED:
+            if name != "rotations":
+                values[name].append((float(frame), anim.GetAttribute(name).Get(1.0)))
+            else:
+                values[name].append((float(frame), [mat_to_quatf(m) for m in new_r]))
+
+    for name in SAMPLED:
+        attr = anim.GetAttribute(name)
+        if not attr:
+            continue
+        attr.Clear()
+        for t, v in values[name]:
+            attr.Set(v, t)
+
+    stage.SetStartTimeCode(1.0)
+    stage.SetEndTimeCode(float(WAVE_END))
+
+    with tempfile.TemporaryDirectory() as td:
+        usdc = Path(td) / "anastasia.usdc"
+        stage.GetRootLayer().Export(str(usdc))
+        del stage
+        with zipfile.ZipFile(USDZ) as zin:
+            textures = {n: zin.read(n) for n in zin.namelist()
+                        if n.lower().endswith((".png", ".exr", ".jpg", ".jpeg"))}
+        tmp = USDZ.with_suffix(".usdz.tmp")
+        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED) as zout:
+            zout.write(usdc, "anastasia.usdc")
+            for name, data in textures.items():
+                zout.writestr(name, data)
+        tmp.replace(USDZ)
+
+    check = Usd.Stage.Open(str(USDZ))
+    ca = next(p for p in check.Traverse() if p.IsA(UsdSkel.Animation))
+    ts = ca.GetAttribute("rotations").GetTimeSamples()
+    print("OK", USDZ, USDZ.stat().st_size, "bytes")
+    print("  samples", len(ts), "range", ts[0], ts[-1])
+    print("  wave frames", WAVE_START, "-", WAVE_END,
+          f"({(WAVE_END - WAVE_START + 1) / FPS:.2f}s @ {FPS:.0f}fps)")
+
+
+if __name__ == "__main__":
+    main()
