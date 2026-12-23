@@ -17,8 +17,12 @@ concurrency:
 jobs:
   screenshot-test:
     name: Simulator Screenshot Test
-    runs-on: macos-26
+    # macos-26 arm64 容量紧张，job 常排队 15 分钟被取消；macos-15 镜像自带
+    # Xcode 26.3 / iOS 26.2 模拟器，容量更充裕，用 DEVELOPER_DIR 指定 Xcode 26.3。
+    runs-on: macos-15
     timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 
     steps:
       - name: Checkout
