@@ -128,6 +128,8 @@ struct StageHUD: View {
                             .accessibilityIdentifier("test.commandCoverage")
                         Button("互动自检") { stage.previewCommercialInteractions() }
                             .accessibilityIdentifier("test.interactions")
+                        Button("跳完站立") { stage.previewDanceFinishStanding() }
+                            .accessibilityIdentifier("test.danceStand")
                     }
                     HStack(spacing: 10) {
                         Button("正0") { stage.previewSetYaw(0) }

@@ -37,6 +37,8 @@ final class CharacterController {
     private(set) var root: Entity?
     private(set) var state: LoadState = .idle
     var onStateChange: ((LoadState) -> Void)?
+    /// 舞蹈自然播完一遍后停在站立姿势时触发，供上层更新提示文案。
+    var onDanceFinished: (() -> Void)?
 
     /// 动态层：剪辑动画 + 程序化动作，两者由它统一调度。
     let animator = CharacterAnimator()
@@ -530,9 +532,25 @@ final class CharacterController {
                 playback.time = walkStart
             }
         }
-        if isDancing, usesSkeletalDance, let playback = dancePlayback, playback.time >= danceEnd {
-            playback.time = danceStart
+        // 跳完一遍就停在站立姿势，不再无限循环：
+        // stopDance() 会调 playIdle()(定格第 1 帧双臂下垂的站姿) 并释放循环检查器。
+        if isDancing, usesSkeletalDance, let playback = dancePlayback,
+           Self.danceReachedEnd(playback.time) {
+            finishDanceStanding()
         }
+    }
+
+    /// 舞蹈是否播到段尾。留 1 帧容差，避免 RealityKit 时间码卡在 danceEnd 前一点点而不触发。
+    static func danceReachedEnd(_ time: TimeInterval,
+                                end: TimeInterval = 573.0 / 30.0) -> Bool {
+        time >= end - 1.0 / 30.0
+    }
+
+    /// 舞蹈收尾：停在站立姿势并通知上层，不再回到舞蹈开头循环。
+    func finishDanceStanding() {
+        guard isDancing else { return }
+        stopDance()
+        onDanceFinished?()
     }
 
     /// 把世界坐标位置写到 mover 的本地坐标。锚点本身保持不动，

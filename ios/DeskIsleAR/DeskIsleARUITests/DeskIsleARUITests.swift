@@ -359,6 +359,13 @@ final class DeskIsleARUITests: XCTestCase {
         setYaw(90, id: "test.yaw90")
         Thread.sleep(forTimeInterval: 0.4)
         capture("06-dancing-yaw90", window)
+
+        // 跳完舞保持站立：段尾判定 + 收尾回到站立姿势，不再无限循环。
+        app.buttons["test.danceStand"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(debug.label.contains("舞蹈收尾站立自检通过"),
+                      "跳完舞未保持站立：\(debug.label)")
+        capture("06a-dance-finished-standing", window)
     }
 
     /// 所有操作都收进主页面唯一的菜单里：先展开菜单，点条目，再确认菜单已收起。

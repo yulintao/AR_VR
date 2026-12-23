@@ -615,6 +615,20 @@ final class ARStageController: NSObject, ObservableObject {
             : "截图测试 · 互动自检失败 big=\(bigger) restore=\(restored) greet=\(greeting)"
     }
 
+    /// UI 测试用：验证「跳完舞保持站立」——段尾判定 + 收尾后停在站立姿势（不再循环）。
+    func previewDanceFinishStanding() {
+        let beforeEnd = CharacterController.danceReachedEnd(573.0 / 30.0 - 0.5)
+        let atEnd = CharacterController.danceReachedEnd(573.0 / 30.0)
+        let logicOK = !beforeEnd && atEnd
+        if character.isDancing {
+            character.finishDanceStanding()
+        }
+        let standing = !character.isDancing
+        viewDebug = logicOK && standing
+            ? "截图测试 · 舞蹈收尾站立自检通过（跳完一遍停在站姿）"
+            : "截图测试 · 舞蹈收尾站立自检失败 logic=\(logicOK) standing=\(standing)"
+    }
+
     /// UI 测试用：非 AR 模式没有摄像头画面跑 Vision，直接模拟"指尖落点 + 3D 悬浮菜单"。
     /// 只显示指尖小圆盘，不再显示旧的大平面圆盘。
     func previewGesturePlacement(hand: String = "右手", confidence: Float = 0.92) {
@@ -1012,6 +1026,11 @@ final class ARStageController: NSObject, ObservableObject {
                 self.phase = .readyToPlace
                 self.hint = "点屏幕放置"
             }
+        }
+        character.onDanceFinished = { [weak self] in
+            guard let self else { return }
+            self.hint = "跳完了 · 保持站立"
+            self.viewDebug = "截图测试 · 舞蹈结束已站立"
         }
     }
 
