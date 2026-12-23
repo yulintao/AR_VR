@@ -1231,7 +1231,9 @@ final class ARStageController: NSObject, ObservableObject {
         character.onDanceFinished = { [weak self] in
             guard let self else { return }
             self.hint = "跳完了 · 保持站立"
-            self.viewDebug = "截图测试 · 舞蹈结束已站立"
+            // 不要在这里写 viewDebug：舞蹈是异步收尾的，会覆盖 UI 测试刚设置的
+            // 截图调试文本（如 3D 菜单翻页/手势自检），造成偶发竞态失败。
+            // 舞蹈收尾站立由 previewDanceFinishStanding() 主动同步断言。
         }
     }
 
