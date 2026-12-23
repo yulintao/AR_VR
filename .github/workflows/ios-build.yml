@@ -39,9 +39,20 @@ jobs:
           BASE="https://huggingface.co/apple/coreml-depth-anything-v2-small/resolve/main/DepthAnythingV2SmallF16.mlpackage"
           DEST="ios/DeskIsleAR/Models/DepthAnythingV2SmallF16.mlpackage"
           mkdir -p "$DEST/Data/com.apple.CoreML/weights"
-          curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Manifest.json" -o "$DEST/Manifest.json"
-          curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Data/com.apple.CoreML/model.mlmodel" -o "$DEST/Data/com.apple.CoreML/model.mlmodel"
-          curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Data/com.apple.CoreML/weights/weight.bin" -o "$DEST/Data/com.apple.CoreML/weights/weight.bin"
+          fetch() {
+            local url="$1" out="$2"
+            for attempt in 1 2 3 4 5 6 7 8; do
+              if curl -fL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 -sS "$url" -o "$out"; then
+                return 0
+              fi
+              echo "download failed (attempt $attempt): $url"
+              sleep $((attempt * 5))
+            done
+            return 1
+          }
+          fetch "$BASE/Manifest.json" "$DEST/Manifest.json"
+          fetch "$BASE/Data/com.apple.CoreML/model.mlmodel" "$DEST/Data/com.apple.CoreML/model.mlmodel"
+          fetch "$BASE/Data/com.apple.CoreML/weights/weight.bin" "$DEST/Data/com.apple.CoreML/weights/weight.bin"
           du -sh "$DEST"
           ls -l "$DEST/Data/com.apple.CoreML/weights"
 
@@ -125,9 +136,20 @@ jobs:
           BASE="https://huggingface.co/apple/coreml-depth-anything-v2-small/resolve/main/DepthAnythingV2SmallF16.mlpackage"
           DEST="ios/DeskIsleAR/Models/DepthAnythingV2SmallF16.mlpackage"
           mkdir -p "$DEST/Data/com.apple.CoreML/weights"
-          curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Manifest.json" -o "$DEST/Manifest.json"
-          curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Data/com.apple.CoreML/model.mlmodel" -o "$DEST/Data/com.apple.CoreML/model.mlmodel"
-          curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Data/com.apple.CoreML/weights/weight.bin" -o "$DEST/Data/com.apple.CoreML/weights/weight.bin"
+          fetch() {
+            local url="$1" out="$2"
+            for attempt in 1 2 3 4 5 6 7 8; do
+              if curl -fL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 -sS "$url" -o "$out"; then
+                return 0
+              fi
+              echo "download failed (attempt $attempt): $url"
+              sleep $((attempt * 5))
+            done
+            return 1
+          }
+          fetch "$BASE/Manifest.json" "$DEST/Manifest.json"
+          fetch "$BASE/Data/com.apple.CoreML/model.mlmodel" "$DEST/Data/com.apple.CoreML/model.mlmodel"
+          fetch "$BASE/Data/com.apple.CoreML/weights/weight.bin" "$DEST/Data/com.apple.CoreML/weights/weight.bin"
 
       - name: Generate Xcode project
         working-directory: ios/DeskIsleAR
