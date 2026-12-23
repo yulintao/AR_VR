@@ -41,3 +41,8 @@ assets/mmd/anastasia/
 assets/mmd/iva/
 assets/weather/
 ios/DeskIsleAR/DeskIsleAR/Resources/
+
+# 本地调试渲染产物（眼睛/丝袜/挥手对比图），不入库
+ios/DeskIsleAR/tex_check/
+ios/DeskIsleAR/wave_check/
+ios/DeskIsleAR/legs_back.png

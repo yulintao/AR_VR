@@ -201,11 +201,13 @@ final class CharacterController {
         let front = (frontYaw ?? 0) * 180 / .pi
         let manual = manualYaw * 180 / .pi
         let pos = worldPosition ?? SIMD3<Float>(repeating: .nan)
-        // 回读 pivot 的真实四元数，判断"写了 yawPivot 但实体没跟着转"是哪种故障。
+        // 回读 pivot 的真实四元数并换算成世界偏航（加上锚点偏航），
+        // 才能和 frontYaw + manualYaw 同一坐标系比较，判断"写了 yawPivot 但实体没跟着转"是哪种故障。
         var pivotAngle: Float = 0
         if let p = yawPivot {
             let q = p.transform.rotation
-            pivotAngle = 2 * atan2(q.imag.y, q.real) * 180 / .pi
+            let anchorYaw = currentAnchor.map { Self.yaw(from: $0.transform.rotation) } ?? 0
+            pivotAngle = (2 * atan2(q.imag.y, q.real) + anchorYaw) * 180 / .pi
         }
         let parent = root?.parent?.name ?? "nil"
         let clips = root?.availableAnimations.compactMap { $0.name }.joined(separator: "/") ?? "-"
@@ -593,15 +595,21 @@ final class CharacterController {
 
     /// 平滑转向：直接写目标 yaw 会在路点折角处瞬间转身；按角速度缓动更像真人。
     /// 用弧度最短路径插值（处理 ±π 环绕），比四元数 slerp 更可控且不依赖额外 API。
+    /// targetYaw 是世界偏航角（模型正面 +Z 朝向该方位），与 applyYaw 同一坐标系；
+    /// 同时回写 frontYaw/manualYaw，保证 currentYaw 与 interactionDebug 不会和 pivot 脱节。
     private func face(_ targetYaw: Float, dt: Float) {
         guard let pivot = yawPivot else { return }
         let q = pivot.transform.rotation
-        let currentYaw = 2 * atan2(q.imag.y, q.real)
+        let anchorYaw = currentAnchor.map { Self.yaw(from: $0.transform.rotation) } ?? 0
+        let currentYaw = 2 * atan2(q.imag.y, q.real) + anchorYaw
         var delta = targetYaw - currentYaw
         while delta > .pi { delta -= 2 * .pi }
         while delta < -.pi { delta += 2 * .pi }
         let step = delta * min(1.0, dt * 8.0)
-        pivot.transform.rotation = simd_quatf(angle: currentYaw + step, axis: [0, 1, 0])
+        let newYaw = currentYaw + step
+        applyYaw(newYaw)
+        frontYaw = newYaw
+        manualYaw = 0
     }
 
     /// 绕圈走：只改 mover 的位置与 pivot 的朝向，相机和场景都不动。
@@ -715,13 +723,15 @@ final class CharacterController {
         applyYaw((frontYaw ?? 0) + manualYaw)
     }
 
-    /// 偏航写进锚点的世界矩阵。子 pivot 方案在轻量资产上有效，但 94 MB 的
-    /// MMD 资产有 828 根骨骼，动画逐帧重写自身变换，子层旋转截图里看不出来。
-    /// 锚点是场景级节点，move() 已经证明写它的矩阵确实驱动渲染。
-    private func applyYaw(_ yaw: Float) {
-        // 只写独立 pivot。94 MB 的 MMD 资产骨骼剪辑会锁定世界变换，
-        // 锚点层与模型根节点的写入在截图里都无效；pivot 是已验证可用的层。
-        yawPivot?.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])
+    /// 唯一的「世界偏航 → pivot 本地偏航」换算点。
+    /// 模型正面在局部 +Z，pivot 挂在 anchor 下，所以世界朝向 = anchorYaw + pivotYaw；
+    /// 要让正面指向世界方位 `worldYaw`，pivot 必须写 `worldYaw - anchorYaw`。
+    /// 锚点现在不带旋转（modelFacingOffset=0），anchorYaw≈0，但仍保留扣减，
+    /// 以便图片追踪等带旋转的锚点也能正确朝向。所有朝向路径（lookAt / updateFacing /
+    /// rotate / face / debugSetYaw）都统一走这里，杜绝两套坐标系混用。
+    private func applyYaw(_ worldYaw: Float) {
+        let anchorYaw = currentAnchor.map { Self.yaw(from: $0.transform.rotation) } ?? 0
+        yawPivot?.transform.rotation = simd_quatf(angle: worldYaw - anchorYaw, axis: [0, 1, 0])
     }
 
     /// 双指拖动：在放置平面上平移角色。只改锚点，不碰骨骼动画和 yaw pivot。
@@ -757,15 +767,14 @@ final class CharacterController {
     }
 
     /// 按相机位置把角色转到正对观察者（「看向我」口令）。
+    /// cameraYaw 就是「正面 +Z 对准相机」所需的世界偏航角，直接交给 applyYaw 换算。
     func lookAt(cameraTransform: simd_float4x4) {
-        guard let origin = worldPosition, let anchor = currentAnchor else { return }
+        guard let origin = worldPosition, currentAnchor != nil else { return }
         let camera = cameraTransform.translation
         let cameraYaw = atan2(camera.x - origin.x, camera.z - origin.z)
-        let anchorYaw = Self.yaw(from: anchor.transform.rotation)
-        let facingYaw = Self.lookAtPivotYaw(cameraYaw: cameraYaw, anchorYaw: anchorYaw)
-        frontYaw = facingYaw
+        frontYaw = cameraYaw
         manualYaw = 0
-        applyYaw(facingYaw)
+        applyYaw(cameraYaw)
     }
 
     /// 语音/手势调整尺寸：缩放挂在 yawPivot 上，不跟骨骼动画、呼吸、root.scale 抢写。
@@ -927,10 +936,9 @@ final class CharacterController {
             let origin = worldPosition ?? anchor.transform.translation
             let camera = cameraTransform.translation
             let cameraYaw = atan2(camera.x - origin.x, camera.z - origin.z)
-            // 与 lookAt 一致：pivot 是带 modelFacingOffset 的锚点的子节点，
-            // 所以要扣掉锚点偏航，默认 3/4 角也是相对「正对相机」而言。
-            let anchorYaw = Self.yaw(from: anchor.transform.rotation)
-            let facingYaw = Self.lookAtPivotYaw(cameraYaw: cameraYaw, anchorYaw: anchorYaw)
+            // cameraYaw 是「正面 +Z 对准相机」的世界偏航角，与 lookAt 一致；
+            // 锚点旋转的扣减统一交给 applyYaw，默认 3/4 角相对「正对相机」而言。
+            let facingYaw = cameraYaw
             if frontYaw == nil {
                 // 正对镜头时赛璐璐贴图最像纸片，默认偏一个 3/4 角露出侧面厚度。
                 let showAngle = YinYueProfile.defaultThreeQuarterDegrees * Float.pi / 180

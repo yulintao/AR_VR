@@ -13,6 +13,7 @@ CharacterController.playReaction() plays this frame range via
 effectPlayback.time = waveStart, then returns to playIdle() at waveEnd.
 Existing frames 1-573 are byte-for-byte preserved.
 """
+import argparse
 import math
 import tempfile
 import zipfile
@@ -24,6 +25,16 @@ USDZ = Path(r"E:/code/AR_VR/ios/DeskIsleAR/DeskIsleAR/Content/yinyue_animated.us
 WAVE_START = 574
 WAVE_END = 618
 FPS = 30.0
+
+#  defaults = natural bent-elbow greeting wave (tuned via FK + Blender renders)
+DEFAULT_POSE = dict(
+    shoulder_z=-6.0,   # 肩_R 轻微上提
+    arm_z=-22.0,       # 腕_R 上臂外展（度）
+    arm_x=0.0,         # 腕_R 略向前
+    elbow_x=-145.0,    # ひじ_R 屈肘抬高前臂到耳边
+    elbow_y=25.0,      # ひじ_R 内收让手落在头侧
+    wrist_z=22.0,      # 手首_R 左右摆动幅度（叠加 swing）
+)
 
 SAMPLED = ("rotations", "translations", "scales", "blendShapeWeights")
 
@@ -58,6 +69,14 @@ def smoothstep(x):
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=str(USDZ), help="输出 USDZ 路径（默认原地修改）")
+    for key, val in DEFAULT_POSE.items():
+        ap.add_argument(f"--{key.replace('_', '-')}", type=float, default=val)
+    args = ap.parse_args()
+    pose = {k: getattr(args, k) for k in DEFAULT_POSE}
+    out_path = Path(args.out)
+
     stage = Usd.Stage.Open(str(USDZ))
     anim = next(p for p in stage.Traverse() if p.IsA(UsdSkel.Animation))
     rot_attr = anim.GetAttribute("rotations")
@@ -87,16 +106,17 @@ def main():
         swing = math.sin(2.0 * math.pi * 3.0 * t) * env
 
         new_r = list(base_rm)
-        # Natural friendly wave (verified by rendering frames 574-618 in Blender):
-        # small shoulder lift, upper arm out to the side (-55 deg around local Z),
-        # elbow bent up ~88 deg so the forearm rises and the hand sits beside the head,
-        # with a gentle side-to-side sway on the elbow and wrist.
-        # The previous -72 arm / -58 elbow combination left the arm straight out
-        # horizontally (T-pose-like), which looked stiff and unnatural.
-        new_r[J_SHOULDER_R] = new_r[J_SHOULDER_R] * delta((0, 0, 1), -6.0 * env)
-        new_r[J_ARM_R] = new_r[J_ARM_R] * delta((0, 0, 1), -55.0 * env)
-        new_r[J_ELBOW_R] = new_r[J_ELBOW_R] * delta((1, 0, 0), (-88.0 + 14.0 * swing) * env)
-        new_r[J_WRIST_R] = new_r[J_WRIST_R] * delta((0, 0, 1), 22.0 * swing * env)
+        # Natural friendly wave: upper arm slightly abducted, elbow bent so the
+        # forearm rises with the hand beside the head, gentle side-to-side sway.
+        # Parameters come from DEFAULT_POSE / CLI and were tuned via FK + Blender renders.
+        new_r[J_SHOULDER_R] = new_r[J_SHOULDER_R] * delta((0, 0, 1), pose["shoulder_z"] * env)
+        new_r[J_ARM_R] = (new_r[J_ARM_R]
+                          * delta((0, 0, 1), pose["arm_z"] * env)
+                          * delta((1, 0, 0), pose["arm_x"] * env))
+        new_r[J_ELBOW_R] = (new_r[J_ELBOW_R]
+                            * delta((1, 0, 0), (pose["elbow_x"] + 12.0 * swing) * env)
+                            * delta((0, 1, 0), (pose["elbow_y"] + 10.0 * swing) * env))
+        new_r[J_WRIST_R] = new_r[J_WRIST_R] * delta((0, 0, 1), pose["wrist_z"] * swing * env)
 
         for name in SAMPLED:
             if name != "rotations":
@@ -122,17 +142,17 @@ def main():
         with zipfile.ZipFile(USDZ) as zin:
             textures = {n: zin.read(n) for n in zin.namelist()
                         if n.lower().endswith((".png", ".exr", ".jpg", ".jpeg"))}
-        tmp = USDZ.with_suffix(".usdz.tmp")
+        tmp = out_path.with_suffix(".usdz.tmp")
         with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED) as zout:
             zout.write(usdc, "anastasia.usdc")
             for name, data in textures.items():
                 zout.writestr(name, data)
-        tmp.replace(USDZ)
+        tmp.replace(out_path)
 
-    check = Usd.Stage.Open(str(USDZ))
+    check = Usd.Stage.Open(str(out_path))
     ca = next(p for p in check.Traverse() if p.IsA(UsdSkel.Animation))
     ts = ca.GetAttribute("rotations").GetTimeSamples()
-    print("OK", USDZ, USDZ.stat().st_size, "bytes")
+    print("OK", out_path, out_path.stat().st_size, "bytes", pose)
     print("  samples", len(ts), "range", ts[0], ts[-1])
     print("  wave frames", WAVE_START, "-", WAVE_END,
           f"({(WAVE_END - WAVE_START + 1) / FPS:.2f}s @ {FPS:.0f}fps)")

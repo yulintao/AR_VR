@@ -63,8 +63,13 @@ enum YinYueProfile {
     /// 现实世界里的高度（米）。桌面微缩场景用 0.22–0.25，真人等高改 1.62。
     static let realWorldHeight: Float = 0.24
 
-    /// USDZ 默认朝 +Z；朝向反了就改成 0 或 .pi。
-    static let modelFacingOffset: Float = .pi
+    /// 锚点旋转不再额外叠加 π（模型局部正面就是 +Z，放置时锚点朝向相机即可）。
+    /// 以前这里给锚点加 .pi，导致 anchorYaw 与 pivotYaw 两套坐标系混用：
+    /// lookAt 扣掉了锚点角，而 route/patrol 的 face() 直接把世界角写进 pivot，
+    /// 结果「放置后/看向我」背对相机、沿路线行走时面朝反方向。
+    /// 现在 CharacterController.applyYaw 是唯一的「世界偏航 → pivot 本地」换算点，
+    /// 所有朝向路径统一在世界偏航角下记账，锚点本身的旋转会被正确扣掉。
+    static let modelFacingOffset: Float = 0
 
     /// 放置后默认偏一个 3/4 角度（度）。完全正对镜头时赛璐璐贴图看着像纸片，
     /// 微转一点能立刻看到鼻梁、裙摆和发丝的侧面厚度，立体感马上出来。

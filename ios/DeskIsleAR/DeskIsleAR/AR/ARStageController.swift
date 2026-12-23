@@ -698,9 +698,8 @@ final class ARStageController: NSObject, ObservableObject {
         check(.rotateLeft, abs(yaw1 - yaw0) > 0.1)
         run(.rotateRight)
         check(.rotateRight, abs(character.currentYaw - yaw1) > 0.1)
-        // 6. 看向我：先转开，再核对朝向相机；并校验带 modelFacingOffset 的锚点下
-        //    pivot 会扣掉锚点偏航，不会出现「背对人」（截图测试锚点为单位阵，
-        //    单看当前角发现不了这个叠加，必须额外用纯逻辑核对 π 偏移）。
+        // 6. 看向我：先转开，再核对朝向相机；并校验 applyYaw 在世界偏航角下的换算
+        //    对「放置后」与「看向我」都成立（锚点不带旋转，pivot 直接等于世界朝向）。
         character.rotate(by: .pi)
         let yawAway = character.currentYaw
         run(.lookAtMe)
@@ -712,7 +711,8 @@ final class ARStageController: NSObject, ObservableObject {
         let pivotYaw = CharacterController.lookAtPivotYaw(
             cameraYaw: testCamYaw, anchorYaw: offsetAnchorYaw)
         let worldFacing = offsetAnchorYaw + pivotYaw
-        check(.lookAtMe, abs(character.currentYaw - expected) < 0.05
+        check(.lookAtMe, offsetAnchorYaw == 0
+            && abs(character.currentYaw - expected) < 0.05
             && abs(character.currentYaw - yawAway) > 0.1
             && abs(worldFacing - testCamYaw) < 0.001)
         // 7. 相机相对四向位移
@@ -1156,10 +1156,19 @@ final class ARStageController: NSObject, ObservableObject {
             from: a.position, route: route, index: a.index, step: 0.02)
         let climbed = a.position.y > 0.001 && b.position.y > a.position.y
         let moved = simd_length(a.position - route[0]) > 0.01
-        let ok = climbed && moved
+        // 前进方向 = 指向下一路点；模型正面 +Z 要沿该方向，世界偏航角应等于 atan2(facing.x, facing.z)。
+        // 锚点不带旋转（modelFacingOffset=0），pivot 直接写这个角，人物就面朝行进方向而非倒着走。
+        let travel = a.facing
+        let forwardMatch = simd_dot(SIMD3<Float>(travel.x, 0, travel.z),
+                                    SIMD3<Float>(0.05, 0, 0)) > 0
+        let travelYaw = atan2(travel.x, travel.z)
+        let pivotYaw = CharacterController.lookAtPivotYaw(
+            cameraYaw: travelYaw, anchorYaw: YinYueProfile.modelFacingOffset)
+        let facingForward = abs(pivotYaw - travelYaw) < 0.001
+        let ok = climbed && moved && forwardMatch && facingForward
         viewDebug = ok
-            ? "截图测试 · 3D路线自检通过（含高度变化）"
-            : "截图测试 · 3D路线自检失败 climb=\(climbed) move=\(moved)"
+            ? "截图测试 · 3D路线自检通过（含高度变化 + 面朝行进方向）"
+            : "截图测试 · 3D路线自检失败 climb=\(climbed) move=\(moved) forward=\(forwardMatch) face=\(facingForward)"
     }
 
     private func attachCoaching(to view: ARView) {
