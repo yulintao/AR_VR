@@ -626,8 +626,8 @@ final class ARStageController: NSObject, ObservableObject {
             missing += dict.isEmpty ? 1 : 0
             empty += dict.values.filter { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
         }
-        let base = Set(tables["zh-Hans"]?.keys ?? [])
-        let keyAligned = langs.allSatisfy { Set(tables[$0]?.keys ?? []) == base }
+        let base = Set(tables["zh-Hans"]?.keys ?? [String: String]().keys)
+        let keyAligned = langs.allSatisfy { Set(tables[$0]?.keys ?? [String: String]().keys) == base }
         let count = base.count
         // 多语言关键词兜底：同一动作的四种说法都应解析到同一条指令。
         let kwOK = ARCommandBus.parseKeywords("dance") == .dance
