@@ -165,12 +165,7 @@ struct DeskIsleAppShortcuts: AppShortcutsProvider {
             shortTitle: "停下",
             systemImageName: "stop.circle"
         )
-        AppShortcut(
-            intent: StageRotateLeftIntent(),
-            phrases: ["让\(.applicationName)左转"],
-            shortTitle: "左转",
-            systemImageName: "arrow.turn.up.left"
-        )
+        // App 最多索引 10 条 AppShortcut：左转/重置的 Intent 仍保留，可在「快捷指令」App 里调用。
         AppShortcut(
             intent: StageRotateRightIntent(),
             phrases: ["让\(.applicationName)右转"],
@@ -206,12 +201,6 @@ struct DeskIsleAppShortcuts: AppShortcutsProvider {
             phrases: ["开启\(.applicationName)手势放置"],
             shortTitle: "手势放置",
             systemImageName: "hand.point.up"
-        )
-        AppShortcut(
-            intent: StageResetIntent(),
-            phrases: ["重置\(.applicationName)"],
-            shortTitle: "重置",
-            systemImageName: "arrow.triangle.2.circlepath"
         )
         // 对话入口固定短语：Siri 说出后打开 App，把一句话交给应用内的 AI 口令框。
         // AppShortcut 短语只支持 \(.applicationName) 这一个 token，不能插入自定义参数；
