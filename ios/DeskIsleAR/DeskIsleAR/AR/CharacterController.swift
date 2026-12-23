@@ -719,8 +719,8 @@ final class CharacterController {
     func spinOnce() {
         guard root != nil else { return }
         spinTimer?.invalidate()
-        spinRemaining = 2 * .pi
-        let step = (2 * .pi) / 0.9 / 30
+        spinRemaining = Float(2 * .pi)
+        let step: Float = Float(2 * .pi) / 0.9 / 30
         spinTimer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
