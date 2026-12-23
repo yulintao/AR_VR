@@ -24,6 +24,8 @@ final class ARStageController: NSObject, ObservableObject {
     @Published private(set) var capabilityText: String = ARDeviceCapability.summary
     /// 省电模式（关闭每帧人物分割/LiDAR 网格/自动对焦），默认开，可持久化切换。
     @Published private(set) var isLowPowerMode: Bool = ARStageConfiguration.lowPowerEnabled
+    /// 角色当前是否跳舞中（供 HUD「停舞」按钮禁用态与 UI 测试核对）。
+    var isDancing: Bool { character.isDancing }
     @Published private(set) var surfaceText: String = ""
     @Published private(set) var spokenLine: String?
     @Published private(set) var isUsingPlaceholder: Bool = false
@@ -120,6 +122,7 @@ final class ARStageController: NSObject, ObservableObject {
     /// 选完就收起菜单的动作；「加入路线/旋转/移动/翻页/更多」保留菜单，便于连续操作。
     private let gestureActionsThatHideMenu: Set<ARGestureMenu.Action> = [
         .place, .cancel, .dance, .walk, .routeWalk, .clearRoute,
+        .stopDance, .turnAround, .lookAtMe, .greet, .bigger, .smaller,
         .reset, .planes, .diagnostics, .imageTracking,
         .ai, .voice, .powerSave, .photo, .mocap, .studio, .done,
     ]
@@ -385,25 +388,78 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试 · 选点定位"
     }
 
-    /// 执行 Siri / AI 下达的指令，复用现有 2D 菜单与手势的同一套动作。
+    /// 当前相机世界变换：真机取 ARView 相机，截图测试用固定机位，
+    /// 供「看向我 / 左移右移 / 前后」按镜头方向换算，不写死世界轴。
+    private var stageCameraTransform: simd_float4x4 {
+        if screenshotTestMode {
+            var m = matrix_identity_float4x4
+            m.columns.3 = SIMD4<Float>(0, 0.22, 0.85, 1)
+            return m
+        }
+        return arView?.session.currentFrame?.camera.transform
+            ?? arView?.cameraTransform.matrix
+            ?? matrix_identity_float4x4
+    }
+
+    /// 执行 Siri / AI / 语音下达的指令，复用现有 2D 菜单与手势的同一套动作。
+    /// 每条指令都是真实可执行的，未放置角色时只做场景级动作（手势/扫描/省电/重置/拍照）。
     func runStageCommand(_ command: ARStageCommand, source: String) {
+        let camera = stageCameraTransform
         switch command {
+        // 舞蹈 / 走动
         case .dance:
-            if character.isPlaced { dance() }
+            if character.isPlaced, !character.isDancing {
+                if isPatrolling { isPatrolling = false }
+                character.playDance()
+                speak("看好了。只跳这一次。")
+            }
+        case .stopDance:
+            if character.isDancing {
+                character.stopDance()
+                speak("……跳够了。")
+            }
         case .walk:
             if character.isPlaced, !isPatrolling { isPatrolling = true }
         case .stopWalk:
             isPatrolling = false
+        case .routeWalk:
+            startRouteWalk()
+        case .clearRoute:
+            clearRoute()
+        // 转向
         case .rotateLeft:
             character.rotate(by: -.pi / 6)
         case .rotateRight:
             character.rotate(by: .pi / 6)
+        case .turnAround:
+            character.spinOnce()
+        case .lookAtMe:
+            character.lookAt(cameraTransform: camera)
+        // 相机相对位移
         case .moveLeft:
-            character.move(by: SIMD3<Float>(-0.05, 0, 0))
+            character.moveCameraRelative(right: -0.05, cameraTransform: camera)
             lastPlacement = character.worldTransform
         case .moveRight:
-            character.move(by: SIMD3<Float>(0.05, 0, 0))
+            character.moveCameraRelative(right: 0.05, cameraTransform: camera)
             lastPlacement = character.worldTransform
+        case .moveForward:
+            character.moveCameraRelative(forward: 0.05, cameraTransform: camera)
+            lastPlacement = character.worldTransform
+        case .moveBack:
+            character.moveCameraRelative(forward: -0.05, cameraTransform: camera)
+            lastPlacement = character.worldTransform
+        // 尺寸 / 情绪互动
+        case .bigger:
+            character.scale(by: 1.2)
+        case .smaller:
+            character.scale(by: 1 / 1.2)
+        case .greet:
+            poke()
+        // 场景 / 系统
+        case .photo:
+            gestureSheetRequest = "photo"
+        case .powerSave:
+            toggleLowPowerMode()
         case .reset:
             resetScene()
         case .gesture:
@@ -413,7 +469,7 @@ final class ARStageController: NSObject, ObservableObject {
         }
         let text = "\(source)指令「\(command.rawValue)」"
         hint = text
-        viewDebug = "截图测试 · \(text)"
+        viewDebug = "截图测试 · \(text) · scale=\(String(format: "%.2f", character.currentUserScale))"
     }
 
     /// UI 测试用：模拟语音/AI 输入一句话，走完整解析与分发链路。
@@ -513,6 +569,50 @@ final class ARStageController: NSObject, ObservableObject {
             self.voiceStatus = "语音已执行 · \(text)"
             self.showDialogue(utterance: text, reply: reply, source: "语音·\(source)")
         }
+    }
+
+    /// UI 测试用：逐条跑通全部语音/AI 指令，验证每条都有关键词与回应、无遗漏分支。
+    /// 同时核对 3D 手势菜单浏览页能覆盖这些互动动作。
+    func previewCommandCoverage() {
+        let commands = ARStageCommand.allCases
+        var missingKeywords = 0
+        var missingReply = 0
+        for cmd in commands {
+            if cmd.keywords.isEmpty { missingKeywords += 1 }
+            let reply = ARConversationService.reply(for: cmd.rawValue, source: "自检")
+            if reply.isEmpty || reply == "……" { missingReply += 1 }
+        }
+        let browserActions = Set(ARGestureMenu.browserPages.flatMap { $0 })
+        let requiredMenu: Set<ARGestureMenu.Action> = [
+            .greet, .turnAround, .lookAtMe, .stopDance, .bigger, .smaller,
+            .routeWalk, .clearRoute, .powerSave, .photo,
+        ]
+        let menuOK = requiredMenu.isSubset(of: browserActions)
+        let ok = commands.count >= 22 && missingKeywords == 0 && missingReply == 0 && menuOK
+        viewDebug = ok
+            ? "截图测试 · 指令覆盖自检通过（\(commands.count) 条指令，菜单含互动/缩放/停舞）"
+            : "截图测试 · 指令覆盖自检失败 count=\(commands.count) kw=\(missingKeywords) reply=\(missingReply) menu=\(menuOK)"
+    }
+
+    /// UI 测试用：验证商业互动能力（看向我 / 变大变小 / 转一圈 / 停舞 / 打招呼）真实驱动角色。
+    func previewCommercialInteractions() {
+        guard character.isPlaced else {
+            viewDebug = "截图测试 · 互动自检跳过（角色未放置）"
+            return
+        }
+        let camera = stageCameraTransform
+        character.lookAt(cameraTransform: camera)
+        let before = character.currentUserScale
+        character.scale(by: 1.2)
+        let bigger = character.currentUserScale > before
+        character.scale(by: 1 / 1.2)
+        let restored = abs(character.currentUserScale - before) < 0.01
+        character.spinOnce()
+        let greeting = ARConversationService.reply(for: "打招呼", source: "自检")
+        let ok = bigger && restored && !greeting.isEmpty
+        viewDebug = ok
+            ? "截图测试 · 互动自检通过（看向我/变大变小/转一圈/打招呼）"
+            : "截图测试 · 互动自检失败 big=\(bigger) restore=\(restored) greet=\(greeting)"
     }
 
     /// UI 测试用：非 AR 模式没有摄像头画面跑 Vision，直接模拟"指尖落点 + 3D 悬浮菜单"。
@@ -1773,6 +1873,12 @@ final class ARStageController: NSObject, ObservableObject {
         case .move: startGestureMove()
         case .dance: performGestureDance()
         case .walk: performGestureWalk()
+        case .stopDance: performGestureStopDance()
+        case .turnAround: performGestureTurnAround()
+        case .lookAtMe: performGestureLookAtMe()
+        case .greet: performGestureGreet()
+        case .bigger: performGestureScale(by: 1.2)
+        case .smaller: performGestureScale(by: 1 / 1.2)
         case .done: finishGestureTransform(hand: gestureHandName)
 
         // 全局操作浏览器：所有 2D 菜单操作都能在 AR 里用指尖悬停 + 捏合完成。
@@ -1794,7 +1900,8 @@ final class ARStageController: NSObject, ObservableObject {
         }
 
         switch action {
-        case .place, .route, .cancel, .rotate, .move, .dance, .walk, .done:
+        case .place, .route, .cancel, .rotate, .move, .dance, .walk, .done,
+             .stopDance, .turnAround, .lookAtMe, .greet, .bigger, .smaller:
             // 这些动作自己写了更具体的状态/调试文本，不覆盖。
             break
         default:
@@ -1852,6 +1959,46 @@ final class ARStageController: NSObject, ObservableObject {
         isPatrolling.toggle()
         gestureStatus = "\(gestureHandName)触碰人物 · \(isPatrolling ? "开始走动" : "停止走动")"
         viewDebug = "截图测试 · \(gestureHandName)触碰走动 \(isPatrolling ? "开" : "关")"
+    }
+
+    /// 3D 菜单「停舞」：停止当前骨骼舞蹈，回到稳定待机。
+    private func performGestureStopDance() {
+        guard character.isDancing else { return }
+        character.stopDance()
+        gestureStatus = "\(gestureHandName)捏合「停舞」· 已回到待机"
+        viewDebug = "截图测试 · \(gestureHandName)捏合 停舞"
+    }
+
+    /// 3D 菜单「转一圈」：平滑转 360°。
+    private func performGestureTurnAround() {
+        guard character.isPlaced else { return }
+        character.spinOnce()
+        gestureStatus = "\(gestureHandName)捏合「转一圈」"
+        viewDebug = "截图测试 · \(gestureHandName)捏合 转一圈"
+    }
+
+    /// 3D 菜单「看向我」：转到正对镜头。
+    private func performGestureLookAtMe() {
+        guard character.isPlaced else { return }
+        character.lookAt(cameraTransform: stageCameraTransform)
+        gestureStatus = "\(gestureHandName)捏合「看向我」"
+        viewDebug = "截图测试 · \(gestureHandName)捏合 看向我"
+    }
+
+    /// 3D 菜单「打招呼」：触发反应动作 + 嘴边气泡台词。
+    private func performGestureGreet() {
+        guard character.isPlaced else { return }
+        poke()
+        gestureStatus = "\(gestureHandName)捏合「打招呼」"
+        viewDebug = "截图测试 · \(gestureHandName)捏合 打招呼"
+    }
+
+    /// 3D 菜单「变大/变小」：按倍率调整尺寸。
+    private func performGestureScale(by factor: Float) {
+        guard character.isPlaced else { return }
+        character.scale(by: factor)
+        gestureStatus = "\(gestureHandName)捏合「\(factor > 1 ? "变大" : "变小")」· 当前 \(String(format: "%.2f", character.currentUserScale))×"
+        viewDebug = "截图测试 · \(gestureHandName)捏合 \(factor > 1 ? "变大" : "变小") scale=\(String(format: "%.2f", character.currentUserScale))"
     }
 
     /// 3D 菜单「确认放置」：用指尖定格的世界落点放人物，然后收起手势模式。

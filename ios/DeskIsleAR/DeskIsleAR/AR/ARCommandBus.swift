@@ -4,27 +4,57 @@ import Foundation
 /// 用一条轻量的进程内总线把 App Intents、Foundation Models 与 ARStageController 解耦，
 /// 避免 Siri 后台拉起 App 时拿不到 SwiftUI 里的 stage 实例。
 enum ARStageCommand: String, CaseIterable {
+    // 舞蹈 / 走动
     case dance = "跳舞"
+    case stopDance = "停止跳舞"
     case walk = "走动"
     case stopWalk = "停止走动"
+    case routeWalk = "沿路线走"
+    case clearRoute = "清路线"
+    // 转向
     case rotateLeft = "左转"
     case rotateRight = "右转"
+    case turnAround = "转一圈"
+    case lookAtMe = "看向我"
+    // 相机相对位移
     case moveLeft = "左移"
     case moveRight = "右移"
+    case moveForward = "向前"
+    case moveBack = "向后"
+    // 尺寸 / 情绪互动
+    case bigger = "变大"
+    case smaller = "变小"
+    case greet = "打招呼"
+    // 场景 / 系统
+    case photo = "拍照"
+    case powerSave = "省电模式"
     case reset = "重置"
     case gesture = "手势放置"
     case scanPlace = "扫描放置"
 
     /// 中文口语关键词，供无 Apple Intelligence 的设备做本地兜底解析。
+    /// 长串优先匹配（见 `parseKeywords`），所以「停止跳舞」不会被「跳舞」吃掉。
     var keywords: [String] {
         switch self {
-        case .dance: return ["跳舞", "舞蹈", "跳一个", "跳个舞", "dance"]
+        case .dance: return ["跳舞", "舞蹈", "跳一个", "跳个舞", "来一段", "dance"]
+        case .stopDance: return ["停止跳舞", "别跳了", "不跳了", "停下跳舞", "stop dance"]
         case .walk: return ["走动", "走路", "走走", "开始走", "walk"]
         case .stopWalk: return ["停止走动", "别走", "站住", "停下", "stop"]
+        case .routeWalk: return ["沿路线走", "按路线走", "走路线", "route walk"]
+        case .clearRoute: return ["清路线", "清空路线", "清除路线", "clear route"]
         case .rotateLeft: return ["左转", "往左转", "转左边", "向左转"]
         case .rotateRight: return ["右转", "往右转", "转右边", "向右转", "转过来看看", "转过来", "转个身"]
+        case .turnAround: return ["转一圈", "转个圈", "旋转一圈", "转一圈看看", "turn around"]
+        case .lookAtMe: return ["看向我", "看着我", "看我", "面向我", "转过来看我", "look at me"]
         case .moveLeft: return ["左移", "往左移", "向左移动", "往左一点"]
         case .moveRight: return ["右移", "往右移", "向右移动", "往右一点"]
+        case .moveForward: return ["向前", "往前", "靠近点", "走近点", "前移", "forward"]
+        case .moveBack: return ["向后", "往后", "退后", "后退", "后移", "back"]
+        case .bigger: return ["变大", "放大", "大一点", "长高", "bigger"]
+        case .smaller: return ["变小", "缩小", "小一点", "矮一点", "smaller"]
+        case .greet: return ["打招呼", "招手", "挥手", "嗨一下", "greet", "wave"]
+        case .photo: return ["拍照", "拍张照", "合影", "photo"]
+        case .powerSave: return ["省电", "省电模式", "低功耗", "power save"]
         case .reset: return ["重置", "复位", "重来", "重扫", "reset"]
         case .gesture: return ["手势放置", "手势", "开手势"]
         case .scanPlace: return ["扫描放置", "扫描", "扫平面"]

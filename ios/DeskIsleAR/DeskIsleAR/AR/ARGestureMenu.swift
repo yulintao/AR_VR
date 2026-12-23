@@ -23,6 +23,12 @@ final class ARGestureMenu {
         case move = "移动"
         case dance = "跳舞"
         case walk = "走动"
+        case stopDance = "停舞"
+        case turnAround = "转一圈"
+        case lookAtMe = "看向我"
+        case greet = "打招呼"
+        case bigger = "变大"
+        case smaller = "变小"
         // 旋转/移动进行中
         case done = "完成"
         // 全局手势操作浏览器（所有 2D 菜单操作都能在 AR 里捏合完成）
@@ -53,13 +59,13 @@ final class ARGestureMenu {
                 return UIColor(red: 0.55, green: 0.80, blue: 1.00, alpha: 1)
             case .rotate, .planes, .diagnostics:
                 return UIColor(red: 0.62, green: 0.86, blue: 1.00, alpha: 1)
-            case .move, .mocap, .back:
+            case .move, .mocap, .back, .bigger, .smaller:
                 return UIColor(red: 0.78, green: 0.68, blue: 1.00, alpha: 1)
-            case .dance, .ai, .voice:
+            case .dance, .ai, .voice, .greet, .turnAround:
                 return UIColor(red: 1.00, green: 0.72, blue: 0.88, alpha: 1)
-            case .powerSave:
+            case .lookAtMe, .powerSave:
                 return UIColor(red: 0.62, green: 0.95, blue: 0.70, alpha: 1)
-            case .walk, .more:
+            case .walk, .more, .stopDance:
                 return UIColor(red: 0.55, green: 0.95, blue: 0.66, alpha: 1)
             case .clearRoute, .imageTracking, .photo, .studio, .cancel:
                 return UIColor(red: 1.00, green: 0.48, blue: 0.48, alpha: 1)
@@ -75,6 +81,8 @@ final class ARGestureMenu {
     static let browserPages: [[Action]] = [
         [.place, .route, .routeWalk, .clearRoute, .next],
         [.rotate, .move, .dance, .walk, .next],
+        [.back, .greet, .turnAround, .lookAtMe, .next],
+        [.back, .stopDance, .bigger, .smaller, .next],
         [.back, .reset, .planes, .next],
         [.back, .diagnostics, .imageTracking, .ai, .next],
         [.back, .photo, .mocap, .studio, .voice],

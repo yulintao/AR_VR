@@ -165,6 +165,17 @@ final class DeskIsleARUITests: XCTestCase {
                         && debug.label.contains("自适应降频"),
                       "手势自检项未覆盖完整：\(debug.label)")
 
+        // 指令覆盖自检：22+ 条语音/AI 指令全部有关键词与角色回应，3D 菜单含互动动作。
+        app.buttons["test.commandCoverage"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(debug.label.contains("指令覆盖自检通过"),
+                      "指令覆盖自检未通过：\(debug.label)")
+        // 商业互动自检：看向我 / 变大变小 / 转一圈 / 打招呼真实驱动角色。
+        app.buttons["test.interactions"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(debug.label.contains("互动自检通过"),
+                      "商业互动自检未通过：\(debug.label)")
+
         // 手势与人物交互：触碰人物 → 3D 动作菜单 → 捏合跳舞 / 走动 / 指尖旋转 / 指尖移动。
         // 上一步「确认放置」会自动收起手势，这里先重新打开再模拟触碰人物。
         app.buttons["test.gestureRight"].tap()

@@ -36,6 +36,18 @@ enum ARConversationService {
         if lower.contains("谢谢") || lower.contains("thank") {
             return "……不必。"
         }
+        if lower.contains("陪") || lower.contains("无聊") || lower.contains("寂寞") {
+            return "我在这儿。别吵就行。"
+        }
+        if lower.contains("唱") || lower.contains("歌") {
+            return "歌不唱。舞可以再跳一遍。"
+        }
+        if lower.contains("几点") || lower.contains("时间") {
+            return "时间对我没意义。你自己的，别耽误了。"
+        }
+        if lower.contains("再见") || lower.contains("拜拜") || lower.contains("bye") {
+            return "……走吧。别回头。"
+        }
 
         // 非命令闲聊：按输入内容取固定台词，保证同一句话每次回应一致。
         let index = trimmed.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % YinYueProfile.lines.count }
@@ -45,10 +57,20 @@ enum ARConversationService {
     private static func acknowledgement(for command: ARStageCommand) -> String {
         switch command {
         case .dance: return "好。看仔细了。"
+        case .stopDance: return "……跳够了。"
         case .walk: return "那我走两步。"
         case .stopWalk: return "停。这样行？"
+        case .routeWalk: return "沿着你画的线走。"
+        case .clearRoute: return "线收了。"
         case .rotateLeft, .rotateRight: return "转过去给你看。"
-        case .moveLeft, .moveRight: return "挪一点就是了。"
+        case .turnAround: return "转一圈，看清楚。"
+        case .lookAtMe: return "……看着你了。"
+        case .moveLeft, .moveRight, .moveForward, .moveBack: return "挪一点就是了。"
+        case .bigger: return "近一点看？"
+        case .smaller: return "这样够小了。"
+        case .greet: return "嗯，我在。"
+        case .photo: return "要拍就拍。"
+        case .powerSave: return "省点电，也好。"
         case .reset: return "重来一遍。"
         case .gesture: return "把手伸出来。"
         case .scanPlace: return "先找块平地。"

@@ -123,6 +123,12 @@ struct StageHUD: View {
                         Button("省电") { stage.toggleLowPowerMode() }
                             .accessibilityIdentifier("test.lowPower")
                     }
+                    HStack(spacing: 6) {
+                        Button("指令覆盖") { stage.previewCommandCoverage() }
+                            .accessibilityIdentifier("test.commandCoverage")
+                        Button("互动自检") { stage.previewCommercialInteractions() }
+                            .accessibilityIdentifier("test.interactions")
+                    }
                     HStack(spacing: 10) {
                         Button("正0") { stage.previewSetYaw(0) }
                             .accessibilityIdentifier("test.yaw0")
@@ -409,6 +415,39 @@ struct StageHUD: View {
                                 disabled: stage.phase != .placed,
                                 id: "menu.dance") {
                             stage.dance()
+                        }
+                    }
+
+                    menuSection("互动") {
+                        menuRow("打招呼", icon: "hand.raised",
+                                disabled: stage.phase != .placed,
+                                id: "menu.greet") {
+                            stage.runStageCommand(.greet, source: "菜单")
+                        }
+                        menuRow("看向我", icon: "eyes",
+                                disabled: stage.phase != .placed,
+                                id: "menu.lookAtMe") {
+                            stage.runStageCommand(.lookAtMe, source: "菜单")
+                        }
+                        menuRow("转一圈", icon: "arrow.triangle.2.circlepath",
+                                disabled: stage.phase != .placed,
+                                id: "menu.turnAround") {
+                            stage.runStageCommand(.turnAround, source: "菜单")
+                        }
+                        menuRow("变大", icon: "plus.magnifyingglass",
+                                disabled: stage.phase != .placed,
+                                id: "menu.bigger") {
+                            stage.runStageCommand(.bigger, source: "菜单")
+                        }
+                        menuRow("变小", icon: "minus.magnifyingglass",
+                                disabled: stage.phase != .placed,
+                                id: "menu.smaller") {
+                            stage.runStageCommand(.smaller, source: "菜单")
+                        }
+                        menuRow("停舞", icon: "stop.circle",
+                                disabled: !stage.isDancing,
+                                id: "menu.stopDance") {
+                            stage.runStageCommand(.stopDance, source: "菜单")
                         }
                     }
 

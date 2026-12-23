@@ -62,6 +62,50 @@ struct StageRotateRightIntent: AppIntent {
     }
 }
 
+struct StageStopDanceIntent: AppIntent {
+    static let title: LocalizedStringResource = "让安娜丝塔夏别跳了"
+    static let description = IntentDescription("停止安娜丝塔夏跳舞")
+    static let openAppWhenRun = true
+
+    func perform() async throws -> some IntentResult {
+        ARVoiceBridge.perform(.stopDance, source: "Siri")
+        return .result()
+    }
+}
+
+struct StageGreetIntent: AppIntent {
+    static let title: LocalizedStringResource = "让安娜丝塔夏打招呼"
+    static let description = IntentDescription("让安娜丝塔夏挥手打招呼并说话")
+    static let openAppWhenRun = true
+
+    func perform() async throws -> some IntentResult {
+        ARVoiceBridge.perform(.greet, source: "Siri")
+        return .result()
+    }
+}
+
+struct StageLookAtMeIntent: AppIntent {
+    static let title: LocalizedStringResource = "让安娜丝塔夏看向我"
+    static let description = IntentDescription("把安娜丝塔夏转到正对镜头")
+    static let openAppWhenRun = true
+
+    func perform() async throws -> some IntentResult {
+        ARVoiceBridge.perform(.lookAtMe, source: "Siri")
+        return .result()
+    }
+}
+
+struct StageTurnAroundIntent: AppIntent {
+    static let title: LocalizedStringResource = "让安娜丝塔夏转一圈"
+    static let description = IntentDescription("让安娜丝塔夏平滑旋转一圈")
+    static let openAppWhenRun = true
+
+    func perform() async throws -> some IntentResult {
+        ARVoiceBridge.perform(.turnAround, source: "Siri")
+        return .result()
+    }
+}
+
 struct StageGestureIntent: AppIntent {
     static let title: LocalizedStringResource = "开启安娜丝塔夏手势放置"
     static let description = IntentDescription("打开或关闭 AR 手势交互")
@@ -132,6 +176,30 @@ struct DeskIsleAppShortcuts: AppShortcutsProvider {
             phrases: ["让\(.applicationName)右转"],
             shortTitle: "右转",
             systemImageName: "arrow.turn.up.right"
+        )
+        AppShortcut(
+            intent: StageStopDanceIntent(),
+            phrases: ["让\(.applicationName)别跳了", "\(.applicationName)停下跳舞"],
+            shortTitle: "别跳了",
+            systemImageName: "music.note.list"
+        )
+        AppShortcut(
+            intent: StageGreetIntent(),
+            phrases: ["让\(.applicationName)打招呼", "\(.applicationName)挥个手"],
+            shortTitle: "打招呼",
+            systemImageName: "hand.raised"
+        )
+        AppShortcut(
+            intent: StageLookAtMeIntent(),
+            phrases: ["让\(.applicationName)看向我", "\(.applicationName)看着我"],
+            shortTitle: "看向我",
+            systemImageName: "eyes"
+        )
+        AppShortcut(
+            intent: StageTurnAroundIntent(),
+            phrases: ["让\(.applicationName)转一圈", "\(.applicationName)转个圈"],
+            shortTitle: "转一圈",
+            systemImageName: "arrow.triangle.2.circlepath"
         )
         AppShortcut(
             intent: StageGestureIntent(),

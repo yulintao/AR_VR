@@ -60,6 +60,13 @@ final class CharacterController {
     private var debugScaleInfo: String = ""
     /// 用户拖拽产生的额外偏航角，叠加在放置时的正面朝向上。
     private var manualYaw: Float = 0
+    /// 用户语音/手势调整的角色缩放（挂在 yawPivot 上，不跟骨骼/呼吸/root.scale 抢写）。
+    private var userScale: Float = 1
+    private let minUserScale: Float = 0.6
+    private let maxUserScale: Float = 1.8
+    /// 转一圈（360°）用的一次性计时器：按 30fps 累加偏航，不长期占用 display link。
+    private var spinTimer: Timer?
+    private var spinRemaining: Float = 0
     /// 骨骼资产没有动画可播时的兜底呼吸驱动，保证她不会像石膏一样钉在原地。
     private var breathTimer: Timer?
     private var breathTime: Float = 0
@@ -167,10 +174,12 @@ final class CharacterController {
     }
     /// 角色脚下的世界位置（含路线位移）。
     var worldPosition: SIMD3<Float>? { worldTransform?.translation }
+    /// 当前用户缩放系数（语音「变大/变小」调整，供诊断与气泡高度同步）。
+    var currentUserScale: Float { userScale }
     /// 嘴部世界位置：气泡贴着这里显示。模型缩放到 realWorldHeight，嘴约在身高 82% 处。
     var mouthWorldPosition: SIMD3<Float>? {
         guard let pos = worldPosition else { return nil }
-        return SIMD3<Float>(pos.x, pos.y + YinYueProfile.realWorldHeight * 0.82, pos.z)
+        return SIMD3<Float>(pos.x, pos.y + YinYueProfile.realWorldHeight * 0.82 * userScale, pos.z)
     }
 
     /// 截图测试诊断：把 pivot 的真实偏航角与锚点位置暴露给 HUD，
@@ -393,6 +402,7 @@ final class CharacterController {
         }
         clearRoute()
         stopAllAnimations()
+        stopSpin()
         danceClipSource = "根舞"
         animator.stop()
         stopBreathFallback()
@@ -403,6 +413,7 @@ final class CharacterController {
         root = nil
         isBillboard = false
         isVolume = false
+        userScale = 1
         frontYaw = nil
         state = .idle
         onStateChange?(state)
@@ -412,6 +423,7 @@ final class CharacterController {
     func pauseAnimations() {
         animator.stopDisplayLink()
         stopClipLoopTimer()
+        stopSpin()
     }
 
     func resumeAnimations() {
@@ -673,6 +685,61 @@ final class CharacterController {
         let moved = matrix.translation + worldDelta
         matrix.columns.3 = SIMD4<Float>(moved.x, moved.y, moved.z, 1)
         anchor.setTransformMatrix(matrix, relativeTo: nil)
+    }
+
+    /// 相机相对位移：把「左移/右移/向前/向后」按当前镜头朝向换算成世界方向，
+    /// 而不是写死世界 X/Z——用户绕桌子转到另一侧后，口令方向依然符合直觉。
+    func moveCameraRelative(right: Float = 0, forward: Float = 0, cameraTransform: simd_float4x4) {
+        var rightVec = SIMD3<Float>(cameraTransform.columns.0.x, 0, cameraTransform.columns.0.z)
+        var forwardVec = SIMD3<Float>(-cameraTransform.columns.2.x, 0, -cameraTransform.columns.2.z)
+        if simd_length(rightVec) > 0.001 { rightVec = simd_normalize(rightVec) }
+        if simd_length(forwardVec) > 0.001 { forwardVec = simd_normalize(forwardVec) }
+        move(by: rightVec * right + forwardVec * forward)
+    }
+
+    /// 按相机位置把角色转到正对观察者（「看向我」口令）。
+    func lookAt(cameraTransform: simd_float4x4) {
+        guard let origin = worldPosition else { return }
+        let camera = cameraTransform.translation
+        let yaw = atan2(camera.x - origin.x, camera.z - origin.z)
+        frontYaw = yaw
+        manualYaw = 0
+        applyYaw(yaw)
+    }
+
+    /// 语音/手势调整尺寸：缩放挂在 yawPivot 上，不跟骨骼动画、呼吸、root.scale 抢写。
+    /// 范围 0.6–1.8，避免缩到看不见或大到穿出桌面。
+    func scale(by factor: Float) {
+        guard yawPivot != nil else { return }
+        userScale = min(max(userScale * factor, minUserScale), maxUserScale)
+        yawPivot?.scale = SIMD3<Float>(repeating: userScale)
+    }
+
+    /// 平滑转一圈（360°）：约 0.9 秒匀速转完，停在起始朝向，不长期占用 display link。
+    func spinOnce() {
+        guard root != nil else { return }
+        spinTimer?.invalidate()
+        spinRemaining = 2 * .pi
+        let step = (2 * .pi) / 0.9 / 30
+        spinTimer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let delta = min(step, self.spinRemaining)
+                self.rotate(by: delta)
+                self.spinRemaining -= delta
+                if self.spinRemaining <= 0.0001 {
+                    self.spinTimer?.invalidate()
+                    self.spinTimer = nil
+                }
+            }
+        }
+        RunLoop.main.add(spinTimer!, forMode: .common)
+    }
+
+    private func stopSpin() {
+        spinTimer?.invalidate()
+        spinTimer = nil
+        spinRemaining = 0
     }
 
     /// 截图测试/UI 测试用：直接设置偏航角，避免模拟器里做多指手势。
