@@ -1,0 +1,90 @@
+name: iOS UI Test
+
+# 独立单 job 工作流：macOS arm64 runner 容量紧张时，主工作流的 build 与
+# screenshot-test 两个 job 会抢同一个 runner，screenshot-test 常排队 15 分钟被取消。
+# 这里单独跑截图 UI 测试，不与 build job 竞争，便于稳定验证国际化等新断言。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+
+concurrency:
+  group: ios-ui-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshot-test:
+    name: Simulator Screenshot Test
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain info
+        run: |
+          xcodebuild -version
+          sw_vers
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Fetch depth model (Core ML)
+        run: |
+          set -euo pipefail
+          BASE="https://huggingface.co/apple/coreml-depth-anything-v2-small/resolve/main/DepthAnythingV2SmallF16.mlpackage"
+          DEST="ios/DeskIsleAR/Models/DepthAnythingV2SmallF16.mlpackage"
+          mkdir -p "$DEST/Data/com.apple.CoreML/weights"
+          curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Manifest.json" -o "$DEST/Manifest.json"
+          curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Data/com.apple.CoreML/model.mlmodel" -o "$DEST/Data/com.apple.CoreML/model.mlmodel"
+          curl -fL --retry 4 --retry-delay 3 -sS "$BASE/Data/com.apple.CoreML/weights/weight.bin" -o "$DEST/Data/com.apple.CoreML/weights/weight.bin"
+
+      - name: Generate Xcode project
+        working-directory: ios/DeskIsleAR
+        run: xcodegen generate
+
+      - name: Pick iOS Simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          PICKED=$(xcrun simctl list devices available -j \
+            | jq -r '.devices | to_entries | map(select(.key | startswith("com.apple.CoreSimulator.SimRuntime.iOS"))) | sort_by(.key) | reverse | .[0] as $rt | $rt.value[] | select(.isAvailable) | "\($rt.key)\t\(.name)"' \
+            | head -1)
+          RUNTIME="${PICKED%%$'\t'*}"
+          NAME="${PICKED#*$'\t'}"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Using latest iOS runtime: $RUNTIME / simulator: $NAME"
+
+      - name: Boot iOS Simulator
+        run: |
+          set -euo pipefail
+          NAME="${{ steps.sim.outputs.name }}"
+          xcrun simctl boot "$NAME" || true
+          xcrun simctl bootstatus "$NAME" -b
+
+      - name: Run screenshot UI test
+        working-directory: ios/DeskIsleAR
+        run: |
+          set -o pipefail
+          mkdir -p screenshots
+          xcodebuild test \
+            -project DeskIsleAR.xcodeproj \
+            -scheme DeskIsleAR \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" \
+            -derivedDataPath build-test \
+            -only-testing:DeskIsleARUITests \
+            2>&1 | tee screenshot-test.log | tail -160
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskIsleAR-screenshots-ui
+          path: |
+            ios/DeskIsleAR/screenshots/*.png
+            ios/DeskIsleAR/screenshot-test.log
+          if-no-files-found: warn
