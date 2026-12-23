@@ -189,6 +189,12 @@ final class CharacterController {
         return SIMD3<Float>(pos.x, pos.y + YinYueProfile.realWorldHeight * 0.82 * userScale, pos.z)
     }
 
+    /// 当前实际偏航角（弧度），供指令全链路自检读取。
+    var currentYaw: Float { (frontYaw ?? 0) + manualYaw }
+
+    /// 是否正在平滑转一圈（spinOnce 的计时器仍在跑）。
+    var isSpinning: Bool { spinTimer != nil }
+
     /// 截图测试诊断：把 pivot 的真实偏航角与锚点位置暴露给 HUD，
     /// 用来区分"按钮没触发"和"旋转被动画覆盖"两种故障。
     var interactionDebug: String {
@@ -1116,6 +1122,7 @@ final class CharacterController {
     func playIdle() {
         guard let root else { return }
         animator.play(.idle)
+        stopSpin()
         isWaving = false
         effectPlayback?.stop()
         effectPlayback = nil

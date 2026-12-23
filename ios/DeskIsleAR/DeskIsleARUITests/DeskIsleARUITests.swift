@@ -375,6 +375,12 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(debug.label.contains("打招呼自检通过"),
                       "打招呼未驱动挥手+气泡：\(debug.label)")
         capture("06b-greeting-wave", window)
+
+        // 指令动作全链路自检：22 条指令逐条真跑，核对可见动作/气泡，防止空壳分支。
+        app.buttons["test.commandActions"].tap()
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertTrue(debug.label.contains("指令动作自检通过"),
+                      "指令动作全链路自检未通过：\(debug.label)")
     }
 
     /// 所有操作都收进主页面唯一的菜单里：先展开菜单，点条目，再确认菜单已收起。

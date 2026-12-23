@@ -145,7 +145,6 @@ final class ARStageController: NSObject, ObservableObject {
     private var orientationObserver: NSObjectProtocol?
     private var arView: ARView?
     private var coaching: ARCoachingOverlayView?
-    private var lineTask: Task<Void, Never>?
     private var lastDebugUpdate: CFTimeInterval = 0
     /// 相机帧回调本身是 60fps，每帧都派发一个 Task 到主线程很耗电。
     /// 角色朝向和诊断 30fps 足够，省一半主线程调度。
@@ -594,6 +593,149 @@ final class ARStageController: NSObject, ObservableObject {
             : "截图测试 · 指令覆盖自检失败 count=\(commands.count) kw=\(missingKeywords) reply=\(missingReply) menu=\(menuOK)"
     }
 
+    /// UI 测试用：逐条真正执行全部 22 条指令，核对每条都产生了可观测的角色/场景效果，
+    /// 再还原自检前的现场。与 previewCommandCoverage（关键词/回应/菜单静态核对）互补，
+    /// 专门防止「有关键词有回应、但动作分支是空壳或气泡不显示」这类退化。
+    func previewCommandActionCoverage() {
+        guard character.isPlaced, let arView else {
+            viewDebug = "截图测试 · 指令动作自检跳过（角色未放置）"
+            return
+        }
+        // 保存现场，自检结束恢复，避免影响后续截图或真实使用。
+        let baseScale = character.currentUserScale
+        let baseYawDeg = character.currentYaw * 180 / .pi
+        let basePos = character.worldPosition
+        let baseTransform = character.worldTransform
+        let baseLowPower = ARStageConfiguration.lowPowerEnabled
+        let baseGesture = isGesturePlacement
+        let baseScan = isScanningToPlace
+
+        // 归零到干净起点。
+        bubbleTask?.cancel()
+        speechBubble.hide()
+        character.playIdle()
+        isPatrolling = false
+        clearRoute()
+        isGesturePlacement = false
+        isScanningToPlace = false
+        gestureSheetRequest = ""
+
+        var passed = 0
+        var failed: [String] = []
+        func check(_ cmd: ARStageCommand, _ ok: Bool) {
+            if ok { passed += 1 } else { failed.append(cmd.rawValue) }
+        }
+        func run(_ cmd: ARStageCommand) { runStageCommand(cmd, source: "自检") }
+
+        // 1. 跳舞 + 可见嘴边气泡（历史缺口：speak 只写已不显示的 spokenLine）
+        run(.dance)
+        check(.dance, character.isDancing && speechBubble.isShown)
+        // 2. 停舞 + 可见气泡
+        run(.stopDance)
+        check(.stopDance, !character.isDancing && speechBubble.isShown)
+        // 3. 打招呼 = 挥手 + 可见气泡
+        run(.greet)
+        check(.greet, character.isWaving && speechBubble.isShown)
+        character.playIdle()
+        // 4. 走动 / 停止走动
+        run(.walk)
+        check(.walk, isPatrolling)
+        run(.stopWalk)
+        check(.stopWalk, !isPatrolling)
+        // 5. 左转 / 右转
+        let yaw0 = character.currentYaw
+        run(.rotateLeft)
+        let yaw1 = character.currentYaw
+        check(.rotateLeft, abs(yaw1 - yaw0) > 0.1)
+        run(.rotateRight)
+        check(.rotateRight, abs(character.currentYaw - yaw1) > 0.1)
+        // 6. 看向我：先转开，再核对朝向相机
+        character.rotate(by: .pi)
+        let yawAway = character.currentYaw
+        run(.lookAtMe)
+        let pos = character.worldPosition ?? .zero
+        let cam = stageCameraTransform.translation
+        let expected = atan2(cam.x - pos.x, cam.z - pos.z)
+        check(.lookAtMe, abs(character.currentYaw - expected) < 0.05
+            && abs(character.currentYaw - yawAway) > 0.1)
+        // 7. 相机相对四向位移
+        for cmd in [ARStageCommand.moveLeft, .moveRight, .moveForward, .moveBack] {
+            let before = character.worldPosition ?? .zero
+            run(cmd)
+            let after = character.worldPosition ?? .zero
+            check(cmd, simd_length(after - before) > 0.001)
+        }
+        // 8. 变大 / 变小
+        let scale0 = character.currentUserScale
+        run(.bigger)
+        let scale1 = character.currentUserScale
+        check(.bigger, scale1 > scale0)
+        run(.smaller)
+        check(.smaller, character.currentUserScale < scale1)
+        // 9. 转一圈
+        run(.turnAround)
+        check(.turnAround, character.isSpinning)
+        // 10. 拍照弹层
+        run(.photo)
+        check(.photo, gestureSheetRequest == "photo")
+        // 11. 省电模式
+        let power0 = ARStageConfiguration.lowPowerEnabled
+        run(.powerSave)
+        check(.powerSave, ARStageConfiguration.lowPowerEnabled != power0)
+        // 12. 手势 / 扫描开关
+        let gesture0 = isGesturePlacement
+        run(.gesture)
+        check(.gesture, isGesturePlacement != gesture0)
+        let scan0 = isScanningToPlace
+        run(.scanPlace)
+        check(.scanPlace, isScanningToPlace != scan0)
+        // 13. 沿路线走 / 清路线
+        if let start = character.worldPosition {
+            character.setRoute([start, start + SIMD3<Float>(0.06, 0, 0)])
+        }
+        run(.routeWalk)
+        check(.routeWalk, character.hasRoute && isPatrolling)
+        run(.clearRoute)
+        check(.clearRoute, !character.hasRoute && !isPatrolling)
+        // 14. 重置（最后执行，随后恢复现场）
+        run(.reset)
+        check(.reset, !character.isPlaced)
+
+        // 恢复现场。
+        ARStageConfiguration.lowPowerEnabled = baseLowPower
+        isLowPowerMode = baseLowPower
+        isGesturePlacement = baseGesture
+        isScanningToPlace = baseScan
+        gestureSheetRequest = ""
+        if !character.isPlaced {
+            if screenshotTestMode {
+                enterScreenshotTestPreview()
+            } else {
+                character.place(into: arView,
+                                worldTransform: baseTransform ?? matrix_identity_float4x4,
+                                assetURL: nil)
+                phase = .placed
+            }
+        }
+        character.playIdle()
+        isPatrolling = false
+        character.scale(by: baseScale / max(character.currentUserScale, 0.001))
+        character.debugSetYaw(baseYawDeg)
+        if let basePos, let now = character.worldPosition {
+            character.move(by: basePos - now)
+        }
+        bubbleTask?.cancel()
+        speechBubble.hide()
+        spokenLine = nil
+        hint = "指令动作自检完成"
+
+        let total = ARStageCommand.allCases.count
+        let ok = failed.isEmpty && passed == total
+        viewDebug = ok
+            ? "截图测试 · 指令动作自检通过（\(passed)/\(total) 条指令均真实驱动角色/场景，含可见气泡）"
+            : "截图测试 · 指令动作自检失败 \(passed)/\(total) 缺=\(failed.joined(separator: ","))"
+    }
+
     /// UI 测试用：验证商业互动能力（看向我 / 变大变小 / 转一圈 / 停舞 / 打招呼）真实驱动角色。
     func previewCommercialInteractions() {
         guard character.isPlaced else {
@@ -1039,7 +1181,8 @@ final class ARStageController: NSObject, ObservableObject {
     // MARK: - 会话
 
     private func runSession(restoring map: ARWorldMap? = nil) {
-        guard let arView else { return }
+        // 截图测试用 nonAR 会话，不启动 ARKit 世界追踪（模拟器也不支持）。
+        guard let arView, !screenshotTestMode else { return }
         let config = map.map { ARStageConfiguration.make(restoring: $0) }
             ?? ARStageConfiguration.make(tracking: activeReference)
         arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
@@ -1101,7 +1244,6 @@ final class ARStageController: NSObject, ObservableObject {
     }
 
     func resetScene() {
-        lineTask?.cancel()
         bubbleTask?.cancel()
         voiceInput.stop()
         isVoiceListening = false
@@ -1253,8 +1395,7 @@ final class ARStageController: NSObject, ObservableObject {
         let hitEntity = arView.entity(at: point)
         if (hitEntity.map(isCharacterHit) ?? false)
             || character.isTapOnCharacter(at: point, in: arView) {
-            character.playReaction()
-            speak(YinYueProfile.randomLine())
+            poke()
             return
         }
 
@@ -2421,15 +2562,10 @@ final class ARStageController: NSObject, ObservableObject {
         return false
     }
 
+    /// 角色主动台词（跳舞开场、停舞、点 character 等）统一走嘴边 3D 气泡，
+    /// 不再只写已经不在 HUD 上显示的 spokenLine。
     private func speak(_ line: String) {
-        spokenLine = line
-        character.speak(duration: 3.2)
-        lineTask?.cancel()
-        lineTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 3_200_000_000)
-            guard !Task.isCancelled else { return }
-            self?.spokenLine = nil
-        }
+        showGreetingBubble(line)
     }
 
     /// 供 HUD / 手势菜单 / 语音指令主动触发打招呼：挥手 + 嘴边 3D 气泡。

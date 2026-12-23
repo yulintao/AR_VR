@@ -133,6 +133,10 @@ struct StageHUD: View {
                         Button("打招呼") { stage.previewGreet() }
                             .accessibilityIdentifier("test.greet")
                     }
+                    HStack(spacing: 6) {
+                        Button("指令动作") { stage.previewCommandActionCoverage() }
+                            .accessibilityIdentifier("test.commandActions")
+                    }
                     HStack(spacing: 10) {
                         Button("正0") { stage.previewSetYaw(0) }
                             .accessibilityIdentifier("test.yaw0")
