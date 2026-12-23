@@ -23,14 +23,20 @@ struct StageScreen: View {
                 .ignoresSafeArea(edges: .bottom)
         }
         .statusBarHidden()
-        .onDisappear { stage.pause() }
+        .onAppear { Self.setScreenAwake(true) }
+        .onDisappear {
+            Self.setScreenAwake(false)
+            stage.pause()
+        }
         // 切后台时暂停 ARKit 会话与所有 CADisplayLink，回前台原地恢复：
         // 这是 AR 耗电的大头，光靠系统挂起偶尔拦不住动画回调继续唤醒 CPU。
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background:
+                Self.setScreenAwake(false)
                 stage.pauseForBackground()
             case .active:
+                Self.setScreenAwake(true)
                 stage.resumeFromBackground()
             case .inactive:
                 break
@@ -38,5 +44,11 @@ struct StageScreen: View {
                 break
             }
         }
+    }
+
+    /// AR 界面常亮：只禁用自动锁屏计时器，不改动 UIScreen.main.brightness，
+    /// 亮度仍完全跟随系统（含自动亮度与用户手动调节）。
+    private static func setScreenAwake(_ awake: Bool) {
+        UIApplication.shared.isIdleTimerDisabled = awake
     }
 }

@@ -73,6 +73,11 @@ final class ARStageController: NSObject, ObservableObject {
     }
     /// 手势检测状态，给 HUD 显示，便于真机调试坐标映射。
     @Published private(set) var gestureStatus: String = ""
+
+    /// 本地化状态文案：统一用 %@ 占位符，避免 CVarArg 数字格式差异。
+    private func statusText(_ key: String, _ args: String...) -> String {
+        String(format: L10n.tr(key), arguments: args)
+    }
     /// 指尖当前锁定的世界落点：手离开或悬停菜单时圆盘定格在这里，供捏合确认用。
     @Published private(set) var gestureCandidate: SIMD3<Float>?
     /// 指尖当前悬停的 3D 菜单按钮（nil 表示不在菜单上，圆盘继续跟随指尖）。
@@ -213,6 +218,17 @@ final class ARStageController: NSObject, ObservableObject {
                 queue: .main
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in self?.refreshHandOrientation() }
+            }
+        }
+        // 语言切换后重画 3D 手势菜单按钮纹理，让 AR 场景内文案立刻跟随。
+        NotificationCenter.default.addObserver(
+            forName: .l10nLanguageDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.gestureMenu.refreshLabels(in: self.arView)
             }
         }
         // ARView 自带的交互手势会和我们自己写的旋转/平移 recognizer 抢同一批触摸，
@@ -555,7 +571,7 @@ final class ARStageController: NSObject, ObservableObject {
             guard let self else { return }
             let (_, source) = await ARAICommandService.handle(text)
             let reply = ARConversationService.reply(for: text, source: source)
-            self.voiceStatus = "语音已执行 · \(text)"
+            self.voiceStatus = statusText("voice.executed", text)
             self.showDialogue(utterance: text, reply: reply, source: "语音·\(source)")
         }
     }
@@ -568,7 +584,7 @@ final class ARStageController: NSObject, ObservableObject {
             // 模拟器首次加载端侧模型太慢，预览走确定性关键词路径。
             let (_, source) = await ARAICommandService.handle(text, allowsFoundationModels: false)
             let reply = ARConversationService.reply(for: text, source: source)
-            self.voiceStatus = "语音已执行 · \(text)"
+            self.voiceStatus = statusText("voice.executed", text)
             self.showDialogue(utterance: text, reply: reply, source: "语音·\(source)")
         }
     }
@@ -594,6 +610,36 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = ok
             ? "截图测试 · 指令覆盖自检通过（\(commands.count) 条指令，菜单含互动/缩放/停舞）"
             : "截图测试 · 指令覆盖自检失败 count=\(commands.count) kw=\(missingKeywords) reply=\(missingReply) menu=\(menuOK)"
+    }
+
+    /// UI 测试用：核对简体中文/英文/日文/韩文四套本地化资源齐全、键对齐、无空值，
+    /// 且多语言关键词与对话回应都能命中，防止国际化退化。
+    func previewLocalizationCheck() {
+        let langs = ["zh-Hans", "en", "ja", "ko"]
+        var tables: [String: [String: String]] = [:]
+        var missing = 0
+        var empty = 0
+        for lang in langs {
+            let path = Bundle.main.path(forResource: "Localizable", ofType: "strings", inDirectory: "\(lang).lproj")
+            let dict = path.flatMap { NSDictionary(contentsOfFile: $0) as? [String: String] } ?? [:]
+            tables[lang] = dict
+            missing += dict.isEmpty ? 1 : 0
+            empty += dict.values.filter { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+        }
+        let base = Set(tables["zh-Hans"]?.keys ?? [])
+        let keyAligned = langs.allSatisfy { Set(tables[$0]?.keys ?? []) == base }
+        let count = base.count
+        // 多语言关键词兜底：同一动作的四种说法都应解析到同一条指令。
+        let kwOK = ARCommandBus.parseKeywords("dance") == .dance
+            && ARCommandBus.parseKeywords("ダンス") == .dance
+            && ARCommandBus.parseKeywords("춤춰") == .dance
+            && ARCommandBus.parseKeywords("stop dance") == .stopDance
+            && ARCommandBus.parseKeywords("こちらを見る") == .lookAtMe
+            && ARCommandBus.parseKeywords("나를 봐") == .lookAtMe
+        let ok = count >= 200 && missing == 0 && empty == 0 && keyAligned && kwOK
+        viewDebug = ok
+            ? "截图测试 · 国际化自检通过（\(count) 键 × 4 语言，键对齐/无空值/多语言口令）"
+            : "截图测试 · 国际化自检失败 count=\(count) missing=\(missing) empty=\(empty) align=\(keyAligned) kw=\(kwOK)"
     }
 
     /// UI 测试用：逐条真正执行全部 22 条指令，核对每条都产生了可观测的角色/场景效果，
@@ -652,15 +698,23 @@ final class ARStageController: NSObject, ObservableObject {
         check(.rotateLeft, abs(yaw1 - yaw0) > 0.1)
         run(.rotateRight)
         check(.rotateRight, abs(character.currentYaw - yaw1) > 0.1)
-        // 6. 看向我：先转开，再核对朝向相机
+        // 6. 看向我：先转开，再核对朝向相机；并校验带 modelFacingOffset 的锚点下
+        //    pivot 会扣掉锚点偏航，不会出现「背对人」（截图测试锚点为单位阵，
+        //    单看当前角发现不了这个叠加，必须额外用纯逻辑核对 π 偏移）。
         character.rotate(by: .pi)
         let yawAway = character.currentYaw
         run(.lookAtMe)
         let pos = character.worldPosition ?? .zero
         let cam = stageCameraTransform.translation
         let expected = atan2(cam.x - pos.x, cam.z - pos.z)
+        let testCamYaw: Float = 0.4
+        let offsetAnchorYaw = YinYueProfile.modelFacingOffset
+        let pivotYaw = CharacterController.lookAtPivotYaw(
+            cameraYaw: testCamYaw, anchorYaw: offsetAnchorYaw)
+        let worldFacing = offsetAnchorYaw + pivotYaw
         check(.lookAtMe, abs(character.currentYaw - expected) < 0.05
-            && abs(character.currentYaw - yawAway) > 0.1)
+            && abs(character.currentYaw - yawAway) > 0.1
+            && abs(worldFacing - testCamYaw) < 0.001)
         // 7. 相机相对四向位移
         for cmd in [ARStageCommand.moveLeft, .moveRight, .moveForward, .moveBack] {
             let before = character.worldPosition ?? .zero
@@ -794,8 +848,8 @@ final class ARStageController: NSObject, ObservableObject {
         pickedTarget = target
         gestureCandidate = target
         gestureHandName = hand
-        gestureStatus = "\(hand)指尖对准桌面 · 捏合唤出菜单（置信度 \(Int(confidence * 100))%）"
-        hint = "手势放置：食指指向落点，悬停 3D 菜单捏合确认"
+        gestureStatus = statusText("gesture.status.aim", hand, "\(Int(confidence * 100))%")
+        hint = L10n.tr("gesture.status.hintPlace")
         viewDebug = "截图测试 · 手势放置 · 平面圆盘隐藏"
     }
 
@@ -804,7 +858,7 @@ final class ARStageController: NSObject, ObservableObject {
         guard isGesturePlacement else { return }
         gestureHoverAction = nil
         gestureMenu.setHighlighted(nil)
-        gestureStatus = "手已离开 · 圆盘定格，悬停 3D 菜单捏合确认"
+        gestureStatus = L10n.tr("gesture.status.handLeft")
     }
 
     /// UI 测试用：模拟指尖悬停在 3D 菜单某个按钮上（highlights 高亮）。
@@ -814,7 +868,7 @@ final class ARStageController: NSObject, ObservableObject {
         if !gestureMenu.isVisible { showGestureMenu(hand: gestureHandName) }
         gestureHoverAction = action
         gestureMenu.setHighlighted(action)
-        gestureStatus = "右手悬停「\(action.rawValue)」· 捏合选择"
+        gestureStatus = statusText("gesture.status.hover", L10n.tr("hand.right"), action.localizedLabel)
         viewDebug = "截图测试 · 手势悬停 \(action.rawValue)"
     }
 
@@ -831,8 +885,8 @@ final class ARStageController: NSObject, ObservableObject {
         gestureMenu.setHighlighted(hovered)
         let ok = hovered == first.action
         gestureStatus = ok
-            ? "\(gestureHandName)悬停「\(first.action.rawValue)」· 捏合选择"
-            : "菜单命中测试偏移"
+            ? statusText("gesture.status.hover", gestureHandName, first.action.localizedLabel)
+            : L10n.tr("gesture.status.hitMiss")
         viewDebug = ok
             ? "截图测试 · 菜单命中测试通过（\(first.action.rawValue)）"
             : "截图测试 · 菜单命中测试失败"
@@ -842,7 +896,7 @@ final class ARStageController: NSObject, ObservableObject {
     func previewGestureMenuToggle() {
         guard isGesturePlacement else { return }
         if gestureMenu.isVisible {
-            hideGestureMenu(reason: "\(gestureHandName)收起 3D 菜单 · 再捏合可唤出")
+            hideGestureMenu(reason: statusText("gesture.status.menuClose", gestureHandName))
             viewDebug = "截图测试 · \(gestureHandName)收起 3D 菜单"
         } else {
             showGestureMenu(hand: gestureHandName)
@@ -877,7 +931,7 @@ final class ARStageController: NSObject, ObservableObject {
         gestureMenu.setActions(ARGestureMenu.characterActions, in: arView)
         planeScan.hideReticle()
         gestureCandidate = nil
-        gestureStatus = "\(hand)触碰人物 · 捏合唤出旋转/移动/跳舞/走动菜单"
+        gestureStatus = statusText("gesture.status.touchChar", hand)
         viewDebug = "截图测试 · \(hand)触碰人物 · 动作菜单"
     }
 
@@ -1758,7 +1812,7 @@ final class ARStageController: NSObject, ObservableObject {
             gestureMenu.show(in: arView, testMode: screenshotTestMode, actions: actions)
         }
         gestureMenu.setVisible(true)
-        gestureStatus = "\(who)已唤出 3D 菜单 · 悬停按钮捏合选择，空白处捏合收起"
+        gestureStatus = statusText("gesture.status.menuOpen", who)
         viewDebug = "截图测试 · \(who)唤出 3D 菜单"
     }
 
@@ -1787,8 +1841,8 @@ final class ARStageController: NSObject, ObservableObject {
             smoothedReticle = nil
             gestureInteraction = .placement
             lastGesturePoint = nil
-            gestureStatus = "手势已开 · 捏合唤出菜单，指向放人，触碰人物"
-            hint = "手势：捏合唤出/收起 3D 菜单 · 指向落点放人 · 触碰人物选动作"
+            gestureStatus = L10n.tr("gesture.status.enabled")
+            hint = L10n.tr("gesture.status.modeHint")
             // 手势只需要指尖小圆盘；旧的大平面圆盘不再显示，避免误以为那是落点。
             planeScan.showsPlanes = false
             planeScan.showsReticle = true
@@ -1851,7 +1905,7 @@ final class ARStageController: NSObject, ObservableObject {
                     guard self.consecutiveNoHand >= self.noHandGraceFrames else { return }
                     self.gestureHoverAction = nil
                     self.gestureMenu.setHighlighted(nil)
-                    let text = "手已离开 · 圆盘定格，悬停 3D 菜单捏合确认"
+                    let text = L10n.tr("gesture.status.handLeft")
                     if self.gestureStatus != text { self.gestureStatus = text }
                     return
                 }
@@ -1882,7 +1936,7 @@ final class ARStageController: NSObject, ObservableObject {
             let settled = gestureMenu.settleHover(raw: raw)
             gestureHoverAction = settled
             if let action = settled {
-                gestureStatus = "\(hand)停留「\(action.rawValue)」· 捏合选择"
+                gestureStatus = statusText("gesture.status.dwell", hand, action.localizedLabel)
                 if pinch { performGestureMenu(action: action) }
                 lastGesturePoint = point
                 return
@@ -1890,15 +1944,15 @@ final class ARStageController: NSObject, ObservableObject {
             if pinch {
                 // 指尖还在按钮上但没停够确认帧：忽略这次捏合，不误收起也不误选。
                 if raw == nil {
-                    hideGestureMenu(reason: "\(hand)收起 3D 菜单 · 再捏合可唤出")
+                    hideGestureMenu(reason: statusText("gesture.status.menuClose", hand))
                     viewDebug = "截图测试 · \(hand)收起 3D 菜单"
                 }
                 lastGesturePoint = point
                 return
             }
             gestureStatus = raw == nil
-                ? "\(hand)悬停按钮捏合选择 · 空白处捏合收起"
-                : "\(hand)停留确认「\(raw!.rawValue)」中…"
+                ? statusText("gesture.status.hoverMenu", hand)
+                : statusText("gesture.status.dwellPending", hand, raw!.localizedLabel)
             lastGesturePoint = point
             return
         }
@@ -1925,7 +1979,7 @@ final class ARStageController: NSObject, ObservableObject {
                 planeScan.hideReticle()
                 gestureCandidate = nil
             }
-            gestureStatus = "\(hand)触碰人物 · 捏合唤出旋转/移动/跳舞/走动菜单"
+            gestureStatus = statusText("gesture.status.touchChar", hand)
             lastGesturePoint = point
             return
         }
@@ -1966,7 +2020,7 @@ final class ARStageController: NSObject, ObservableObject {
         switch gestureInteraction {
         case .rotating:
             character.rotate(by: Float(dx) * 0.022)
-            gestureStatus = "\(hand)旋转人物中 · 捏合完成"
+            gestureStatus = statusText("gesture.status.rotating", hand)
         case .moving:
             let camera = arView.cameraTransform.matrix
             var right = SIMD3<Float>(camera.columns.0.x, 0, camera.columns.0.z)
@@ -1977,7 +2031,7 @@ final class ARStageController: NSObject, ObservableObject {
             let delta = right * Float(dx) * metersPerPoint - forward * Float(dy) * metersPerPoint
             character.move(by: delta)
             lastPlacement = character.worldTransform
-            gestureStatus = "\(hand)移动人物中 · 捏合完成"
+            gestureStatus = statusText("gesture.status.moving", hand)
         default:
             break
         }
@@ -1990,7 +2044,7 @@ final class ARStageController: NSObject, ObservableObject {
         lastGesturePoint = nil
         gestureMenu.setActions(ARGestureMenu.characterActions, in: arView)
         let action = wasRotating ? "旋转" : "移动"
-        gestureStatus = "\(hand)已完成\(action)人物 · 悬停动作捏合选择"
+        gestureStatus = statusText(wasRotating ? "gesture.status.doneRotate" : "gesture.status.doneMove", hand)
         viewDebug = "截图测试 · \(hand)手势完成\(action)人物"
     }
 
@@ -2018,11 +2072,11 @@ final class ARStageController: NSObject, ObservableObject {
             planeScan.updateReticle(to: stable, valid: true, in: worldRoot)
             gestureCandidate = stable
             gestureHandName = hand
-            gestureStatus = "\(hand)指尖对准落点 · 悬停 3D 菜单捏合确认（置信度 \(Int(confidence * 100))%）"
+            gestureStatus = statusText("gesture.status.aimPoint", hand, "\(Int(confidence * 100))%")
         } else {
             planeScan.updateReticle(to: nil, valid: false, in: worldRoot)
             gestureCandidate = nil
-            gestureStatus = "\(hand)指尖已识别 · 缓慢移动手机扫描桌面或地面"
+            gestureStatus = statusText("gesture.status.scanSurface", hand)
         }
     }
 
@@ -2070,7 +2124,7 @@ final class ARStageController: NSObject, ObservableObject {
             // 这些动作自己写了更具体的状态/调试文本，不覆盖。
             break
         default:
-            gestureStatus = "\(gestureHandName)捏合「\(action.rawValue)」"
+            gestureStatus = statusText("gesture.status.pinch", gestureHandName, action.localizedLabel)
             viewDebug = "截图测试 · \(gestureHandName)捏合 \(action.rawValue)"
         }
 
@@ -2096,7 +2150,7 @@ final class ARStageController: NSObject, ObservableObject {
         gestureInteraction = .rotating
         lastGesturePoint = nil
         gestureMenu.setActions(ARGestureMenu.transformActions, in: arView)
-        gestureStatus = "\(gestureHandName)左右移动指尖旋转人物 · 捏合完成"
+        gestureStatus = statusText("gesture.status.hintRotate", gestureHandName)
         viewDebug = "截图测试 · \(gestureHandName)开始旋转人物"
     }
 
@@ -2106,7 +2160,7 @@ final class ARStageController: NSObject, ObservableObject {
         gestureInteraction = .moving
         lastGesturePoint = nil
         gestureMenu.setActions(ARGestureMenu.transformActions, in: arView)
-        gestureStatus = "\(gestureHandName)拖动指尖移动人物 · 捏合完成"
+        gestureStatus = statusText("gesture.status.hintMove", gestureHandName)
         viewDebug = "截图测试 · \(gestureHandName)开始移动人物"
     }
 
@@ -2114,7 +2168,7 @@ final class ARStageController: NSObject, ObservableObject {
     private func performGestureDance() {
         guard character.isPlaced else { return }
         dance()
-        gestureStatus = "\(gestureHandName)触碰人物 · 已触发跳舞"
+        gestureStatus = statusText("gesture.status.tapDance", gestureHandName)
         viewDebug = "截图测试 · \(gestureHandName)触碰跳舞"
     }
 
@@ -2122,7 +2176,7 @@ final class ARStageController: NSObject, ObservableObject {
     private func performGestureWalk() {
         guard character.isPlaced else { return }
         isPatrolling.toggle()
-        gestureStatus = "\(gestureHandName)触碰人物 · \(isPatrolling ? "开始走动" : "停止走动")"
+        gestureStatus = statusText(isPatrolling ? "gesture.status.tapWalkStart" : "gesture.status.tapWalkStop", gestureHandName)
         viewDebug = "截图测试 · \(gestureHandName)触碰走动 \(isPatrolling ? "开" : "关")"
     }
 
@@ -2130,7 +2184,7 @@ final class ARStageController: NSObject, ObservableObject {
     private func performGestureStopDance() {
         guard character.isDancing else { return }
         character.stopDance()
-        gestureStatus = "\(gestureHandName)捏合「停舞」· 已回到待机"
+        gestureStatus = statusText("gesture.status.pinchStopDance", gestureHandName)
         viewDebug = "截图测试 · \(gestureHandName)捏合 停舞"
     }
 
@@ -2138,7 +2192,7 @@ final class ARStageController: NSObject, ObservableObject {
     private func performGestureTurnAround() {
         guard character.isPlaced else { return }
         character.spinOnce()
-        gestureStatus = "\(gestureHandName)捏合「转一圈」"
+        gestureStatus = statusText("gesture.status.pinchSpin", gestureHandName)
         viewDebug = "截图测试 · \(gestureHandName)捏合 转一圈"
     }
 
@@ -2146,7 +2200,7 @@ final class ARStageController: NSObject, ObservableObject {
     private func performGestureLookAtMe() {
         guard character.isPlaced else { return }
         character.lookAt(cameraTransform: stageCameraTransform)
-        gestureStatus = "\(gestureHandName)捏合「看向我」"
+        gestureStatus = statusText("gesture.status.pinchLook", gestureHandName)
         viewDebug = "截图测试 · \(gestureHandName)捏合 看向我"
     }
 
@@ -2154,7 +2208,7 @@ final class ARStageController: NSObject, ObservableObject {
     private func performGestureGreet() {
         guard character.isPlaced else { return }
         poke()
-        gestureStatus = "\(gestureHandName)捏合「打招呼」"
+        gestureStatus = statusText("gesture.status.pinchGreet", gestureHandName)
         viewDebug = "截图测试 · \(gestureHandName)捏合 打招呼"
     }
 
@@ -2162,14 +2216,16 @@ final class ARStageController: NSObject, ObservableObject {
     private func performGestureScale(by factor: Float) {
         guard character.isPlaced else { return }
         character.scale(by: factor)
-        gestureStatus = "\(gestureHandName)捏合「\(factor > 1 ? "变大" : "变小")」· 当前 \(String(format: "%.2f", character.currentUserScale))×"
+        gestureStatus = statusText("gesture.status.pinchScale", gestureHandName,
+                                   L10n.tr(factor > 1 ? "gesture.bigger" : "gesture.smaller"),
+                                   String(format: "%.2f", character.currentUserScale))
         viewDebug = "截图测试 · \(gestureHandName)捏合 \(factor > 1 ? "变大" : "变小") scale=\(String(format: "%.2f", character.currentUserScale))"
     }
 
     /// 3D 菜单「确认放置」：用指尖定格的世界落点放人物，然后收起手势模式。
     func confirmGesturePlacementByButton() {
         guard let hit = gestureCandidate else {
-            gestureStatus = "还没对准落点 · 举起手让指尖对准桌面或地面"
+            gestureStatus = L10n.tr("gesture.status.noPoint")
             return
         }
         confirmGesturePlacement(atWorld: hit, hand: gestureHandName)
@@ -2179,11 +2235,11 @@ final class ARStageController: NSObject, ObservableObject {
     /// 3D 菜单「加入路线」：把指尖定格点追加为路线路点，保持手势模式可继续选点。
     func addGestureCandidateToRoute() {
         guard let target = gestureCandidate else {
-            gestureStatus = "还没对准落点 · 举起手让指尖对准桌面或地面"
+            gestureStatus = L10n.tr("gesture.status.noPoint")
             return
         }
         appendRoutePoint(target)
-        gestureStatus = "已加入路线（\(routeCount) 点）· 继续指向或捏合「取消」"
+        gestureStatus = statusText("gesture.status.addedRoute", "\(routeCount)")
         planeScan.hideReticle()
         gestureCandidate = nil
         smoothedReticle = nil
@@ -2209,9 +2265,9 @@ final class ARStageController: NSObject, ObservableObject {
         character.place(into: arView, worldTransform: facing, assetURL: customModelURL)
         surfaceText = "手势放置 · \(String(format: "%.2f", hit.x)),\(String(format: "%.2f", hit.z))"
         phase = .loading
-        gestureStatus = "\(hand)确认放置 · 已放到指尖位置"
+        gestureStatus = statusText("gesture.status.placed", hand)
         viewDebug = "截图测试 · \(hand)确认放置 · 已放到指尖位置"
-        hint = "已用手势放好 · 再开手势可换个位置"
+        hint = L10n.tr("gesture.status.placedHint")
         gestureCandidate = nil
         smoothedReticle = nil
         planeScan.hideReticle()

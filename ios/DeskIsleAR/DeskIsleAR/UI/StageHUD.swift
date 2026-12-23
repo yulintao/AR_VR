@@ -9,6 +9,8 @@ struct StageHUD: View {
     @State private var showsMocap = false
     @State private var showsMainMenu = false
     @State private var showsAICommand = false
+    /// 语言切换后触发 SwiftUI 重绘，使菜单与面板文案立刻换成新语言。
+    @State private var languageTick = 0
 
     var body: some View {
         VStack {
@@ -136,6 +138,8 @@ struct StageHUD: View {
                     HStack(spacing: 6) {
                         Button("指令动作") { stage.previewCommandActionCoverage() }
                             .accessibilityIdentifier("test.commandActions")
+                        Button("国际化") { stage.previewLocalizationCheck() }
+                            .accessibilityIdentifier("test.localization")
                     }
                     HStack(spacing: 10) {
                         Button("正0") { stage.previewSetYaw(0) }
@@ -161,6 +165,9 @@ struct StageHUD: View {
         .padding(.vertical, 12)
         .animation(.easeInOut(duration: 0.25), value: stage.spokenLine)
         .animation(.easeInOut(duration: 0.2), value: stage.phase)
+        .onReceive(NotificationCenter.default.publisher(for: .l10nLanguageDidChange)) { _ in
+            languageTick += 1
+        }
         .sheet(isPresented: $showsStudio) {
             ModelStudioView()
         }
@@ -235,15 +242,16 @@ struct StageHUD: View {
     private var targetPickingPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("选点定位", systemImage: "scope")
+                Label(L10n.tr("pick.title"), systemImage: "scope")
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
-                Button("退出") { stage.toggleTargetPicking() }
+                Button(L10n.tr("pick.exit")) { stage.toggleTargetPicking() }
                     .font(.system(size: 12))
+                    .accessibilityIdentifier("target.exit")
             }
             Text(stage.pickedTarget == nil
-                 ? "手指在画面上移动，圆盘会落在桌面；停好后点一下确认"
-                 : "位置已确认 · 选择用途")
+                 ? L10n.tr("pick.hintMove")
+                 : L10n.tr("pick.hintConfirmed"))
                 .font(.system(size: 12))
                 .foregroundStyle(.white.opacity(0.9))
             if stage.pickedTarget != nil {
@@ -251,7 +259,7 @@ struct StageHUD: View {
                     Button {
                         stage.placeCharacterAtPickedTarget()
                     } label: {
-                        Label("放人物到这里", systemImage: "figure.stand")
+                        Label(L10n.tr("pick.placeHere"), systemImage: "figure.stand")
                             .font(.system(size: 12, weight: .semibold))
                             .frame(maxWidth: .infinity)
                     }
@@ -262,7 +270,7 @@ struct StageHUD: View {
                     Button {
                         stage.addPickedTargetToRoute()
                     } label: {
-                        Label("加入路线", systemImage: "map")
+                        Label(L10n.tr("pick.addRoute"), systemImage: "map")
                             .font(.system(size: 12, weight: .semibold))
                             .frame(maxWidth: .infinity)
                     }
@@ -284,10 +292,10 @@ struct StageHUD: View {
     private var placementDiagnosticsPanel: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Label("定位诊断", systemImage: "location.viewfinder")
+                Label(L10n.tr("row.diagnostics"), systemImage: "location.viewfinder")
                     .font(.system(size: 11, weight: .semibold))
                 Spacer()
-                Button("关闭") { stage.togglePlacementDiagnostics() }
+                Button(L10n.tr("common.close")) { stage.togglePlacementDiagnostics() }
                     .font(.system(size: 11))
             }
             Text(stage.placementDiagnostics)
@@ -349,7 +357,7 @@ struct StageHUD: View {
                 HStack(spacing: 8) {
                     Image(systemName: "line.3.horizontal")
                         .font(.system(size: 16, weight: .semibold))
-                    Text("菜单")
+                    Text(L10n.tr("menu.title"))
                         .font(.system(size: 14, weight: .semibold))
                     Spacer()
                     if let status = menuStatus {
@@ -375,12 +383,12 @@ struct StageHUD: View {
 
     /// 菜单按钮上显示当前正在进行的操作，不用展开菜单也能知道状态。
     private var menuStatus: String? {
-        if stage.isVoiceListening { return "语音聆听" }
-        if stage.isGesturePlacement { return "手势放置" }
-        if stage.isScanningToPlace { return "扫描放置" }
-        if stage.isDrawingRoute { return "画路线" }
-        if stage.isPatrolling { return stage.routeCount >= 2 ? "沿路线走" : "走动中" }
-        if stage.isImageTracking { return "扫图" }
+        if stage.isVoiceListening { return L10n.tr("status.voiceListening") }
+        if stage.isGesturePlacement { return L10n.tr("status.gesturePlace") }
+        if stage.isScanningToPlace { return L10n.tr("status.scanPlace") }
+        if stage.isDrawingRoute { return L10n.tr("status.drawRoute") }
+        if stage.isPatrolling { return L10n.tr(stage.routeCount >= 2 ? "status.routeWalk" : "status.walking") }
+        if stage.isImageTracking { return L10n.tr("status.imageScan") }
         return nil
     }
 
@@ -390,35 +398,37 @@ struct StageHUD: View {
             // XCTest 的可访问性树里不存在，扫描放置等靠下的条目会点不到。
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    menuSection("角色") {
-                        menuRow("走动",
+                    menuSection(L10n.tr("section.character")) {
+                        menuRow(L10n.tr("row.walk"),
                                 icon: "figure.walk",
                                 active: stage.isPatrolling && stage.routeCount < 2,
                                 disabled: stage.phase != .placed,
                                 id: "menu.walk") {
                             stage.isPatrolling.toggle()
                         }
-                        menuRow(stage.isDrawingRoute ? "完成画路线" : "画路线",
+                        menuRow(L10n.tr(stage.isDrawingRoute ? "row.finishRoute" : "row.drawRoute"),
                                 icon: "map",
                                 active: stage.isDrawingRoute,
                                 disabled: stage.phase != .placed,
                                 id: "menu.route") {
                             stage.toggleRouteDrawing()
                         }
-                        menuRow("沿路线走",
+                        menuRow(L10n.tr("row.routeWalk"),
                                 icon: "figure.walk.circle",
                                 active: stage.isPatrolling && stage.routeCount >= 2,
                                 disabled: stage.phase != .placed || stage.routeCount < 2,
                                 id: "menu.routeWalk") {
                             stage.startRouteWalk()
                         }
-                        menuRow(stage.routeCount > 0 ? "清线 \(stage.routeCount)" : "清线",
+                        menuRow(stage.routeCount > 0
+                                ? String(format: L10n.tr("row.clearRouteCount"), stage.routeCount)
+                                : L10n.tr("row.clearRoute"),
                                 icon: "xmark.circle",
                                 disabled: stage.routeCount == 0,
                                 id: "menu.clearRoute") {
                             stage.clearRoute()
                         }
-                        menuRow("跳舞",
+                        menuRow(L10n.tr("row.dance"),
                                 icon: "music.note",
                                 disabled: stage.phase != .placed,
                                 id: "menu.dance") {
@@ -426,47 +436,47 @@ struct StageHUD: View {
                         }
                     }
 
-                    menuSection("互动") {
-                        menuRow("打招呼", icon: "hand.raised",
+                    menuSection(L10n.tr("section.interact")) {
+                        menuRow(L10n.tr("row.greet"), icon: "hand.raised",
                                 disabled: stage.phase != .placed,
                                 id: "menu.greet") {
                             stage.runStageCommand(.greet, source: "菜单")
                         }
-                        menuRow("看向我", icon: "eyes",
+                        menuRow(L10n.tr("row.lookAtMe"), icon: "eyes",
                                 disabled: stage.phase != .placed,
                                 id: "menu.lookAtMe") {
                             stage.runStageCommand(.lookAtMe, source: "菜单")
                         }
-                        menuRow("转一圈", icon: "arrow.triangle.2.circlepath",
+                        menuRow(L10n.tr("row.turnAround"), icon: "arrow.triangle.2.circlepath",
                                 disabled: stage.phase != .placed,
                                 id: "menu.turnAround") {
                             stage.runStageCommand(.turnAround, source: "菜单")
                         }
-                        menuRow("变大", icon: "plus.magnifyingglass",
+                        menuRow(L10n.tr("row.bigger"), icon: "plus.magnifyingglass",
                                 disabled: stage.phase != .placed,
                                 id: "menu.bigger") {
                             stage.runStageCommand(.bigger, source: "菜单")
                         }
-                        menuRow("变小", icon: "minus.magnifyingglass",
+                        menuRow(L10n.tr("row.smaller"), icon: "minus.magnifyingglass",
                                 disabled: stage.phase != .placed,
                                 id: "menu.smaller") {
                             stage.runStageCommand(.smaller, source: "菜单")
                         }
-                        menuRow("停舞", icon: "stop.circle",
+                        menuRow(L10n.tr("row.stopDance"), icon: "stop.circle",
                                 disabled: !stage.isDancing,
                                 id: "menu.stopDance") {
                             stage.runStageCommand(.stopDance, source: "菜单")
                         }
                     }
 
-                Section("选点") {
-                    menuRow(stage.isPickingTarget ? "退出选点" : "选点定位",
+                Section(L10n.tr("section.pick")) {
+                    menuRow(L10n.tr(stage.isPickingTarget ? "row.exitPick" : "row.pickToPlace"),
                             icon: "scope",
                             active: stage.isPickingTarget,
                             id: "target.pick") {
                         stage.toggleTargetPicking()
                     }
-                    menuRow(stage.isGesturePlacement ? "关闭手势放置" : "手势放置",
+                    menuRow(L10n.tr(stage.isGesturePlacement ? "row.disableGesture" : "row.gesturePlace"),
                             icon: "hand.point.up",
                             active: stage.isGesturePlacement,
                             id: "gesture.toggle") {
@@ -474,8 +484,8 @@ struct StageHUD: View {
                     }
                 }
 
-                Section("场景") {
-                        menuRow(stage.isImageTracking ? "停止扫图" : "扫图",
+                Section(L10n.tr("section.scene")) {
+                        menuRow(L10n.tr(stage.isImageTracking ? "row.stopImage" : "row.imageScan"),
                                 icon: "viewfinder",
                                 active: stage.isImageTracking,
                                 id: "menu.imageTracking") {
@@ -485,10 +495,10 @@ struct StageHUD: View {
                                 openMenuChild { showsMarker = true }
                             }
                         }
-                        menuRow("重扫", icon: "arrow.triangle.2.circlepath", id: "menu.reset") {
+                        menuRow(L10n.tr("row.rescan"), icon: "arrow.triangle.2.circlepath", id: "menu.reset") {
                             stage.resetScene()
                         }
-                        menuRow(stage.isScanningToPlace ? "取消扫描" : "扫描放置",
+                        menuRow(L10n.tr(stage.isScanningToPlace ? "row.cancelScan" : "row.scanPlace"),
                                 icon: "viewfinder.circle",
                                 active: stage.isScanningToPlace,
                                 id: "scan.place") {
@@ -496,43 +506,55 @@ struct StageHUD: View {
                         }
                     }
 
-                    menuSection("工具") {
-                        menuRow(stage.isLowPowerMode ? "高画质遮挡（较耗电）" : "省电模式（已关遮挡）",
+                    menuSection(L10n.tr("section.tools")) {
+                        menuRow(L10n.tr(stage.isLowPowerMode ? "row.highQuality" : "row.powerSave"),
                                 icon: "battery.bolt",
                                 active: !stage.isLowPowerMode,
                                 id: "menu.lowPower") {
                             stage.toggleLowPowerMode()
                         }
-                        menuRow("语音操控 iPhone AI", icon: "mic.fill", id: "menu.voice") {
+                        menuRow(L10n.tr("row.voiceAI"), icon: "mic.fill", id: "menu.voice") {
                             stage.toggleVoiceControl()
                         }
-                        menuRow("AI 口令 / Siri", icon: "sparkles", id: "menu.ai") {
+                        menuRow(L10n.tr("row.aiSiri"), icon: "sparkles", id: "menu.ai") {
                             openMenuChild { showsAICommand = true }
                         }
-                        menuRow("拍照造", icon: "camera.badge.ellipsis", id: "menu.photo") {
+                        menuRow(L10n.tr("row.photoCreate"), icon: "camera.badge.ellipsis", id: "menu.photo") {
                             openMenuChild { showsPhoto = true }
                         }
-                        menuRow("面部动捕", icon: "waveform.path.ecg", id: "menu.mocap") {
+                        menuRow(L10n.tr("row.faceMocap"), icon: "waveform.path.ecg", id: "menu.mocap") {
                             openMenuChild { showsMocap = true }
                         }
-                        menuRow("转3D", icon: "square.and.arrow.up.on.square", id: "menu.studio") {
+                        menuRow(L10n.tr("row.to3D"), icon: "square.and.arrow.up.on.square", id: "menu.studio") {
                             openMenuChild { showsStudio = true }
                         }
-                        menuRow(stage.showsPlacementDiagnostics ? "关诊断" : "定位诊断",
+                        menuRow(L10n.tr(stage.showsPlacementDiagnostics ? "row.closeDiagnostics" : "row.diagnostics"),
                                 icon: "location",
                                 active: stage.showsPlacementDiagnostics,
                                 id: "debug.placement.toggle") {
                             stage.togglePlacementDiagnostics()
                         }
                     }
+
+                    menuSection(L10n.tr("section.language")) {
+                        ForEach(L10n.Language.allCases, id: \.rawValue) { lang in
+                            menuRow(lang.displayName,
+                                    icon: L10n.selected == lang ? "checkmark.circle.fill" : "circle",
+                                    active: L10n.selected == lang,
+                                    id: "menu.lang.\(lang.rawValue)") {
+                                L10n.selected = lang
+                            }
+                        }
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
             }
-            .navigationTitle("菜单")
+            .navigationTitle(L10n.tr("menu.title"))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { showsMainMenu = false }
+                    Button(L10n.tr("menu.done")) { showsMainMenu = false }
+                        .accessibilityIdentifier("menu.done")
                 }
             }
         }

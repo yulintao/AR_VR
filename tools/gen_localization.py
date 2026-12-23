@@ -1,0 +1,531 @@
+"""Generate InfoPlist.strings and Localizable.strings for zh-Hans/en/ja/ko.
+
+Single source of truth so the four languages stay key-aligned.
+"""
+from pathlib import Path
+
+ROOT = Path(r"E:/code/AR_VR/ios/DeskIsleAR/DeskIsleAR")
+
+# Info.plist keys (used by iOS for display name and permission prompts)
+INFOPLIST = {
+    "CFBundleDisplayName": {
+        "zh-Hans": "初心小岛",
+        "en": "DeskIsle",
+        "ja": "デスクアイランド",
+        "ko": "데스크 아일랜드",
+    },
+    "NSCameraUsageDescription": {
+        "zh-Hans": "用于在相机画面中叠加 3D 角色，以及拍一张照片生成新角色。照片只会发到你配置的自建服务。",
+        "en": "Used to overlay the 3D character on the camera view and to take a photo for generating a new character. Photos are only sent to your own configured service.",
+        "ja": "カメラ映像に3Dキャラクターを重ねて表示し、写真から新しいキャラクターを生成するために使用します。写真は設定したご自身のサーバーにのみ送信されます。",
+        "ko": "카메라 화면에 3D 캐릭터를 겹쳐 표시하고 사진으로 새 캐릭터를 생성하는 데 사용됩니다. 사진은 직접 설정한 서버로만 전송됩니다.",
+    },
+    "NSPhotoLibraryUsageDescription": {
+        "zh-Hans": "选择一张照片用来生成 3D 角色。",
+        "en": "Choose a photo to generate a 3D character.",
+        "ja": "3Dキャラクターの生成に使う写真を選択します。",
+        "ko": "3D 캐릭터를 생성할 사진을 선택합니다.",
+    },
+    "NSLocationWhenInUseUsageDescription": {
+        "zh-Hans": "只用于获取当前位置附近城市的天气预报，不会上传或保存位置。",
+        "en": "Only used to fetch the weather forecast for the city near your current location. Location is never uploaded or stored.",
+        "ja": "現在地付近の都市の天気予報を取得する場合のみ使用し、位置情報はアップロードも保存もしません。",
+        "ko": "현재 위치 근처 도시의 날씨 예보를 가져오는 데만 사용하며, 위치 정보는 업로드하거나 저장하지 않습니다.",
+    },
+    "NSMicrophoneUsageDescription": {
+        "zh-Hans": "用语音操控 AR 人物；语音优先在本机识别，不上传。",
+        "en": "Used to control the AR character by voice. Recognition runs on device whenever possible and is not uploaded.",
+        "ja": "音声でARキャラクターを操作するために使用します。音声認識は可能な限り端末内で行い、アップロードしません。",
+        "ko": "음성으로 AR 캐릭터를 제어하는 데 사용됩니다. 음성 인식은 가능한 한 기기 내에서 처리되며 업로드되지 않습니다.",
+    },
+    "NSSpeechRecognitionUsageDescription": {
+        "zh-Hans": "把你说的话转成文字，再交给 iPhone 端侧 AI 解析成人物动作。",
+        "en": "Converts your speech to text so the on-device AI can map it to character actions.",
+        "ja": "発話を文字に起こし、端末内AIでキャラクターの動作に変換します。",
+        "ko": "음성을 텍스트로 변환하여 기기 내 AI가 캐릭터 동작으로 해석하도록 합니다.",
+    },
+}
+
+# Localizable.strings: key -> {lang: text}
+L10N = {
+    # --- 菜单标题 / 分组 / 按钮 ---
+    "menu.title": {"zh-Hans": "菜单", "en": "Menu", "ja": "メニュー", "ko": "메뉴"},
+    "menu.done": {"zh-Hans": "完成", "en": "Done", "ja": "完了", "ko": "완료"},
+    "section.character": {"zh-Hans": "角色", "en": "Character", "ja": "キャラクター", "ko": "캐릭터"},
+    "section.interact": {"zh-Hans": "互动", "en": "Interact", "ja": "インタラクト", "ko": "상호작용"},
+    "section.pick": {"zh-Hans": "选点", "en": "Pick Point", "ja": "ポイント指定", "ko": "지점 선택"},
+    "section.scene": {"zh-Hans": "场景", "en": "Scene", "ja": "シーン", "ko": "장면"},
+    "section.tools": {"zh-Hans": "工具", "en": "Tools", "ja": "ツール", "ko": "도구"},
+    "section.language": {"zh-Hans": "语言", "en": "Language", "ja": "言語", "ko": "언어"},
+    "lang.system": {"zh-Hans": "跟随系统", "en": "System Default", "ja": "システム設定", "ko": "시스템 설정"},
+    "lang.zhHans": {"zh-Hans": "简体中文", "en": "Simplified Chinese", "ja": "簡体字中国語", "ko": "간체 중국어"},
+
+    "row.walk": {"zh-Hans": "走动", "en": "Walk", "ja": "歩く", "ko": "걷기"},
+    "row.stopWalk": {"zh-Hans": "停下", "en": "Stop", "ja": "停止", "ko": "멈춤"},
+    "row.finishRoute": {"zh-Hans": "完成画路线", "en": "Finish Drawing Route", "ja": "ルート描画を完了", "ko": "경로 그리기 완료"},
+    "row.drawRoute": {"zh-Hans": "画路线", "en": "Draw Route", "ja": "ルートを描く", "ko": "경로 그리기"},
+    "row.routeWalk": {"zh-Hans": "沿路线走", "en": "Follow Route", "ja": "ルートに沿って歩く", "ko": "경로 따라 걷기"},
+    "row.clearRoute": {"zh-Hans": "清线", "en": "Clear Route", "ja": "ルート消去", "ko": "경로 지우기"},
+    "row.clearRouteCount": {"zh-Hans": "清线 %d", "en": "Clear Route (%d)", "ja": "ルート消去 (%d)", "ko": "경로 지우기 (%d)"},
+    "row.dance": {"zh-Hans": "跳舞", "en": "Dance", "ja": "ダンス", "ko": "춤추기"},
+    "row.greet": {"zh-Hans": "打招呼", "en": "Greet", "ja": "挨拶", "ko": "인사하기"},
+    "row.lookAtMe": {"zh-Hans": "看向我", "en": "Look at Me", "ja": "こちらを見る", "ko": "나를 보기"},
+    "row.turnAround": {"zh-Hans": "转一圈", "en": "Spin Around", "ja": "一回りする", "ko": "한 바퀴 돌기"},
+    "row.bigger": {"zh-Hans": "变大", "en": "Bigger", "ja": "大きくする", "ko": "크게 하기"},
+    "row.smaller": {"zh-Hans": "变小", "en": "Smaller", "ja": "小さくする", "ko": "작게 하기"},
+    "row.stopDance": {"zh-Hans": "停舞", "en": "Stop Dance", "ja": "ダンス停止", "ko": "춤 멈추기"},
+    "row.exitPick": {"zh-Hans": "退出选点", "en": "Exit Pick", "ja": "ポイント指定を終了", "ko": "지점 선택 종료"},
+    "row.pickToPlace": {"zh-Hans": "选点定位", "en": "Pick to Place", "ja": "ポイント指定", "ko": "지점 선택 배치"},
+    "row.disableGesture": {"zh-Hans": "关闭手势放置", "en": "Turn Off Gesture", "ja": "ジェスチャー配置をオフ", "ko": "제스처 배치 끄기"},
+    "row.gesturePlace": {"zh-Hans": "手势放置", "en": "Gesture Place", "ja": "ジェスチャー配置", "ko": "제스처 배치"},
+    "row.stopImage": {"zh-Hans": "停止扫图", "en": "Stop Image Scan", "ja": "画像スキャン停止", "ko": "이미지 스캔 중지"},
+    "row.imageScan": {"zh-Hans": "扫图", "en": "Scan Image", "ja": "画像スキャン", "ko": "이미지 스캔"},
+    "row.rescan": {"zh-Hans": "重扫", "en": "Rescan", "ja": "再スキャン", "ko": "다시 스캔"},
+    "row.cancelScan": {"zh-Hans": "取消扫描", "en": "Cancel Scan", "ja": "スキャン取消", "ko": "스캔 취소"},
+    "row.scanPlace": {"zh-Hans": "扫描放置", "en": "Scan to Place", "ja": "スキャンして配置", "ko": "스캔하여 배치"},
+    "row.highQuality": {"zh-Hans": "高画质遮挡（较耗电）", "en": "High Quality Occlusion (more power)", "ja": "高画質オクルージョン（消費電力大）", "ko": "고화질 가림 (전력 소모 큼)"},
+    "row.powerSave": {"zh-Hans": "省电模式（已关遮挡）", "en": "Power Saver (occlusion off)", "ja": "省電力モード（オクルージョンオフ）", "ko": "절전 모드 (가림 꺼짐)"},
+    "row.voiceAI": {"zh-Hans": "语音操控 iPhone AI", "en": "Voice Control (iPhone AI)", "ja": "音声操作 (iPhone AI)", "ko": "음성 제어 (iPhone AI)"},
+    "row.aiSiri": {"zh-Hans": "AI 口令 / Siri", "en": "AI Commands / Siri", "ja": "AIコマンド / Siri", "ko": "AI 명령 / Siri"},
+    "row.photoCreate": {"zh-Hans": "拍照造", "en": "Photo to Character", "ja": "写真で生成", "ko": "사진으로 생성"},
+    "row.faceMocap": {"zh-Hans": "面部动捕", "en": "Face Mocap", "ja": "フェイスモーキャプ", "ko": "얼굴 모션캡처"},
+    "row.to3D": {"zh-Hans": "转3D", "en": "Make 3D", "ja": "3D化", "ko": "3D 변환"},
+    "row.closeDiagnostics": {"zh-Hans": "关诊断", "en": "Hide Diagnostics", "ja": "診断を閉じる", "ko": "진단 닫기"},
+    "row.diagnostics": {"zh-Hans": "定位诊断", "en": "Placement Diagnostics", "ja": "配置診断", "ko": "배치 진단"},
+
+    # --- 菜单状态胶囊 ---
+    "status.voiceListening": {"zh-Hans": "语音聆听", "en": "Listening", "ja": "音声入力中", "ko": "음성 듣기"},
+    "status.gesturePlace": {"zh-Hans": "手势放置", "en": "Gesture", "ja": "ジェスチャー", "ko": "제스처"},
+    "status.scanPlace": {"zh-Hans": "扫描放置", "en": "Scanning", "ja": "スキャン中", "ko": "스캔 중"},
+    "status.drawRoute": {"zh-Hans": "画路线", "en": "Drawing", "ja": "ルート描画", "ko": "경로 그리기"},
+    "status.routeWalk": {"zh-Hans": "沿路线走", "en": "Following", "ja": "ルート歩行", "ko": "경로 이동"},
+    "status.walking": {"zh-Hans": "走动中", "en": "Walking", "ja": "歩行中", "ko": "걷는 중"},
+    "status.imageScan": {"zh-Hans": "扫图", "en": "Scan", "ja": "スキャン", "ko": "스캔"},
+
+    # --- 选点面板 ---
+    "pick.title": {"zh-Hans": "选点定位", "en": "Pick a Point", "ja": "ポイント指定", "ko": "지점 선택"},
+    "pick.exit": {"zh-Hans": "退出", "en": "Exit", "ja": "終了", "ko": "나가기"},
+    "pick.hintMove": {"zh-Hans": "手指在画面上移动，圆盘会落在桌面；停好后点一下确认", "en": "Move your finger to aim the disc at the table, then tap to confirm", "ja": "指を動かして円盤をテーブルに合わせ、停止してタップで確定", "ko": "손가락을 움직여 원반을 테이블에 맞춘 뒤 멈추고 탭하여 확인"},
+    "pick.hintConfirmed": {"zh-Hans": "位置已确认 · 选择用途", "en": "Position confirmed · Choose an action", "ja": "位置を確定 · 用途を選択", "ko": "위치 확인 · 사용 선택"},
+    "pick.placeHere": {"zh-Hans": "放人物到这里", "en": "Place Character Here", "ja": "ここにキャラを配置", "ko": "여기에 캐릭터 배치"},
+    "pick.addRoute": {"zh-Hans": "加入路线", "en": "Add to Route", "ja": "ルートに追加", "ko": "경로에 추가"},
+
+    # --- 3D 手势菜单按钮文案 ---
+    "gesture.place": {"zh-Hans": "确认放置", "en": "Confirm", "ja": "配置確定", "ko": "배치 확인"},
+    "gesture.route": {"zh-Hans": "加入路线", "en": "Add Route", "ja": "ルート追加", "ko": "경로 추가"},
+    "gesture.rotate": {"zh-Hans": "旋转", "en": "Rotate", "ja": "回転", "ko": "회전"},
+    "gesture.move": {"zh-Hans": "移动", "en": "Move", "ja": "移動", "ko": "이동"},
+    "gesture.dance": {"zh-Hans": "跳舞", "en": "Dance", "ja": "ダンス", "ko": "춤"},
+    "gesture.walk": {"zh-Hans": "走动", "en": "Walk", "ja": "歩く", "ko": "걷기"},
+    "gesture.stopDance": {"zh-Hans": "停舞", "en": "Stop Dance", "ja": "ダンス停止", "ko": "춤 정지"},
+    "gesture.turnAround": {"zh-Hans": "转一圈", "en": "Spin", "ja": "一回り", "ko": "회전"},
+    "gesture.lookAtMe": {"zh-Hans": "看向我", "en": "Look at Me", "ja": "こちらを見る", "ko": "나를 보기"},
+    "gesture.greet": {"zh-Hans": "打招呼", "en": "Greet", "ja": "挨拶", "ko": "인사"},
+    "gesture.bigger": {"zh-Hans": "变大", "en": "Bigger", "ja": "拡大", "ko": "확대"},
+    "gesture.smaller": {"zh-Hans": "变小", "en": "Smaller", "ja": "縮小", "ko": "축소"},
+    "gesture.done": {"zh-Hans": "完成", "en": "Done", "ja": "完了", "ko": "완료"},
+    "gesture.more": {"zh-Hans": "更多", "en": "More", "ja": "もっと", "ko": "더보기"},
+    "gesture.next": {"zh-Hans": "下一页", "en": "Next", "ja": "次へ", "ko": "다음"},
+    "gesture.back": {"zh-Hans": "上一页", "en": "Back", "ja": "前へ", "ko": "이전"},
+    "gesture.routeWalk": {"zh-Hans": "沿路线走", "en": "Follow Route", "ja": "ルート歩行", "ko": "경로 따라가기"},
+    "gesture.clearRoute": {"zh-Hans": "清路线", "en": "Clear Route", "ja": "ルート消去", "ko": "경로 지우기"},
+    "gesture.reset": {"zh-Hans": "重扫", "en": "Rescan", "ja": "再スキャン", "ko": "다시 스캔"},
+    "gesture.planes": {"zh-Hans": "显示平面", "en": "Show Planes", "ja": "平面を表示", "ko": "평면 표시"},
+    "gesture.diagnostics": {"zh-Hans": "定位诊断", "en": "Diagnostics", "ja": "診断", "ko": "진단"},
+    "gesture.imageTracking": {"zh-Hans": "扫图", "en": "Scan Image", "ja": "画像スキャン", "ko": "이미지 스캔"},
+    "gesture.ai": {"zh-Hans": "AI口令", "en": "AI Command", "ja": "AIコマンド", "ko": "AI 명령"},
+    "gesture.voice": {"zh-Hans": "语音操控", "en": "Voice", "ja": "音声操作", "ko": "음성 제어"},
+    "gesture.powerSave": {"zh-Hans": "省电模式", "en": "Power Saver", "ja": "省電力", "ko": "절전 모드"},
+    "gesture.photo": {"zh-Hans": "拍照造", "en": "Photo", "ja": "写真で生成", "ko": "사진 생성"},
+    "gesture.mocap": {"zh-Hans": "面部动捕", "en": "Face Mocap", "ja": "モーキャプ", "ko": "모션캡처"},
+    "gesture.studio": {"zh-Hans": "转3D", "en": "Make 3D", "ja": "3D化", "ko": "3D 변환"},
+    "gesture.cancel": {"zh-Hans": "取消", "en": "Cancel", "ja": "キャンセル", "ko": "취소"},
+
+    # --- 气泡 / 角色台词 ---
+    "bubble.you": {"zh-Hans": "你：", "en": "You: ", "ja": "あなた: ", "ko": "나: "},
+    "profile.name": {"zh-Hans": "安娜丝塔夏", "en": "Anastasia", "ja": "アナスタシア", "ko": "아나스타샤"},
+    "profile.origin": {"zh-Hans": "角色：安娜丝塔夏 · 动作：IRIS OUT", "en": "Character: Anastasia · Motion: IRIS OUT", "ja": "キャラクター: アナスタシア · モーション: IRIS OUT", "ko": "캐릭터: 아나스타샤 · 모션: IRIS OUT"},
+
+    # --- AI 口令面板 ---
+    "ai.ready": {"zh-Hans": "端侧 AI 已就绪 · 说一句口令试试", "en": "On-device AI ready · Try a command", "ja": "端末内AI準備完了 · コマンドを試してみて", "ko": "기기 내 AI 준비됨 · 명령을 입력해 보세요"},
+    "ai.unavailable": {"zh-Hans": "端侧 AI 不可用 · 使用关键词口令", "en": "On-device AI unavailable · Using keyword commands", "ja": "端末内AI利用不可 · キーワードコマンドを使用", "ko": "기기 내 AI 사용 불가 · 키워드 명령 사용"},
+    "ai.example": {"zh-Hans": "例如：跳个舞 / 往左转 / 走两步 / 停下", "en": "e.g. Dance / Turn left / Walk / Stop", "ja": "例: ダンス / 左へ回る / 歩く / 止まる", "ko": "예: 춤춰 / 왼쪽으로 돌아 / 걸어 / 멈춰"},
+    "ai.keywords": {"zh-Hans": "可用口令：跳舞、走动、停止走动、左转、右转、左移、右移、重置、手势放置、扫描放置", "en": "Commands: Dance, Walk, Stop, Turn left, Turn right, Reset, Gesture, Scan", "ja": "コマンド: ダンス、歩く、停止、左回転、右回転、リセット、ジェスチャー、スキャン", "ko": "명령: 춤, 걷기, 정지, 좌회전, 우회전, 초기화, 제스처, 스캔"},
+    "ai.execute": {"zh-Hans": "执行口令", "en": "Run Command", "ja": "コマンド実行", "ko": "명령 실행"},
+    "ai.title": {"zh-Hans": "AI 口令", "en": "AI Command", "ja": "AIコマンド", "ko": "AI 명령"},
+
+    # --- 拍照造角色 / 面部动捕 / 扫图 / 转3D ---
+    "photo.desc": {"zh-Hans": "拍一张正面全身照，服务端会把它重建成带骨骼的角色，回来后直接站到你的桌上。", "en": "Take a full-body front photo. The service rebuilds it as a rigged character that stands on your table.", "ja": "正面の全身写真を撮ると、サーバーで骨格付きキャラクターに再構築され、テーブルに立ちます。", "ko": "정면 전신 사진을 찍으면 서버에서 리깅된 캐릭터로 재구성되어 테이블 위에 서게 됩니다."},
+    "photo.server": {"zh-Hans": "服务地址", "en": "Service URL", "ja": "サーバーアドレス", "ko": "서버 주소"},
+    "photo.take": {"zh-Hans": "拍照", "en": "Take Photo", "ja": "撮影", "ko": "사진 촬영"},
+    "photo.library": {"zh-Hans": "从相册选", "en": "Choose from Library", "ja": "アルバムから選択", "ko": "앨범에서 선택"},
+    "photo.title": {"zh-Hans": "拍照造角色", "en": "Photo to Character", "ja": "写真でキャラ生成", "ko": "사진으로 캐릭터 생성"},
+    "mocap.desc": {"zh-Hans": "选一段 5–10 秒的正脸视频。服务端用 GNM 拟合头部姿态与 68 个表情，映射到角色后连同 IRIS OUT 舞步一起烘焙成 USDZ。", "en": "Pick a 5–10 s front-facing video. The service fits head pose and 68 expressions via GNM, then bakes them with the IRIS OUT dance into USDZ.", "ja": "5〜10秒の正面動画を選択。サーバーがGNMで頭部姿勢と68表情を推定し、IRIS OUTダンスと一緒にUSDZへ焼き込みます。", "ko": "5~10초 정면 영상을 선택하세요. 서버가 GNM으로 머리 자세와 68개 표정을 추정해 IRIS OUT 춤과 함께 USDZ로 굽습니다."},
+    "mocap.pick": {"zh-Hans": "选一段视频", "en": "Pick a Video", "ja": "動画を選択", "ko": "동영상 선택"},
+    "mocap.selected": {"zh-Hans": "已选：%@", "en": "Selected: %@", "ja": "選択中: %@", "ko": "선택됨: %@"},
+    "mocap.demo": {"zh-Hans": "演示模式（无需下载 GNM 模型，合成头部运动）", "en": "Demo mode (no GNM model download; synthetic head motion)", "ja": "デモモード（GNMモデル不要・合成頭部運動）", "ko": "데모 모드 (GNM 모델 불필요, 합성 머리 움직임)"},
+    "mocap.start": {"zh-Hans": "开始动捕", "en": "Start Mocap", "ja": "モーキャプ開始", "ko": "모션캡처 시작"},
+    "mocap.title": {"zh-Hans": "面部动捕 · GNM", "en": "Face Mocap · GNM", "ja": "フェイスモーキャプ · GNM", "ko": "얼굴 모션캡처 · GNM"},
+    "marker.pixels": {"zh-Hans": "像素里的图", "en": "Image in Pixels", "ja": "画像 (ピクセル)", "ko": "이미지 (픽셀)"},
+    "marker.meters": {"zh-Hans": "世界里的米", "en": "Size in Meters", "ja": "実寸 (メートル)", "ko": "실제 크기 (미터)"},
+    "marker.desc": {"zh-Hans": "选一张你手边能看到的图，用尺子量出它的实际宽度。角色会站在这张图的位置上。", "en": "Pick a printed image nearby and measure its real width with a ruler. The character will stand on it.", "ja": "手元にある印刷物を選び、実寸の幅を定規で測ってください。キャラクターはその位置に立ちます。", "ko": "주변의 인쇄된 이미지를 선택하고 자로 실제 너비를 측정하세요. 캐릭터가 그 위치에섭니다."},
+    "marker.width": {"zh-Hans": "图片实际宽度", "en": "Actual Image Width", "ja": "画像の実寸幅", "ko": "이미지 실제 너비"},
+    "marker.pick": {"zh-Hans": "选择参考图", "en": "Choose Reference", "ja": "基準画像を選択", "ko": "기준 이미지 선택"},
+    "marker.change": {"zh-Hans": "换一张", "en": "Change", "ja": "変更", "ko": "변경"},
+    "marker.loading": {"zh-Hans": "读取中…", "en": "Loading…", "ja": "読み込み中…", "ko": "불러오는 중…"},
+    "marker.start": {"zh-Hans": "开始扫描", "en": "Start Scan", "ja": "スキャン開始", "ko": "스캔 시작"},
+    "marker.title": {"zh-Hans": "扫图放置", "en": "Scan to Place", "ja": "画像スキャン配置", "ko": "이미지 스캔 배치"},
+    "marker.readFail": {"zh-Hans": "读不到这张图，换一张试试", "en": "Cannot read this image, try another", "ja": "画像を読み取れません。別の画像をお試しください", "ko": "이미지를 읽을 수 없습니다. 다른 이미지를 시도하세요"},
+    "marker.tooSmall": {"zh-Hans": "这张图太小或对比度太低，建议边长 200pt 以上、纹理清楚的图", "en": "Image too small or low contrast; use a clear image at least 200pt per side", "ja": "画像が小さすぎるかコントラストが低いです。一辺200pt以上で鮮明な画像を", "ko": "이미지가 너무 작거나 대비가 낮습니다. 한 변 200pt 이상의 선명한 이미지를 사용하세요"},
+    "studio.desc": {"zh-Hans": "选一张图，本地生成可绕看的三维模型", "en": "Pick an image to generate a 3D model on device", "ja": "画像を選び、端末内で3Dモデルを生成", "ko": "이미지를 선택해 기기에서 3D 모델 생성"},
+    "studio.pick": {"zh-Hans": "选择图片", "en": "Choose Image", "ja": "画像を選択", "ko": "이미지 선택"},
+    "studio.generating": {"zh-Hans": "生成中…", "en": "Generating…", "ja": "生成中…", "ko": "생성 중…"},
+    "studio.generate": {"zh-Hans": "生成 3D 模型", "en": "Generate 3D Model", "ja": "3Dモデルを生成", "ko": "3D 모델 생성"},
+    "studio.place": {"zh-Hans": "在 AR 里放到桌面", "en": "Place on Table in AR", "ja": "ARでテーブルに配置", "ko": "AR에서 테이블에 배치"},
+    "studio.title": {"zh-Hans": "图片转 3D", "en": "Image to 3D", "ja": "画像を3D化", "ko": "이미지 3D 변환"},
+    "studio.noImage": {"zh-Hans": "还没有图片", "en": "No image yet", "ja": "画像がまだありません", "ko": "이미지가 없습니다"},
+    "studio.readFail": {"zh-Hans": "这张图读不出来", "en": "Cannot read this image", "ja": "この画像は読み取れません", "ko": "이 이미지를 읽을 수 없습니다"},
+    "studio.loaded": {"zh-Hans": "已载入 %d×%d", "en": "Loaded %d×%d", "ja": "読み込み済み %d×%d", "ko": "불러옴 %d×%d"},
+    "studio.processing": {"zh-Hans": "深度估计与网格生成都在本机进行…", "en": "Depth estimation and mesh generation run on device…", "ja": "深度推定とメッシュ生成は端末内で実行中…", "ko": "깊이 추정 및 메시 생성이 기기에서 진행 중…"},
+    "studio.elapsed": {"zh-Hans": "已生成 %.1f 秒，%.0f KB", "en": "Generated in %.1f s, %.0f KB", "ja": "生成 %.1f 秒 / %.0f KB", "ko": "%.1f초 생성, %.0f KB"},
+    "studio.noModel": {"zh-Hans": "没有生成出模型", "en": "No model generated", "ja": "モデルが生成されませんでした", "ko": "모델이 생성되지 않았습니다"},
+    "common.close": {"zh-Hans": "关闭", "en": "Close", "ja": "閉じる", "ko": "닫기"},
+    "common.cancel": {"zh-Hans": "取消", "en": "Cancel", "ja": "キャンセル", "ko": "취소"},
+
+    # --- Siri / App Intents ---
+    "intent.dance.title": {"zh-Hans": "让安娜丝塔夏跳舞", "en": "Dance with Anastasia", "ja": "アナスタシアにダンスを", "ko": "아나스타샤에게 춤추기"},
+    "intent.dance.desc": {"zh-Hans": "让 AR 里的安娜丝塔夏跳一段 IRIS OUT", "en": "Have Anastasia in AR dance IRIS OUT", "ja": "ARのアナスタシアにIRIS OUTを踊らせる", "ko": "AR의 아나스타샤에게 IRIS OUT 춤을 추게 하기"},
+    "intent.walk.title": {"zh-Hans": "让安娜丝塔夏走动", "en": "Make Anastasia Walk", "ja": "アナスタシアを歩かせる", "ko": "아나스타샤 걷게 하기"},
+    "intent.walk.desc": {"zh-Hans": "切换安娜丝塔夏原地走动", "en": "Toggle Anastasia walking in place", "ja": "アナスタシアのその場歩行を切り替える", "ko": "아나스타샤 제자리 걷기 전환"},
+    "intent.stopWalk.title": {"zh-Hans": "让安娜丝塔夏停下", "en": "Stop Anastasia", "ja": "アナスタシアを止める", "ko": "아나스타샤 멈추기"},
+    "intent.stopWalk.desc": {"zh-Hans": "停止安娜丝塔夏走动", "en": "Stop Anastasia from walking", "ja": "アナスタシアの歩行を止める", "ko": "아나스타샤 걷기 중지"},
+    "intent.rotateLeft.title": {"zh-Hans": "让安娜丝塔夏左转", "en": "Turn Anastasia Left", "ja": "アナスタシアを左へ回す", "ko": "아나스타샤 왼쪽으로 돌리기"},
+    "intent.rotateLeft.desc": {"zh-Hans": "把安娜丝塔夏向左转一点", "en": "Rotate Anastasia slightly left", "ja": "アナスタシアを少し左へ回す", "ko": "아나스타샤를 조금 왼쪽으로 돌리기"},
+    "intent.rotateRight.title": {"zh-Hans": "让安娜丝塔夏右转", "en": "Turn Anastasia Right", "ja": "アナスタシアを右へ回す", "ko": "아나스타샤 오른쪽으로 돌리기"},
+    "intent.rotateRight.desc": {"zh-Hans": "把安娜丝塔夏向右转一点", "en": "Rotate Anastasia slightly right", "ja": "アナスタシアを少し右へ回す", "ko": "아나스타샤를 조금 오른쪽으로 돌리기"},
+    "intent.stopDance.title": {"zh-Hans": "让安娜丝塔夏别跳了", "en": "Stop Anastasia Dancing", "ja": "アナスタシアのダンスを止める", "ko": "아나스타샤 춤 멈추기"},
+    "intent.stopDance.desc": {"zh-Hans": "停止安娜丝塔夏跳舞", "en": "Stop Anastasia from dancing", "ja": "アナスタシアのダンスを止める", "ko": "아나스타샤 춤 중지"},
+    "intent.greet.title": {"zh-Hans": "让安娜丝塔夏打招呼", "en": "Have Anastasia Greet", "ja": "アナスタシアに挨拶させる", "ko": "아나스타샤 인사하게 하기"},
+    "intent.greet.desc": {"zh-Hans": "让安娜丝塔夏挥手打招呼并说话", "en": "Have Anastasia wave and say hello", "ja": "アナスタシアに手を振って挨拶させる", "ko": "아나스타샤가 손을 흔들고 인사하게 하기"},
+    "intent.lookAtMe.title": {"zh-Hans": "让安娜丝塔夏看向我", "en": "Have Anastasia Look at Me", "ja": "アナスタシアにこちらを見させる", "ko": "아나스타샤 나를 보게 하기"},
+    "intent.lookAtMe.desc": {"zh-Hans": "把安娜丝塔夏转到正对镜头", "en": "Turn Anastasia to face the camera", "ja": "アナスタシアをカメラに向ける", "ko": "아나스타샤를 카메라 쪽으로 돌리기"},
+    "intent.turnAround.title": {"zh-Hans": "让安娜丝塔夏转一圈", "en": "Spin Anastasia Around", "ja": "アナスタシアを一回りさせる", "ko": "아나스타샤 한 바퀴 돌리기"},
+    "intent.turnAround.desc": {"zh-Hans": "让安娜丝塔夏平滑旋转一圈", "en": "Smoothly spin Anastasia 360 degrees", "ja": "アナスタシアを滑らかに一回転させる", "ko": "아나스타샤를 부드럽게 한 바퀴 돌리기"},
+    "intent.gesture.title": {"zh-Hans": "开启安娜丝塔夏手势放置", "en": "Toggle Anastasia Gesture Mode", "ja": "アナスタシアのジェスチャー配置を切替", "ko": "아나스타샤 제스처 모드 전환"},
+    "intent.gesture.desc": {"zh-Hans": "打开或关闭 AR 手势交互", "en": "Turn AR hand-gesture interaction on or off", "ja": "ARジェスチャー操作のオン/オフ", "ko": "AR 제스처 상호작용 켜기/끄기"},
+    "intent.reset.title": {"zh-Hans": "重置初心小岛", "en": "Reset DeskIsle", "ja": "デスクアイランドをリセット", "ko": "데스크 아일랜드 초기화"},
+    "intent.reset.desc": {"zh-Hans": "重置 AR 场景", "en": "Reset the AR scene", "ja": "ARシーンをリセット", "ko": "AR 장면 초기화"},
+    "intent.ask.title": {"zh-Hans": "问安娜丝塔夏", "en": "Ask Anastasia", "ja": "アナスタシアに聞く", "ko": "아나스타샤에게 묻기"},
+    "intent.ask.desc": {"zh-Hans": "对 AR 里的安娜丝塔夏说话，她会用气泡回应", "en": "Speak to Anastasia in AR; she replies in a speech bubble", "ja": "ARのアナスタシアに話しかけると吹き出しで返答します", "ko": "AR의 아나스타샤에게 말하면 말풍선으로 답변합니다"},
+    "intent.ask.param": {"zh-Hans": "说的话", "en": "Message", "ja": "話す内容", "ko": "말할 내용"},
+
+    # --- 角色台词 / 回应（气泡内容）---
+    "reply.dance": {"zh-Hans": "看好了。只跳这一次。", "en": "Watch closely. Just this once.", "ja": "よく見て。一度だけよ。", "ko": "잘 봐. 한 번만이야."},
+    "reply.stopDance": {"zh-Hans": "……跳够了。", "en": "...That's enough dancing.", "ja": "……もう十分よ。", "ko": "...춤은 충분해."},
+    "reply.walk": {"zh-Hans": "那我走两步。", "en": "I'll take a few steps then.", "ja": "少し歩いてみるわ。", "ko": "좀 걸어볼게."},
+    "reply.stopWalk": {"zh-Hans": "停。这样行？", "en": "Stop. Is this good?", "ja": "止まる。これでいい？", "ko": "멈춰. 이 정도면 돼?"},
+    "reply.routeWalk": {"zh-Hans": "沿着你画的线走。", "en": "I'll follow the line you drew.", "ja": "あなたが描いた線に沿って歩くわ。", "ko": "네가 그린 선을 따라 걸을게."},
+    "reply.clearRoute": {"zh-Hans": "线收了。", "en": "Line cleared.", "ja": "線をしまったわ。", "ko": "선을 치웠어."},
+    "reply.rotateLeft": {"zh-Hans": "转过去给你看。", "en": "Turning for you.", "ja": "振り向いて見せてあげる。", "ko": "돌아서 보여줄게."},
+    "reply.rotateRight": {"zh-Hans": "转过去给你看。", "en": "Turning for you.", "ja": "振り向いて見せてあげる。", "ko": "돌아서 보여줄게."},
+    "reply.turnAround": {"zh-Hans": "转一圈，看清楚。", "en": "One full spin, take a good look.", "ja": "一回りするから、よく見て。", "ko": "한 바퀴 돌 테니 잘 봐."},
+    "reply.lookAtMe": {"zh-Hans": "……看着你了。", "en": "...Looking right at you.", "ja": "……こちらを見てるわ。", "ko": "...너를 보고 있어."},
+    "reply.greet": {"zh-Hans": "嗯，我在。", "en": "Mm, I'm here.", "ja": "ええ、ここにいるわ。", "ko": "응, 여기 있어."},
+    "reply.bigger": {"zh-Hans": "近一点看？", "en": "Closer look?", "ja": "近くで見る？", "ko": "가까이서 볼래?"},
+    "reply.smaller": {"zh-Hans": "这样够小了。", "en": "Small enough like this.", "ja": "これで十分小さいわ。", "ko": "이 정도면 충분히 작아."},
+    "reply.default": {"zh-Hans": "……你要说什么？", "en": "...What do you want to say?", "ja": "……何を言いたいの？", "ko": "...무슨 말을 하려고?"},
+    "chat.hello": {"zh-Hans": "嗯，我在。", "en": "Mm, I'm here.", "ja": "ええ、ここにいるわ。", "ko": "응, 여기 있어."},
+    "chat.name": {"zh-Hans": "安娜丝塔夏。记住了？", "en": "Anastasia. Got it?", "ja": "アナスタシア。覚えた？", "ko": "아나스타샤. 외웠어?"},
+    "chat.pretty": {"zh-Hans": "……这话不必说第二遍。", "en": "...You don't need to say that twice.", "ja": "……二度言わなくていいわ。", "ko": "...두 번 말할 필요 없어."},
+    "chat.tired": {"zh-Hans": "我不累。别把我当纸人。", "en": "I'm not tired. Don't treat me like paper.", "ja": "疲れてないわ。紙人形じゃないのよ。", "ko": "안 지쳤어. 종이 인형 취급하지 마."},
+    "chat.weather": {"zh-Hans": "天色如何，自己抬头看。", "en": "Look up and see the sky yourself.", "ja": "空の様子は自分で見上げて。", "ko": "하늘은 네가 직접 올려다봐."},
+    "chat.thanks": {"zh-Hans": "……不必。", "en": "...No need.", "ja": "……どういたしまして、なんていないわ。", "ko": "...괜찮아."},
+    "chat.company": {"zh-Hans": "我在这儿。别吵就行。", "en": "I'm right here. Just don't be loud.", "ja": "ここにいるわ。騒がなければね。", "ko": "여기 있어. 시끄럽지만 않으면 돼."},
+    "chat.sing": {"zh-Hans": "歌不唱。舞可以再跳一遍。", "en": "No singing. I can dance again, though.", "ja": "歌は歌わない。ダンスならもう一度ね。", "ko": "노래는 안 해. 춤은 다시 춰줄게."},
+    "chat.time": {"zh-Hans": "时间对我没意义。你自己的，别耽误了。", "en": "Time means nothing to me. Don't waste yours.", "ja": "時間は私には無意味よ。あなたの時間を無駄にしないで。", "ko": "시간은 나한테 의미 없어. 네 시간낭비하지 마."},
+    "chat.bye": {"zh-Hans": "……走吧。别回头。", "en": "...Go on. Don't look back.", "ja": "……行きなさい。振り向かないで。", "ko": "...가. 뒤돌아보지 마."},
+    "line.1": {"zh-Hans": "……此处灵气稀薄，倒还干净。", "en": "...The aura here is thin, but tidy.", "ja": "……霊気は薄いけれど、清潔ね。", "ko": "...기운은 옅지만 깔끔하네."},
+    "line.2": {"zh-Hans": "你盯着我作甚？", "en": "Why are you staring?", "ja": "何をじっと見てるの？", "ko": "왜 그렇게 쳐다보는 거야?"},
+    "line.3": {"zh-Hans": "这张桌子，比我想的整齐。", "en": "This desk is tidier than I expected.", "ja": "この机、思ったより片付いてるわ。", "ko": "이 책상은 생각보다 정리돼 있네."},
+    "line.4": {"zh-Hans": "有人来了。……我不喜欢这样。", "en": "Someone's coming... I don't like that.", "ja": "誰かが来た……あまり好きじゃないわ。", "ko": "누가 오나 봐... 마음에 안 들어."},
+    "line.5": {"zh-Hans": "天色暗了。你还不走？", "en": "It's getting dark. Still not leaving?", "ja": "暗くなってきたわ。まだ帰らないの？", "ko": "어두워지는데. 아직 안 갈 거야?"},
+    "line.6": {"zh-Hans": "把手伸过来。只准这一次。", "en": "Hold out your hand. Just this once.", "ja": "手を出して。一度だけよ。", "ko": "손 내밀어. 한 번만이야."},
+    "line.7": {"zh-Hans": "别把杯子放在我脚边。", "en": "Don't put your cup by my feet.", "ja": "足元にカップを置かないで。", "ko": "내 발가에 컵 두지 마."},
+
+    # --- 额外回应 / 语音状态 / 手势状态 / 服务状态 ---
+    "reply.danceAck": {"zh-Hans": "好。看仔细了。", "en": "Fine. Watch closely.", "ja": "いいわ。よく見て。", "ko": "좋아. 잘 봐."},
+    "reply.move": {"zh-Hans": "挪一点就是了。", "en": "Just a little shift.", "ja": "少し動くだけよ。", "ko": "조금만 옮길게."},
+    "reply.photo": {"zh-Hans": "要拍就拍。", "en": "Go ahead and shoot.", "ja": "撮るなら撮って。", "ko": "찍을 거면 찍어."},
+    "reply.powerSave": {"zh-Hans": "省点电，也好。", "en": "Saving power is fine too.", "ja": "省電力にするのもいいわ。", "ko": "전력 아끼는 것도 괜찮네."},
+    "reply.reset": {"zh-Hans": "重来一遍。", "en": "Start over.", "ja": "もう一度やり直すわ。", "ko": "처음부터 다시."},
+    "reply.gesture": {"zh-Hans": "把手伸出来。", "en": "Hold out your hand.", "ja": "手を出して。", "ko": "손 내밀어."},
+    "reply.scanPlace": {"zh-Hans": "先找块平地。", "en": "Find a flat surface first.", "ja": "まず平らな場所を探して。", "ko": "먼저 평평한 곳을 찾아."},
+
+    "ai.keywordFallback": {"zh-Hans": "AI·关键词", "en": "AI · Keywords", "ja": "AI・キーワード", "ko": "AI · 키워드"},
+    "voice.noSpeechAuth": {"zh-Hans": "语音识别未授权 · 去系统设置打开", "en": "Speech recognition not authorized · Enable in Settings", "ja": "音声認識が未許可 · 設定で有効にしてください", "ko": "음성 인식 권한 없음 · 설정에서 허용하세요"},
+    "voice.noMicAuth": {"zh-Hans": "麦克风未授权 · 去系统设置打开", "en": "Microphone not authorized · Enable in Settings", "ja": "マイクが未許可 · 設定で有効にしてください", "ko": "마이크 권한 없음 · 설정에서 허용하세요"},
+    "voice.unavailable": {"zh-Hans": "语音识别暂不可用", "en": "Speech recognition unavailable", "ja": "音声認識を利用できません", "ko": "음성 인식을 사용할 수 없습니다"},
+    "voice.listeningOnDevice": {"zh-Hans": "正在听 · 本机识别，说完自动执行", "en": "Listening · On-device, runs automatically", "ja": "音声入力中 · 端末内で認識し自動実行", "ko": "듣는 중 · 기기 내 인식 후 자동 실행"},
+    "voice.listening": {"zh-Hans": "正在听 · 说完自动执行", "en": "Listening · Runs automatically", "ja": "音声入力中 · 自動実行", "ko": "듣는 중 · 자동 실행"},
+    "voice.startFail": {"zh-Hans": "语音启动失败：%@", "en": "Voice start failed: %@", "ja": "音声の開始に失敗：%@", "ko": "음성 시작 실패: %@"},
+    "voice.stopped": {"zh-Hans": "语音已停止", "en": "Voice stopped", "ja": "音声を停止しました", "ko": "음성 중지됨"},
+    "voice.executed": {"zh-Hans": "语音已执行 · %@", "en": "Voice executed · %@", "ja": "音声を実行 · %@", "ko": "음성 실행 · %@"},
+
+    "hand.left": {"zh-Hans": "左手", "en": "Left hand", "ja": "左手", "ko": "왼손"},
+    "hand.right": {"zh-Hans": "右手", "en": "Right hand", "ja": "右手", "ko": "오른손"},
+    "hand.any": {"zh-Hans": "手", "en": "Hand", "ja": "手", "ko": "손"},
+
+    "marker.readError": {"zh-Hans": "读取失败：%@", "en": "Read failed: %@", "ja": "読み込み失敗：%@", "ko": "읽기 실패: %@"},
+    "studio.generateFail": {"zh-Hans": "生成失败：%@", "en": "Generation failed: %@", "ja": "生成に失敗：%@", "ko": "생성 실패: %@"},
+
+    "gesture.status.aim": {
+        "zh-Hans": "%@指尖对准桌面 · 捏合唤出菜单（置信度 %@）",
+        "en": "%@ pointing at table · Pinch to open menu (confidence %@)",
+        "ja": "%@の指先をテーブルに · つまんでメニューを表示（信頼度 %@）",
+        "ko": "%@ 손끝이 테이블을 가리킴 · 집아 메뉴 열기 (신뢰도 %@)",
+    },
+    "gesture.status.aimPoint": {
+        "zh-Hans": "%@指尖对准落点 · 悬停 3D 菜单捏合确认（置信度 %@）",
+        "en": "%@ pointing at target · Hover 3D menu and pinch (confidence %@)",
+        "ja": "%@の指先を配置位置に · 3Dメニューで確定（信頼度 %@）",
+        "ko": "%@ 손끝이 배치 지점을 가리킴 · 3D 메뉴에서 확인 (신뢰도 %@)",
+    },
+    "gesture.status.handLeft": {
+        "zh-Hans": "手已离开 · 圆盘定格，悬停 3D 菜单捏合确认",
+        "en": "Hand left · Disc held, hover 3D menu and pinch to confirm",
+        "ja": "手が画面外へ · 円盤を固定、3Dメニューで確定",
+        "ko": "손이 나감 · 원반 고정, 3D 메뉴에서 확인",
+    },
+    "gesture.status.hover": {
+        "zh-Hans": "%@悬停「%@」· 捏合选择",
+        "en": "%@ hovering \"%@\" · Pinch to select",
+        "ja": "%@が「%@」にホバー · つまんで選択",
+        "ko": "%@이(가) \"%@\" 위에 · 집아 선택",
+    },
+    "gesture.status.dwell": {
+        "zh-Hans": "%@停留「%@」· 捏合选择",
+        "en": "%@ dwelling on \"%@\" · Pinch to select",
+        "ja": "%@が「%@」に停留 · つまんで選択",
+        "ko": "%@이(가) \"%@\"에 머무름 · 집아 선택",
+    },
+    "gesture.status.dwellPending": {
+        "zh-Hans": "%@停留确认「%@」中…",
+        "en": "%@ confirming \"%@\"…",
+        "ja": "%@が「%@」を確認中…",
+        "ko": "%@이(가) \"%@\" 확인 중…",
+    },
+    "gesture.status.hoverMenu": {
+        "zh-Hans": "%@悬停按钮捏合选择 · 空白处捏合收起",
+        "en": "%@ hover a button and pinch · Pinch empty space to close",
+        "ja": "%@ボタンにホバーしてつまむ · 空白をつまんで閉じる",
+        "ko": "%@ 버튼에 올리고 집기 · 빈 곳을 집어 닫기",
+    },
+    "gesture.status.menuOpen": {
+        "zh-Hans": "%@已唤出 3D 菜单 · 悬停按钮捏合选择，空白处捏合收起",
+        "en": "%@ opened 3D menu · Hover and pinch, or pinch empty space to close",
+        "ja": "%@が3Dメニューを表示 · ホバーして選択、空白で閉じる",
+        "ko": "%@이(가) 3D 메뉴 열기 · 올려 선택, 빈 곳에서 닫기",
+    },
+    "gesture.status.menuClose": {
+        "zh-Hans": "%@收起 3D 菜单 · 再捏合可唤出",
+        "en": "%@ closed 3D menu · Pinch again to reopen",
+        "ja": "%@が3Dメニューを閉じた · もう一度つまんで表示",
+        "ko": "%@이(가) 3D 메뉴 닫기 · 다시 집어 열기",
+    },
+    "gesture.status.hitMiss": {
+        "zh-Hans": "菜单命中测试偏移",
+        "en": "Menu hit test offset",
+        "ja": "メニュー命中テストのズレ",
+        "ko": "메뉴 히트 테스트 오프셋",
+    },
+    "gesture.status.enabled": {
+        "zh-Hans": "手势已开 · 捏合唤出菜单，指向放人，触碰人物",
+        "en": "Gesture on · Pinch for menu, point to place, touch character",
+        "ja": "ジェスチャー有効 · つまんでメニュー、指さしで配置、タッチで操作",
+        "ko": "제스처 켜짐 · 집어 메뉴, 가리켜 배치, 캐릭터 터치",
+    },
+    "gesture.status.touchChar": {
+        "zh-Hans": "%@触碰人物 · 捏合唤出旋转/移动/跳舞/走动菜单",
+        "en": "%@ touching character · Pinch for rotate/move/dance/walk menu",
+        "ja": "%@がキャラにタッチ · つまんで回転/移動/ダンス/歩行メニュー",
+        "ko": "%@ 캐릭터 터치 · 집아 회전/이동/춤/걷기 메뉴",
+    },
+    "gesture.status.rotating": {
+        "zh-Hans": "%@旋转人物中 · 捏合完成",
+        "en": "%@ rotating character · Pinch to finish",
+        "ja": "%@がキャラを回転中 · つまんで完了",
+        "ko": "%@ 캐릭터 회전 중 · 집아 완료",
+    },
+    "gesture.status.moving": {
+        "zh-Hans": "%@移动人物中 · 捏合完成",
+        "en": "%@ moving character · Pinch to finish",
+        "ja": "%@がキャラを移動中 · つまんで完了",
+        "ko": "%@ 캐릭터 이동 중 · 집아 완료",
+    },
+    "gesture.status.doneRotate": {
+        "zh-Hans": "%@已完成旋转人物 · 悬停动作捏合选择",
+        "en": "%@ finished rotating · Hover an action and pinch",
+        "ja": "%@が回転を完了 · 動作にホバーして選択",
+        "ko": "%@ 회전 완료 · 동작에 올려 선택",
+    },
+    "gesture.status.doneMove": {
+        "zh-Hans": "%@已完成移动人物 · 悬停动作捏合选择",
+        "en": "%@ finished moving · Hover an action and pinch",
+        "ja": "%@が移動を完了 · 動作にホバーして選択",
+        "ko": "%@ 이동 완료 · 동작에 올려 선택",
+    },
+    "gesture.status.scanSurface": {
+        "zh-Hans": "%@指尖已识别 · 缓慢移动手机扫描桌面或地面",
+        "en": "%@ fingertip detected · Move slowly to scan table or floor",
+        "ja": "%@の指先を検出 · ゆっくり動かしてテーブル/床をスキャン",
+        "ko": "%@ 손끝 인식 · 천천히 움직여 테이블/바닥 스캔",
+    },
+    "gesture.status.pinch": {
+        "zh-Hans": "%@捏合「%@」",
+        "en": "%@ pinched \"%@\"",
+        "ja": "%@が「%@」をつまんだ",
+        "ko": "%@이(가) \"%@\" 집음",
+    },
+    "gesture.status.hintRotate": {
+        "zh-Hans": "%@左右移动指尖旋转人物 · 捏合完成",
+        "en": "%@ move fingertip sideways to rotate · Pinch to finish",
+        "ja": "%@指先を左右に動かして回転 · つまんで完了",
+        "ko": "%@ 손끝을 좌우로 움직여 회전 · 집아 완료",
+    },
+    "gesture.status.hintMove": {
+        "zh-Hans": "%@拖动指尖移动人物 · 捏合完成",
+        "en": "%@ drag fingertip to move · Pinch to finish",
+        "ja": "%@指先をドラッグして移動 · つまんで完了",
+        "ko": "%@ 손끝을 드래그해 이동 · 집아 완료",
+    },
+    "gesture.status.tapDance": {
+        "zh-Hans": "%@触碰人物 · 已触发跳舞",
+        "en": "%@ touched character · Dance started",
+        "ja": "%@がキャラにタッチ · ダンスを開始",
+        "ko": "%@ 캐릭터 터치 · 춤 시작",
+    },
+    "gesture.status.tapWalkStart": {
+        "zh-Hans": "%@触碰人物 · 开始走动",
+        "en": "%@ touched character · Walking started",
+        "ja": "%@がキャラにタッチ · 歩行を開始",
+        "ko": "%@ 캐릭터 터치 · 걷기 시작",
+    },
+    "gesture.status.tapWalkStop": {
+        "zh-Hans": "%@触碰人物 · 停止走动",
+        "en": "%@ touched character · Walking stopped",
+        "ja": "%@がキャラにタッチ · 歩行を停止",
+        "ko": "%@ 캐릭터 터치 · 걷기 중지",
+    },
+    "gesture.status.pinchStopDance": {
+        "zh-Hans": "%@捏合「停舞」· 已回到待机",
+        "en": "%@ pinched \"Stop Dance\" · Back to idle",
+        "ja": "%@が「ダンス停止」をつまんだ · 待機へ",
+        "ko": "%@이(가) \"춤 정지\" 집음 · 대기로 복귀",
+    },
+    "gesture.status.pinchSpin": {
+        "zh-Hans": "%@捏合「转一圈」",
+        "en": "%@ pinched \"Spin\"",
+        "ja": "%@が「一回り」をつまんだ",
+        "ko": "%@이(가) \"회전\" 집음",
+    },
+    "gesture.status.pinchLook": {
+        "zh-Hans": "%@捏合「看向我」",
+        "en": "%@ pinched \"Look at Me\"",
+        "ja": "%@が「こちらを見る」をつまんだ",
+        "ko": "%@이(가) \"나를 보기\" 집음",
+    },
+    "gesture.status.pinchGreet": {
+        "zh-Hans": "%@捏合「打招呼」",
+        "en": "%@ pinched \"Greet\"",
+        "ja": "%@が「挨拶」をつまんだ",
+        "ko": "%@이(가) \"인사\" 집음",
+    },
+    "gesture.status.pinchScale": {
+        "zh-Hans": "%@捏合「%@」· 当前 %@×",
+        "en": "%@ pinched \"%@\" · Now %@×",
+        "ja": "%@が「%@」をつまんだ · 現在 %@倍",
+        "ko": "%@이(가) \"%@\" 집음 · 현재 %@배",
+    },
+    "gesture.status.noPoint": {
+        "zh-Hans": "还没对准落点 · 举起手让指尖对准桌面或地面",
+        "en": "No target yet · Raise your hand and point at a table or floor",
+        "ja": "配置位置が未定 · 手を上げてテーブル/床を指してください",
+        "ko": "대상 없음 · 손을 들어 테이블/바닥을 가리키세요",
+    },
+    "gesture.status.addedRoute": {
+        "zh-Hans": "已加入路线（%@ 点）· 继续指向或捏合「取消」",
+        "en": "Added to route (%@ pts) · Keep pointing or pinch \"Cancel\"",
+        "ja": "ルートに追加（%@ 点）· 指さしを続けるか「キャンセル」",
+        "ko": "경로에 추가 (%@점) · 계속 가리키거나 \"취소\" 집기",
+    },
+    "gesture.status.placed": {
+        "zh-Hans": "%@确认放置 · 已放到指尖位置",
+        "en": "%@ confirmed placement · Placed at fingertip",
+        "ja": "%@が配置を確定 · 指先の位置に配置しました",
+        "ko": "%@ 배치 확인 · 손끝 위치에 배치됨",
+    },
+    "gesture.status.hintPlace": {
+        "zh-Hans": "手势放置：食指指向落点，悬停 3D 菜单捏合确认",
+        "en": "Gesture placement: Point with index finger, hover 3D menu and pinch",
+        "ja": "ジェスチャー配置：人差し指で位置を指し、3Dメニューで確定",
+        "ko": "제스처 배치: 검지로 지점을 가리키고 3D 메뉴에서 확인",
+    },
+    "gesture.status.modeHint": {
+        "zh-Hans": "手势：捏合唤出/收起 3D 菜单 · 指向落点放人 · 触碰人物选动作",
+        "en": "Gesture: Pinch to toggle 3D menu · Point to place · Touch character for actions",
+        "ja": "ジェスチャー：つまんで3Dメニュー開閉 · 指さしで配置 · タッチで動作",
+        "ko": "제스처: 집어 3D 메뉴 열기/닫기 · 가리켜 배치 · 터치로 동작",
+    },
+    "gesture.status.placedHint": {
+        "zh-Hans": "已用手势放好 · 再开手势可换个位置",
+        "en": "Placed by gesture · Enable gesture again to move",
+        "ja": "ジェスチャーで配置済み · 再度有効化で位置変更",
+        "ko": "제스처로 배치됨 · 다시 켜서 위치 변경",
+    },
+
+    # --- 拍照造角色 / 面部动捕服务状态 ---
+    "service.mocapIdle": {"zh-Hans": "录一段正脸视频（5–10 秒）", "en": "Record a 5–10 s front-facing video", "ja": "5〜10秒の正面動画を撮影", "ko": "5~10초 정면 영상 촬영"},
+    "service.uploadingVideo": {"zh-Hans": "正在上传视频", "en": "Uploading video", "ja": "動画をアップロード中", "ko": "동영상 업로드 중"},
+    "service.gnmFitting": {"zh-Hans": "GNM 拟合中", "en": "Fitting with GNM", "ja": "GNM で推定中", "ko": "GNM 추정 중"},
+    "service.downloadingMocap": {"zh-Hans": "正在下载动捕模型", "en": "Downloading mocap model", "ja": "モーキャプモデルをダウンロード中", "ko": "모션캡처 모델 다운로드 중"},
+    "service.mocapDone": {"zh-Hans": "动捕完成", "en": "Mocap complete", "ja": "モーキャプ完了", "ko": "모션캡처 완료"},
+    "service.photoIdle": {"zh-Hans": "选一张正面全身照", "en": "Choose a front full-body photo", "ja": "正面の全身写真を選択", "ko": "정면 전신 사진 선택"},
+    "service.uploadingPhoto": {"zh-Hans": "正在上传照片", "en": "Uploading photo", "ja": "写真をアップロード中", "ko": "사진 업로드 중"},
+    "service.generating": {"zh-Hans": "生成中", "en": "Generating", "ja": "生成中", "ko": "생성 중"},
+    "service.downloadingModel": {"zh-Hans": "正在下载模型", "en": "Downloading model", "ja": "モデルをダウンロード中", "ko": "모델 다운로드 중"},
+    "service.generateDone": {"zh-Hans": "生成完成", "en": "Generation complete", "ja": "生成完了", "ko": "생성 완료"},
+    "service.failed": {"zh-Hans": "失败：%@", "en": "Failed: %@", "ja": "失敗：%@", "ko": "실패: %@"},
+    "service.badEndpoint": {"zh-Hans": "服务地址不合法", "en": "Invalid service URL", "ja": "サーバーアドレスが不正です", "ko": "서버 주소가 올바르지 않습니다"},
+    "service.queued": {"zh-Hans": "排队中", "en": "Queued", "ja": "待機中", "ko": "대기 중"},
+    "service.noJobID": {"zh-Hans": "服务没有返回任务号", "en": "Service returned no job ID", "ja": "サーバーからジョブIDが返りませんでした", "ko": "서버가 작업 ID를 반환하지 않았습니다"},
+    "service.noModelURL": {"zh-Hans": "任务完成但没有模型地址", "en": "Job finished without a model URL", "ja": "完了しましたがモデルURLがありません", "ko": "작업은 완료됐지만 모델 주소가 없습니다"},
+    "service.serverMocapFail": {"zh-Hans": "服务端动捕失败", "en": "Server mocap failed", "ja": "サーバー側のモーキャプに失敗しました", "ko": "서버 모션캡처 실패"},
+    "service.serverGenerateFail": {"zh-Hans": "服务端生成失败", "en": "Server generation failed", "ja": "サーバー側の生成に失敗しました", "ko": "서버 생성 실패"},
+    "service.timeout": {"zh-Hans": "等待超时，服务可能还在排队", "en": "Timed out; service may still be queued", "ja": "タイムアウト。サービスがまだ待機中の可能性があります", "ko": "시간 초과, 서버가 아직 대기 중일 수 있습니다"},
+    "service.httpStatus": {"zh-Hans": "服务返回 %d", "en": "Service returned %d", "ja": "サーバー応答 %d", "ko": "서버 응답 %d"},
+    "service.photoEncodeFail": {"zh-Hans": "照片编码失败", "en": "Failed to encode photo", "ja": "写真のエンコードに失敗しました", "ko": "사진 인코딩 실패"},
+}
+
+
+def quote(s: str) -> str:
+    return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def write_strings(path: Path, table: dict, lang: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = ["/* Generated by tools/gen_localization.py — do not edit by hand */", ""]
+    for key, per_lang in table.items():
+        val = per_lang[lang]
+        lines.append(f'"{quote(key)}" = "{quote(val)}";')
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def main() -> None:
+    for lang in ("zh-Hans", "en", "ja", "ko"):
+        write_strings(ROOT / f"{lang}.lproj" / "InfoPlist.strings", INFOPLIST, lang)
+        write_strings(ROOT / f"{lang}.lproj" / "Localizable.strings", L10N, lang)
+        print(f"generated {lang}: {len(INFOPLIST)} InfoPlist + {len(L10N)} Localizable keys")
+
+
+if __name__ == "__main__":
+    main()

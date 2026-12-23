@@ -7,7 +7,7 @@ import SwiftUI
 /// 因此模型走自建低模，文件名、骨骼动画、朝向都集中在这里，方便替换。
 enum YinYueProfile {
 
-    static let displayName = "安娜丝塔夏"
+    static var displayName: String { L10n.tr("profile.name") }
     static let modelName = "yinyue"
     /// 银月的真骨骼资产：CI 里用 Meshy 真网格 + 重做后的干净贴图，
     /// 生成带 UsdSkel 骨骼与待机动画的 USDZ。这是默认的 3D 角色。
@@ -58,7 +58,7 @@ enum YinYueProfile {
         billboardSideRight: "side_right",
         billboardBack: "back",
     ]
-    static let originNote = "角色：安娜丝塔夏 · 动作：IRIS OUT"
+    static var originNote: String { L10n.tr("profile.origin") }
 
     /// 现实世界里的高度（米）。桌面微缩场景用 0.22–0.25，真人等高改 1.62。
     static let realWorldHeight: Float = 0.24
@@ -75,15 +75,10 @@ enum YinYueProfile {
     static let moonlight = Color(red: 0.58, green: 0.72, blue: 0.96)
 
     /// 台词：短、冷、留白。她不是卖萌角色，多一个字都出戏。
-    static let lines: [String] = [
-        "……此处灵气稀薄，倒还干净。",
-        "你盯着我作甚？",
-        "这张桌子，比我想的整齐。",
-        "有人来了。……我不喜欢这样。",
-        "天色暗了。你还不走？",
-        "把手伸过来。只准这一次。",
-        "别把杯子放在我脚边。"
-    ]
+    /// 按当前语言从 `.strings` 取，保证切换语言后气泡台词立刻跟随。
+    static var lines: [String] {
+        (1...7).map { L10n.tr("line.\($0)") }
+    }
 
     static func randomLine() -> String {
         lines.randomElement() ?? "……"

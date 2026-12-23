@@ -17,7 +17,7 @@ struct PhotoToCharacterSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 18) {
-                Text("拍一张正面全身照，服务端会把它重建成带骨骼的角色，回来后直接站到你的桌上。")
+                Text(L10n.tr("photo.desc"))
                     .font(.system(size: 14))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -32,7 +32,7 @@ struct PhotoToCharacterSheet: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("服务地址").font(.system(size: 12, weight: .medium))
+                    Text(L10n.tr("photo.server")).font(.system(size: 12, weight: .medium))
                     TextField("http://192.168.1.10:8000", text: $endpointText)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -44,11 +44,11 @@ struct PhotoToCharacterSheet: View {
                 }
 
                 HStack(spacing: 10) {
-                    button("拍照", icon: "camera.fill") {
+                    button(L10n.tr("photo.take"), icon: "camera.fill") {
                         service.endpoint = endpointText
                         showsCamera = true
                     }
-                    button("从相册选", icon: "photo.on.rectangle") {
+                    button(L10n.tr("photo.library"), icon: "photo.on.rectangle") {
                         service.endpoint = endpointText
                         showsLibrary = true
                     }
@@ -59,11 +59,11 @@ struct PhotoToCharacterSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(20)
-            .navigationTitle("拍照造角色")
+            .navigationTitle(L10n.tr("photo.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L10n.tr("common.close")) { dismiss() }
                 }
             }
             .onAppear { endpointText = service.endpoint }

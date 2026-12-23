@@ -61,8 +61,11 @@ def main():
     stage = Usd.Stage.Open(str(USDZ))
     anim = next(p for p in stage.Traverse() if p.IsA(UsdSkel.Animation))
     rot_attr = anim.GetAttribute("rotations")
-    base_times = sorted(rot_attr.GetTimeSamples())
-    assert int(base_times[-1]) == 573, f"unexpected last frame {base_times[-1]}"
+    all_times = sorted(rot_attr.GetTimeSamples())
+    # Idempotent: if a previous wave is already baked, drop its frames and re-bake
+    # from the authoritative 1-573 base so the script can be re-run safely.
+    base_times = [f for f in all_times if f <= 573]
+    assert int(base_times[-1]) == 573, f"unexpected last base frame {base_times[-1]}"
     r1 = rot_attr.Get(1.0)
     n = len(r1)
 
@@ -71,7 +74,8 @@ def main():
     for name in SAMPLED:
         attr = anim.GetAttribute(name)
         if attr:
-            values[name] = [(float(f), attr.Get(f)) for f in base_times]
+            times = [f for f in sorted(attr.GetTimeSamples()) if f <= 573]
+            values[name] = [(float(f), attr.Get(f)) for f in times]
 
     n_frames = WAVE_END - WAVE_START + 1
     for k in range(n_frames):
@@ -83,14 +87,16 @@ def main():
         swing = math.sin(2.0 * math.pi * 3.0 * t) * env
 
         new_r = list(base_rm)
-        # Raise right upper arm out to the side and up (verified via FK: -Z is up, -X is her right).
-        new_r[J_ARM_R] = new_r[J_ARM_R] * delta((0, 0, 1), -72.0 * env)
-        # Small natural shoulder lift.
-        new_r[J_SHOULDER_R] = new_r[J_SHOULDER_R] * delta((0, 0, 1), -10.0 * env)
-        # Bend elbow up so the hand rises above head level, and wave side to side.
-        new_r[J_ELBOW_R] = new_r[J_ELBOW_R] * delta((1, 0, 0), (-58.0 + 16.0 * swing) * env)
-        # Lively wrist sway.
-        new_r[J_WRIST_R] = new_r[J_WRIST_R] * delta((0, 0, 1), 16.0 * swing * env)
+        # Natural friendly wave (verified by rendering frames 574-618 in Blender):
+        # small shoulder lift, upper arm out to the side (-55 deg around local Z),
+        # elbow bent up ~88 deg so the forearm rises and the hand sits beside the head,
+        # with a gentle side-to-side sway on the elbow and wrist.
+        # The previous -72 arm / -58 elbow combination left the arm straight out
+        # horizontally (T-pose-like), which looked stiff and unnatural.
+        new_r[J_SHOULDER_R] = new_r[J_SHOULDER_R] * delta((0, 0, 1), -6.0 * env)
+        new_r[J_ARM_R] = new_r[J_ARM_R] * delta((0, 0, 1), -55.0 * env)
+        new_r[J_ELBOW_R] = new_r[J_ELBOW_R] * delta((1, 0, 0), (-88.0 + 14.0 * swing) * env)
+        new_r[J_WRIST_R] = new_r[J_WRIST_R] * delta((0, 0, 1), 22.0 * swing * env)
 
         for name in SAMPLED:
             if name != "rotations":

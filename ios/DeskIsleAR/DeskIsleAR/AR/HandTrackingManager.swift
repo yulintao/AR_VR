@@ -509,10 +509,10 @@ final class HandTrackingManager {
 
         let handName: String
         switch observation.chirality {
-        case .left: handName = "左手"
-        case .right: handName = "右手"
-        case .unknown: handName = "手"
-        @unknown default: handName = "手"
+        case .left: handName = L10n.tr("hand.left")
+        case .right: handName = L10n.tr("hand.right")
+        case .unknown: handName = L10n.tr("hand.any")
+        @unknown default: handName = L10n.tr("hand.any")
         }
 
         return HandSample(

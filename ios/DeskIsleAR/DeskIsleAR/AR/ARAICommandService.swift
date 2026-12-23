@@ -45,12 +45,13 @@ enum ARAICommandService {
             return (ai, "AI·FoundationModels")
         }
 
-        // 兜底：本地关键词解析。
+        // 兜底：本地关键词解析（中/英/日/韩）。
         guard let fallback = ARCommandBus.parseKeywords(trimmed) else {
             return (nil, "AI")
         }
-        ARCommandBus.shared.dispatch(fallback, source: "AI·关键词")
-        return (fallback, "AI·关键词")
+        let source = L10n.tr("ai.keywordFallback")
+        ARCommandBus.shared.dispatch(fallback, source: source)
+        return (fallback, source)
     }
 
     @available(iOS 26.0, *)
@@ -59,10 +60,10 @@ enum ARAICommandService {
         do {
             let session = LanguageModelSession(
                 instructions: """
-                你是 AR 角色「安娜丝塔夏」的指令解析器。把用户的中文或英文口语映射成下面之一：
+                你是 AR 角色「安娜丝塔夏」的指令解析器。把用户的中文、英文、日文或韩文口语映射成下面中文词之一：
                 跳舞、停止跳舞、走动、停止走动、沿路线走、清路线、左转、右转、转一圈、看向我、
                 左移、右移、向前、向后、变大、变小、打招呼、拍照、省电模式、重置、手势放置、扫描放置。
-                只输出最匹配的一个词，不要解释；闲聊或无法判断时输出 unknown。
+                只输出最匹配的一个中文词，不要解释；闲聊或无法判断时输出 unknown。
                 """
             )
             let response = try await session.respond(to: text)

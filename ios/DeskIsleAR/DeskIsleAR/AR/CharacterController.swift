@@ -743,14 +743,29 @@ final class CharacterController {
         move(by: rightVec * right + forwardVec * forward)
     }
 
+    /// 从旋转四元数取绕 Y 的偏航角（弧度）。锚点/yawPivot 都只做 Y 轴旋转。
+    static func yaw(from rotation: simd_quatf) -> Float {
+        2 * atan2(rotation.imag.y, rotation.real)
+    }
+
+    /// 纯逻辑：模型正面在局部 +Z，yawPivot 挂在带 modelFacingOffset 的锚点下，
+    /// 要让正面（世界朝向 = anchorYaw + pivotYaw）对准相机方位角，
+    /// pivot 的本地角必须扣掉锚点自身的偏航。
+    /// 直接把世界 cameraYaw 写进 pivot 会叠加锚点朝向，导致「看向我」背对人。
+    static func lookAtPivotYaw(cameraYaw: Float, anchorYaw: Float) -> Float {
+        cameraYaw - anchorYaw
+    }
+
     /// 按相机位置把角色转到正对观察者（「看向我」口令）。
     func lookAt(cameraTransform: simd_float4x4) {
-        guard let origin = worldPosition else { return }
+        guard let origin = worldPosition, let anchor = currentAnchor else { return }
         let camera = cameraTransform.translation
-        let yaw = atan2(camera.x - origin.x, camera.z - origin.z)
-        frontYaw = yaw
+        let cameraYaw = atan2(camera.x - origin.x, camera.z - origin.z)
+        let anchorYaw = Self.yaw(from: anchor.transform.rotation)
+        let facingYaw = Self.lookAtPivotYaw(cameraYaw: cameraYaw, anchorYaw: anchorYaw)
+        frontYaw = facingYaw
         manualYaw = 0
-        applyYaw(yaw)
+        applyYaw(facingYaw)
     }
 
     /// 语音/手势调整尺寸：缩放挂在 yawPivot 上，不跟骨骼动画、呼吸、root.scale 抢写。
@@ -912,10 +927,14 @@ final class CharacterController {
             let origin = worldPosition ?? anchor.transform.translation
             let camera = cameraTransform.translation
             let cameraYaw = atan2(camera.x - origin.x, camera.z - origin.z)
+            // 与 lookAt 一致：pivot 是带 modelFacingOffset 的锚点的子节点，
+            // 所以要扣掉锚点偏航，默认 3/4 角也是相对「正对相机」而言。
+            let anchorYaw = Self.yaw(from: anchor.transform.rotation)
+            let facingYaw = Self.lookAtPivotYaw(cameraYaw: cameraYaw, anchorYaw: anchorYaw)
             if frontYaw == nil {
                 // 正对镜头时赛璐璐贴图最像纸片，默认偏一个 3/4 角露出侧面厚度。
                 let showAngle = YinYueProfile.defaultThreeQuarterDegrees * Float.pi / 180
-                frontYaw = cameraYaw + showAngle
+                frontYaw = facingYaw + showAngle
             }
 
             // 巡逻时朝向交给动画层，这里不写，避免每帧被慢摆覆盖。
@@ -926,7 +945,7 @@ final class CharacterController {
             // rotate() 直写 applyYaw，不受这里早退影响。
             guard !isDancing else { return }
 
-            var yaw = (frontYaw ?? cameraYaw) + manualYaw
+            var yaw = (frontYaw ?? facingYaw) + manualYaw
             let now = CACurrentMediaTime()
             let t = Float(now - billboardStartedAt)
             let nod = now < speakUntil ? sin(Float(now) * 6.0) * 0.010 : 0

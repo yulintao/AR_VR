@@ -20,12 +20,12 @@ final class PhotoCharacterService: ObservableObject {
 
         var text: String {
             switch self {
-            case .idle: return "选一张正面全身照"
-            case .uploading: return "正在上传照片"
-            case .generating(let s): return s.isEmpty ? "生成中" : s
-            case .downloading: return "正在下载模型"
-            case .done: return "生成完成"
-            case .failed(let m): return "失败：\(m)"
+            case .idle: return L10n.tr("service.photoIdle")
+            case .uploading: return L10n.tr("service.uploadingPhoto")
+            case .generating(let s): return s.isEmpty ? L10n.tr("service.generating") : s
+            case .downloading: return L10n.tr("service.downloadingModel")
+            case .done: return L10n.tr("service.generateDone")
+            case .failed(let m): return String(format: L10n.tr("service.failed"), m)
             }
         }
 
@@ -59,13 +59,13 @@ final class PhotoCharacterService: ObservableObject {
     /// 主流程：上传 → 轮询 → 下载。整个过程最多等 10 分钟。
     func generate(from image: UIImage) async {
         guard let base = URL(string: endpoint) else {
-            stage = .failed("服务地址不合法")
+            stage = .failed(L10n.tr("service.badEndpoint"))
             return
         }
         stage = .uploading
         do {
             let jobID = try await upload(image, to: base)
-            stage = .generating("排队中")
+            stage = .generating(L10n.tr("service.queued"))
             let remote = try await poll(jobID, base: base)
             stage = .downloading
             let local = try await download(remote, fileName: "generated-\(jobID).usdz")
@@ -79,7 +79,7 @@ final class PhotoCharacterService: ObservableObject {
 
     private func upload(_ image: UIImage, to base: URL) async throws -> String {
         guard let jpeg = image.jpegData(compressionQuality: 0.9) else {
-            throw FlowError.message("照片编码失败")
+            throw FlowError.message(L10n.tr("service.photoEncodeFail"))
         }
         var request = URLRequest(url: base.appendingPathComponent("generate"))
         request.httpMethod = "POST"
@@ -98,7 +98,7 @@ final class PhotoCharacterService: ObservableObject {
         try check(response)
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let jobID = obj["job_id"] as? String else {
-            throw FlowError.message("服务没有返回任务号")
+            throw FlowError.message(L10n.tr("service.noJobID"))
         }
         return jobID
     }
@@ -118,16 +118,16 @@ final class PhotoCharacterService: ObservableObject {
             case "done":
                 guard let urlString = obj["usdz_url"] as? String,
                       let url = URL(string: urlString, relativeTo: base) else {
-                    throw FlowError.message("任务完成但没有模型地址")
+                    throw FlowError.message(L10n.tr("service.noModelURL"))
                 }
                 return url
             case "failed":
-                throw FlowError.message(obj["error"] as? String ?? "服务端生成失败")
+                throw FlowError.message(obj["error"] as? String ?? L10n.tr("service.serverGenerateFail"))
             default:
-                stage = .generating(progress.isEmpty ? "生成中" : progress)
+                stage = .generating(progress.isEmpty ? L10n.tr("service.generating") : progress)
             }
         }
-        throw FlowError.message("等待超时，服务可能还在排队")
+        throw FlowError.message(L10n.tr("service.timeout"))
     }
 
     private func download(_ url: URL, fileName: String) async throws -> URL {
@@ -147,7 +147,7 @@ final class PhotoCharacterService: ObservableObject {
     private func check(_ response: URLResponse) throws {
         guard let http = response as? HTTPURLResponse else { return }
         guard (200..<300).contains(http.statusCode) else {
-            throw FlowError.message("服务返回 \(http.statusCode)")
+            throw FlowError.message(String(format: L10n.tr("service.httpStatus"), http.statusCode))
         }
     }
 

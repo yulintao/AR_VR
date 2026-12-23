@@ -23,7 +23,7 @@ struct MarkerScanView: View {
             VStack(spacing: 18) {
                 preview
 
-                Text("选一张你手边能看到的图，用尺子量出它的实际宽度。角色会站在这张图的位置上。")
+                Text(L10n.tr("marker.desc"))
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -31,7 +31,7 @@ struct MarkerScanView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("图片实际宽度")
+                        Text(L10n.tr("marker.width"))
                             .font(.system(size: 13, weight: .medium))
                         Spacer()
                         Text(String(format: "%.0f cm", widthCM))
@@ -54,7 +54,8 @@ struct MarkerScanView: View {
 
                 VStack(spacing: 10) {
                     PhotosPicker(selection: $pick, matching: .images) {
-                        Label(image == nil ? "选择参考图" : "换一张", systemImage: "photo.on.rectangle")
+                        Label(image == nil ? L10n.tr("marker.pick") : L10n.tr("marker.change"),
+                              systemImage: "photo.on.rectangle")
                             .font(.system(size: 15, weight: .medium))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
@@ -66,7 +67,7 @@ struct MarkerScanView: View {
                         onConfirm(image, CGFloat(widthCM / 100))
                         dismiss()
                     } label: {
-                        Text(loading ? "读取中…" : "开始扫描")
+                        Text(loading ? L10n.tr("marker.loading") : L10n.tr("marker.start"))
                             .font(.system(size: 15, weight: .semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 15)
@@ -80,11 +81,11 @@ struct MarkerScanView: View {
                 .padding(.bottom, 8)
             }
             .padding(.top, 12)
-            .navigationTitle("扫图放置")
+            .navigationTitle(L10n.tr("marker.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button(L10n.tr("common.cancel")) { dismiss() }
                 }
             }
             .onChange(of: pick) { _, newValue in
@@ -122,19 +123,19 @@ struct MarkerScanView: View {
         do {
             guard let data = try await item.loadTransferable(type: Data.self),
                   let decoded = UIImage(data: data) else {
-                errorText = "读不到这张图，换一张试试"
+                errorText = L10n.tr("marker.readFail")
                 return
             }
             // 先过一遍规整化：太小、带透明通道的图 ARKit 提不到特征点，
             // 在这里就给出明确的失败提示，而不是等用户举着手机干瞪眼。
             guard ImageTrackingManager.normalizedCGImage(from: decoded) != nil else {
-                errorText = "这张图太小或对比度太低，建议边长 200pt 以上、纹理清楚的图"
+                errorText = L10n.tr("marker.tooSmall")
                 image = nil
                 return
             }
             image = decoded
         } catch {
-            errorText = "读取失败：\(error.localizedDescription)"
+            errorText = String(format: L10n.tr("marker.readError"), error.localizedDescription)
         }
     }
 }

@@ -26,7 +26,7 @@ final class ARSpeechBubble {
         hide()
         guard let cgImage = Self.image(user: user, reply: reply) else { return }
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("speech.bubble.png")
+            .appendingPathComponent("speech.bubble.\(L10n.resolved).png")
         guard let data = UIImage(cgImage: cgImage).pngData(),
               (try? data.write(to: url, options: .atomic)) != nil,
               let texture = try? TextureResource.load(contentsOf: url) else { return }
@@ -133,8 +133,8 @@ final class ARSpeechBubble {
                 reply.draw(in: CGRect(x: 44, y: 74, width: 632, height: 212),
                            withAttributes: replyAttrs)
             } else {
-                ("你：" + user).draw(in: CGRect(x: 44, y: 40, width: 632, height: 46),
-                                    withAttributes: userAttrs)
+                (L10n.tr("bubble.you") + user).draw(in: CGRect(x: 44, y: 40, width: 632, height: 46),
+                                                    withAttributes: userAttrs)
                 reply.draw(in: CGRect(x: 44, y: 108, width: 632, height: 178),
                            withAttributes: replyAttrs)
             }

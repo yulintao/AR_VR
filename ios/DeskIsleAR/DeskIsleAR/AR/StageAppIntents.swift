@@ -6,10 +6,11 @@ import Foundation
 /// 用 iOS 16+ 的 App Intents（无需 SiriKit 授权、也无需特殊 entitlement），
 /// 用户在 Siri 里说「让安娜丝塔夏跳舞」「让安娜丝塔夏走动」等即可触发。
 /// 指令经 ARVoiceBridge → ARCommandBus → ARStageController 落到正在运行的 AR 场景。
+/// 标题/描述/短标题走 Localizable.strings（中/英/日/韩），Siri 短语同时收录四种语言。
 
 struct StageDanceIntent: AppIntent {
-    static let title: LocalizedStringResource = "让安娜丝塔夏跳舞"
-    static let description = IntentDescription("让 AR 里的安娜丝塔夏跳一段 IRIS OUT")
+    static let title: LocalizedStringResource = "intent.dance.title"
+    static let description = IntentDescription("intent.dance.desc")
     static let openAppWhenRun = true
 
     func perform() async throws -> some IntentResult {
@@ -19,8 +20,8 @@ struct StageDanceIntent: AppIntent {
 }
 
 struct StageWalkIntent: AppIntent {
-    static let title: LocalizedStringResource = "让安娜丝塔夏走动"
-    static let description = IntentDescription("切换安娜丝塔夏原地走动")
+    static let title: LocalizedStringResource = "intent.walk.title"
+    static let description = IntentDescription("intent.walk.desc")
     static let openAppWhenRun = true
 
     func perform() async throws -> some IntentResult {
@@ -30,8 +31,8 @@ struct StageWalkIntent: AppIntent {
 }
 
 struct StageStopWalkIntent: AppIntent {
-    static let title: LocalizedStringResource = "让安娜丝塔夏停下"
-    static let description = IntentDescription("停止安娜丝塔夏走动")
+    static let title: LocalizedStringResource = "intent.stopWalk.title"
+    static let description = IntentDescription("intent.stopWalk.desc")
     static let openAppWhenRun = true
 
     func perform() async throws -> some IntentResult {
@@ -41,8 +42,8 @@ struct StageStopWalkIntent: AppIntent {
 }
 
 struct StageRotateLeftIntent: AppIntent {
-    static let title: LocalizedStringResource = "让安娜丝塔夏左转"
-    static let description = IntentDescription("把安娜丝塔夏向左转一点")
+    static let title: LocalizedStringResource = "intent.rotateLeft.title"
+    static let description = IntentDescription("intent.rotateLeft.desc")
     static let openAppWhenRun = true
 
     func perform() async throws -> some IntentResult {
@@ -52,8 +53,8 @@ struct StageRotateLeftIntent: AppIntent {
 }
 
 struct StageRotateRightIntent: AppIntent {
-    static let title: LocalizedStringResource = "让安娜丝塔夏右转"
-    static let description = IntentDescription("把安娜丝塔夏向右转一点")
+    static let title: LocalizedStringResource = "intent.rotateRight.title"
+    static let description = IntentDescription("intent.rotateRight.desc")
     static let openAppWhenRun = true
 
     func perform() async throws -> some IntentResult {
@@ -63,8 +64,8 @@ struct StageRotateRightIntent: AppIntent {
 }
 
 struct StageStopDanceIntent: AppIntent {
-    static let title: LocalizedStringResource = "让安娜丝塔夏别跳了"
-    static let description = IntentDescription("停止安娜丝塔夏跳舞")
+    static let title: LocalizedStringResource = "intent.stopDance.title"
+    static let description = IntentDescription("intent.stopDance.desc")
     static let openAppWhenRun = true
 
     func perform() async throws -> some IntentResult {
@@ -74,8 +75,8 @@ struct StageStopDanceIntent: AppIntent {
 }
 
 struct StageGreetIntent: AppIntent {
-    static let title: LocalizedStringResource = "让安娜丝塔夏打招呼"
-    static let description = IntentDescription("让安娜丝塔夏挥手打招呼并说话")
+    static let title: LocalizedStringResource = "intent.greet.title"
+    static let description = IntentDescription("intent.greet.desc")
     static let openAppWhenRun = true
 
     func perform() async throws -> some IntentResult {
@@ -85,8 +86,8 @@ struct StageGreetIntent: AppIntent {
 }
 
 struct StageLookAtMeIntent: AppIntent {
-    static let title: LocalizedStringResource = "让安娜丝塔夏看向我"
-    static let description = IntentDescription("把安娜丝塔夏转到正对镜头")
+    static let title: LocalizedStringResource = "intent.lookAtMe.title"
+    static let description = IntentDescription("intent.lookAtMe.desc")
     static let openAppWhenRun = true
 
     func perform() async throws -> some IntentResult {
@@ -96,8 +97,8 @@ struct StageLookAtMeIntent: AppIntent {
 }
 
 struct StageTurnAroundIntent: AppIntent {
-    static let title: LocalizedStringResource = "让安娜丝塔夏转一圈"
-    static let description = IntentDescription("让安娜丝塔夏平滑旋转一圈")
+    static let title: LocalizedStringResource = "intent.turnAround.title"
+    static let description = IntentDescription("intent.turnAround.desc")
     static let openAppWhenRun = true
 
     func perform() async throws -> some IntentResult {
@@ -107,8 +108,8 @@ struct StageTurnAroundIntent: AppIntent {
 }
 
 struct StageGestureIntent: AppIntent {
-    static let title: LocalizedStringResource = "开启安娜丝塔夏手势放置"
-    static let description = IntentDescription("打开或关闭 AR 手势交互")
+    static let title: LocalizedStringResource = "intent.gesture.title"
+    static let description = IntentDescription("intent.gesture.desc")
     static let openAppWhenRun = true
 
     func perform() async throws -> some IntentResult {
@@ -118,8 +119,8 @@ struct StageGestureIntent: AppIntent {
 }
 
 struct StageResetIntent: AppIntent {
-    static let title: LocalizedStringResource = "重置初心小岛"
-    static let description = IntentDescription("重置 AR 场景")
+    static let title: LocalizedStringResource = "intent.reset.title"
+    static let description = IntentDescription("intent.reset.desc")
     static let openAppWhenRun = true
 
     func perform() async throws -> some IntentResult {
@@ -131,11 +132,11 @@ struct StageResetIntent: AppIntent {
 /// 真正的 Siri 对话入口：用户随便说一句，Siri 把原句传进来，
 /// 角色在 AR 场景里用气泡回应，同时能听懂「跳舞/走动」这类口令。
 struct StageAskIntent: AppIntent {
-    static let title: LocalizedStringResource = "问安娜丝塔夏"
-    static let description = IntentDescription("对 AR 里的安娜丝塔夏说话，她会用气泡回应")
+    static let title: LocalizedStringResource = "intent.ask.title"
+    static let description = IntentDescription("intent.ask.desc")
     static let openAppWhenRun = true
 
-    @Parameter(title: "说的话")
+    @Parameter(title: "intent.ask.param")
     var utterance: String
 
     func perform() async throws -> some IntentResult {
@@ -144,62 +145,107 @@ struct StageAskIntent: AppIntent {
     }
 }
 
-/// Siri 快捷短语：安装 App 后系统会自动索引，说「嘿 Siri，让安娜丝塔夏跳舞」即可命中。
+/// Siri 快捷短语：安装 App 后系统会自动索引，中/英/日/韩四种说法都能命中。
 struct DeskIsleAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: StageDanceIntent(),
-            phrases: ["让\(.applicationName)跳舞", "\(.applicationName)跳个舞"],
-            shortTitle: "跳舞",
+            phrases: [
+                "让\(.applicationName)跳舞", "\(.applicationName)跳个舞",
+                "Dance with \(.applicationName)",
+                "\(.applicationName)にダンスを",
+                "\(.applicationName) 춤춰"
+            ],
+            shortTitle: "gesture.dance",
             systemImageName: "music.note"
         )
         AppShortcut(
             intent: StageWalkIntent(),
-            phrases: ["让\(.applicationName)走动", "\(.applicationName)走两步"],
-            shortTitle: "走动",
+            phrases: [
+                "让\(.applicationName)走动", "\(.applicationName)走两步",
+                "Make \(.applicationName) walk",
+                "\(.applicationName)を歩かせて",
+                "\(.applicationName) 걸어"
+            ],
+            shortTitle: "gesture.walk",
             systemImageName: "figure.walk"
         )
         AppShortcut(
             intent: StageStopWalkIntent(),
-            phrases: ["让\(.applicationName)停下", "\(.applicationName)别走"],
-            shortTitle: "停下",
+            phrases: [
+                "让\(.applicationName)停下", "\(.applicationName)别走",
+                "Stop \(.applicationName)",
+                "\(.applicationName)を止めて",
+                "\(.applicationName) 멈춰"
+            ],
+            shortTitle: "row.stopWalk",
             systemImageName: "stop.circle"
         )
         // App 最多索引 10 条 AppShortcut：左转/重置的 Intent 仍保留，可在「快捷指令」App 里调用。
         AppShortcut(
             intent: StageRotateRightIntent(),
-            phrases: ["让\(.applicationName)右转"],
-            shortTitle: "右转",
+            phrases: [
+                "让\(.applicationName)右转",
+                "Turn \(.applicationName) right",
+                "\(.applicationName)を右へ回して",
+                "\(.applicationName) 오른쪽으로 돌아"
+            ],
+            shortTitle: "intent.rotateRight.title",
             systemImageName: "arrow.turn.up.right"
         )
         AppShortcut(
             intent: StageStopDanceIntent(),
-            phrases: ["让\(.applicationName)别跳了", "\(.applicationName)停下跳舞"],
-            shortTitle: "别跳了",
+            phrases: [
+                "让\(.applicationName)别跳了", "\(.applicationName)停下跳舞",
+                "Stop \(.applicationName) dancing",
+                "\(.applicationName)のダンスを止めて",
+                "\(.applicationName) 춤 정지"
+            ],
+            shortTitle: "gesture.stopDance",
             systemImageName: "music.note.list"
         )
         AppShortcut(
             intent: StageGreetIntent(),
-            phrases: ["让\(.applicationName)打招呼", "\(.applicationName)挥个手"],
-            shortTitle: "打招呼",
+            phrases: [
+                "让\(.applicationName)打招呼", "\(.applicationName)挥个手",
+                "Have \(.applicationName) greet",
+                "\(.applicationName)に挨拶させて",
+                "\(.applicationName) 인사해"
+            ],
+            shortTitle: "gesture.greet",
             systemImageName: "hand.raised"
         )
         AppShortcut(
             intent: StageLookAtMeIntent(),
-            phrases: ["让\(.applicationName)看向我", "\(.applicationName)看着我"],
-            shortTitle: "看向我",
+            phrases: [
+                "让\(.applicationName)看向我", "\(.applicationName)看着我",
+                "Have \(.applicationName) look at me",
+                "\(.applicationName)にこちらを見させて",
+                "\(.applicationName) 나를 봐"
+            ],
+            shortTitle: "gesture.lookAtMe",
             systemImageName: "eyes"
         )
         AppShortcut(
             intent: StageTurnAroundIntent(),
-            phrases: ["让\(.applicationName)转一圈", "\(.applicationName)转个圈"],
-            shortTitle: "转一圈",
+            phrases: [
+                "让\(.applicationName)转一圈", "\(.applicationName)转个圈",
+                "Spin \(.applicationName)",
+                "\(.applicationName)を一回りさせて",
+                "\(.applicationName) 한 바퀴 돌아"
+            ],
+            shortTitle: "gesture.turnAround",
             systemImageName: "arrow.triangle.2.circlepath"
         )
         AppShortcut(
             intent: StageGestureIntent(),
-            phrases: ["开启\(.applicationName)手势放置"],
-            shortTitle: "手势放置",
+            phrases: [
+                "开启\(.applicationName)手势放置",
+                "Turn on \(.applicationName) gesture mode",
+                "\(.applicationName)のジェスチャー配置をオン",
+                "\(.applicationName) 제스처 켜줘"
+            ],
+            shortTitle: "gesture.place",
             systemImageName: "hand.point.up"
         )
         // 对话入口固定短语：Siri 说出后打开 App，把一句话交给应用内的 AI 口令框。
@@ -207,8 +253,13 @@ struct DeskIsleAppShortcuts: AppShortcutsProvider {
         // 想直接说整句话，可在「快捷指令」App 里用「问安娜丝塔夏」这个 Intent 传 utterance。
         AppShortcut(
             intent: StageAskIntent(),
-            phrases: ["跟\(.applicationName)说话", "问\(.applicationName)一句话"],
-            shortTitle: "对话",
+            phrases: [
+                "跟\(.applicationName)说话", "问\(.applicationName)一句话",
+                "Talk to \(.applicationName)",
+                "\(.applicationName)に話しかける",
+                "\(.applicationName)에게 말해"
+            ],
+            shortTitle: "intent.ask.title",
             systemImageName: "bubble.left.and.bubble.right"
         )
     }

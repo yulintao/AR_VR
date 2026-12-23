@@ -5,48 +5,70 @@ import Foundation
 /// 这里刻意用确定性的本地规则而不是联网服务：
 /// - Siri 短语触发后要立刻出气泡，不能有网络延迟；
 /// - 台词风格跟 `YinYueProfile.lines` 一致（短、冷、留白）；
-/// - UI 测试要能断言固定文案，不受随机或端侧模型加载影响。
+/// - UI 测试要能断言固定文案，不受随机或端侧模型加载影响；
+/// - 回应与闲聊关键词都走 `L10n`，支持简体中文 / 英文 / 日文 / 韩文。
 enum ARConversationService {
 
     /// 生成一句角色的回应。命令类语句给简短确认，闲聊走角色台词。
     static func reply(for utterance: String, source: String = "Siri") -> String {
         let trimmed = utterance.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "……你要说什么？" }
+        guard !trimmed.isEmpty else { return L10n.tr("reply.default") }
 
         if let command = ARCommandBus.parseKeywords(trimmed) {
             return acknowledgement(for: command)
         }
 
         let lower = trimmed.lowercased()
-        if lower.contains("你好") || lower.contains("hi") || lower.contains("hello") {
-            return "嗯，我在。"
+        if Self.containsAny(lower, [
+            "你好", "hi", "hello", "こんにちは", "こんばんは", "안녕", "하이"
+        ]) {
+            return L10n.tr("chat.hello")
         }
-        if lower.contains("名字") || lower.contains("你是谁") || lower.contains("who are you") {
-            return "安娜丝塔夏。记住了？"
+        if Self.containsAny(lower, [
+            "名字", "你是谁", "who are you", "your name", "名前", "誰", "이름", "누구"
+        ]) {
+            return L10n.tr("chat.name")
         }
-        if lower.contains("漂亮") || lower.contains("好看") || lower.contains("美") {
-            return "……这话不必说第二遍。"
+        if Self.containsAny(lower, [
+            "漂亮", "好看", "美", "pretty", "beautiful", "かわいい", "綺麗", "예쁘", "아름답"
+        ]) {
+            return L10n.tr("chat.pretty")
         }
-        if lower.contains("累") || lower.contains("休息") {
-            return "我不累。别把我当纸人。"
+        if Self.containsAny(lower, [
+            "累", "休息", "tired", "rest", "疲れ", "休め", "지쳤", "쉬어"
+        ]) {
+            return L10n.tr("chat.tired")
         }
-        if lower.contains("天气") || lower.contains("下雨") {
-            return "天色如何，自己抬头看。"
+        if Self.containsAny(lower, [
+            "天气", "下雨", "weather", "rain", "天気", "雨", "날씨", "비"
+        ]) {
+            return L10n.tr("chat.weather")
         }
-        if lower.contains("谢谢") || lower.contains("thank") {
-            return "……不必。"
+        if Self.containsAny(lower, [
+            "谢谢", "thank", "ありがとう", "고마워", "감사"
+        ]) {
+            return L10n.tr("chat.thanks")
         }
-        if lower.contains("陪") || lower.contains("无聊") || lower.contains("寂寞") {
-            return "我在这儿。别吵就行。"
+        if Self.containsAny(lower, [
+            "陪", "无聊", "寂寞", "company", "bored", "lonely",
+            "寂しい", "退屈", "심심", "외로"
+        ]) {
+            return L10n.tr("chat.company")
         }
-        if lower.contains("唱") || lower.contains("歌") {
-            return "歌不唱。舞可以再跳一遍。"
+        if Self.containsAny(lower, [
+            "唱", "歌", "sing", "song", "노래", "부르"
+        ]) {
+            return L10n.tr("chat.sing")
         }
-        if lower.contains("几点") || lower.contains("时间") {
-            return "时间对我没意义。你自己的，别耽误了。"
+        if Self.containsAny(lower, [
+            "几点", "时间", "time", "何時", "時間", "몇 시", "시간"
+        ]) {
+            return L10n.tr("chat.time")
         }
-        if lower.contains("再见") || lower.contains("拜拜") || lower.contains("bye") {
-            return "……走吧。别回头。"
+        if Self.containsAny(lower, [
+            "再见", "拜拜", "bye", "goodbye", "さようなら", "バイバイ", "안녕히", "잘 가"
+        ]) {
+            return L10n.tr("chat.bye")
         }
 
         // 非命令闲聊：按输入内容取固定台词，保证同一句话每次回应一致。
@@ -54,26 +76,31 @@ enum ARConversationService {
         return YinYueProfile.lines[index]
     }
 
+    private static func containsAny(_ text: String, _ needles: [String]) -> Bool {
+        needles.contains { text.contains($0) }
+    }
+
     private static func acknowledgement(for command: ARStageCommand) -> String {
         switch command {
-        case .dance: return "好。看仔细了。"
-        case .stopDance: return "……跳够了。"
-        case .walk: return "那我走两步。"
-        case .stopWalk: return "停。这样行？"
-        case .routeWalk: return "沿着你画的线走。"
-        case .clearRoute: return "线收了。"
-        case .rotateLeft, .rotateRight: return "转过去给你看。"
-        case .turnAround: return "转一圈，看清楚。"
-        case .lookAtMe: return "……看着你了。"
-        case .moveLeft, .moveRight, .moveForward, .moveBack: return "挪一点就是了。"
-        case .bigger: return "近一点看？"
-        case .smaller: return "这样够小了。"
-        case .greet: return "嗯，我在。"
-        case .photo: return "要拍就拍。"
-        case .powerSave: return "省点电，也好。"
-        case .reset: return "重来一遍。"
-        case .gesture: return "把手伸出来。"
-        case .scanPlace: return "先找块平地。"
+        case .dance: return L10n.tr("reply.danceAck")
+        case .stopDance: return L10n.tr("reply.stopDance")
+        case .walk: return L10n.tr("reply.walk")
+        case .stopWalk: return L10n.tr("reply.stopWalk")
+        case .routeWalk: return L10n.tr("reply.routeWalk")
+        case .clearRoute: return L10n.tr("reply.clearRoute")
+        case .rotateLeft: return L10n.tr("reply.rotateLeft")
+        case .rotateRight: return L10n.tr("reply.rotateRight")
+        case .turnAround: return L10n.tr("reply.turnAround")
+        case .lookAtMe: return L10n.tr("reply.lookAtMe")
+        case .moveLeft, .moveRight, .moveForward, .moveBack: return L10n.tr("reply.move")
+        case .bigger: return L10n.tr("reply.bigger")
+        case .smaller: return L10n.tr("reply.smaller")
+        case .greet: return L10n.tr("reply.greet")
+        case .photo: return L10n.tr("reply.photo")
+        case .powerSave: return L10n.tr("reply.powerSave")
+        case .reset: return L10n.tr("reply.reset")
+        case .gesture: return L10n.tr("reply.gesture")
+        case .scanPlace: return L10n.tr("reply.scanPlace")
         }
     }
 }

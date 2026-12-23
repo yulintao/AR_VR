@@ -383,6 +383,12 @@ final class DeskIsleARUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.5)
         XCTAssertTrue(debug.label.contains("指令动作自检通过"),
                       "指令动作全链路自检未通过：\(debug.label)")
+
+        // 国际化自检：简/英/日/韩四套 .strings 键对齐、无空值，多语言口令可解析。
+        app.buttons["test.localization"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(debug.label.contains("国际化自检通过"),
+                      "国际化自检未通过：\(debug.label)")
     }
 
     /// 所有操作都收进主页面唯一的菜单里：先展开菜单，点条目，再确认菜单已收起。

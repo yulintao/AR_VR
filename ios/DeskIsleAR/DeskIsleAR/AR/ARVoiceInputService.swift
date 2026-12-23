@@ -14,12 +14,22 @@ final class ARVoiceInputService: ObservableObject {
     @Published private(set) var transcript = ""
     @Published private(set) var status: String = ""
 
-    private let recognizer: SFSpeechRecognizer? = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN"))
+    private var recognizer: SFSpeechRecognizer? = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN"))
     private let audioEngine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var stopTask: Task<Void, Never>?
     private var tapInstalled = false
+
+    /// 语音识别语言跟随 App 当前语言，让英文/日文/韩文模式下也能直接说对应口令。
+    static var recognitionLocale: Locale {
+        switch L10n.resolved {
+        case "en": return Locale(identifier: "en-US")
+        case "ja": return Locale(identifier: "ja-JP")
+        case "ko": return Locale(identifier: "ko-KR")
+        default: return Locale(identifier: "zh-CN")
+        }
+    }
 
     /// 这台设备是否支持纯本机识别（不支持时退回系统识别，仍不落盘音频）。
     var usesOnDeviceRecognition: Bool { recognizer?.supportsOnDeviceRecognition ?? false }
@@ -30,14 +40,14 @@ final class ARVoiceInputService: ObservableObject {
             SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
         }
         guard speech == .authorized else {
-            status = "语音识别未授权 · 去系统设置打开"
+            status = L10n.tr("voice.noSpeechAuth")
             return false
         }
         let mic = await withCheckedContinuation { continuation in
             AVAudioSession.sharedInstance().requestRecordPermission { continuation.resume(returning: $0) }
         }
         guard mic else {
-            status = "麦克风未授权 · 去系统设置打开"
+            status = L10n.tr("voice.noMicAuth")
             return false
         }
         return true
@@ -46,8 +56,9 @@ final class ARVoiceInputService: ObservableObject {
     /// 开始听。识别到一句完整的话后回调并自动停止。
     func start(onFinal: @escaping (String) -> Void) async -> Bool {
         guard await requestPermissions() else { return false }
+        recognizer = SFSpeechRecognizer(locale: Self.recognitionLocale)
         guard let recognizer, recognizer.isAvailable else {
-            status = "语音识别暂不可用"
+            status = L10n.tr("voice.unavailable")
             return false
         }
         stop()
@@ -74,9 +85,8 @@ final class ARVoiceInputService: ObservableObject {
             try audioEngine.start()
 
             isListening = true
-            status = recognizer.supportsOnDeviceRecognition
-                ? "正在听 · 本机识别，说完自动执行"
-                : "正在听 · 说完自动执行"
+            status = L10n.tr(recognizer.supportsOnDeviceRecognition
+                             ? "voice.listeningOnDevice" : "voice.listening")
 
             recognitionTask = recognizer.recognitionTask(with: req) { [weak self] result, error in
                 Task { @MainActor [weak self] in
@@ -105,7 +115,7 @@ final class ARVoiceInputService: ObservableObject {
             return true
         } catch {
             finish()
-            status = "语音启动失败：\(error.localizedDescription)"
+            status = String(format: L10n.tr("voice.startFail"), error.localizedDescription)
             return false
         }
     }
@@ -113,7 +123,7 @@ final class ARVoiceInputService: ObservableObject {
     /// 手动停止（用户再点一次麦克风）。
     func stop() {
         finish()
-        status = "语音已停止"
+        status = L10n.tr("voice.stopped")
     }
 
     private func finish() {

@@ -13,17 +13,17 @@ struct AICommandSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
                 Label(
-                    aiReady ? "端侧 AI 已就绪 · 说一句口令试试" : "端侧 AI 不可用 · 使用关键词口令",
+                    L10n.tr(aiReady ? "ai.ready" : "ai.unavailable"),
                     systemImage: aiReady ? "sparkles" : "keyboard"
                 )
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(aiReady ? YinYueProfile.silver : .secondary)
 
-                TextField("例如：跳个舞 / 往左转 / 走两步 / 停下", text: $text)
+                TextField(L10n.tr("ai.example"), text: $text)
                     .textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("ai.command.input")
 
-                Text("可用口令：跳舞、走动、停止走动、左转、右转、左移、右移、重置、手势放置、扫描放置")
+                Text(L10n.tr("ai.keywords"))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
 
@@ -32,7 +32,7 @@ struct AICommandSheet: View {
                     text = ""
                     dismiss()
                 } label: {
-                    Label("执行口令", systemImage: "paperplane.fill")
+                    Label(L10n.tr("ai.execute"), systemImage: "paperplane.fill")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -43,10 +43,10 @@ struct AICommandSheet: View {
                 Spacer()
             }
             .padding(20)
-            .navigationTitle("AI 口令")
+            .navigationTitle(L10n.tr("ai.title"))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }
+                    Button(L10n.tr("menu.done")) { dismiss() }
                 }
             }
         }

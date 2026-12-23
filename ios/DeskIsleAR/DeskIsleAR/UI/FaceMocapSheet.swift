@@ -17,13 +17,13 @@ struct FaceMocapSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 18) {
-                Text("选一段 5–10 秒的正脸视频。服务端用 GNM 拟合头部姿态与 68 个表情，映射到角色后连同 IRIS OUT 舞步一起烘焙成 USDZ。")
+                Text(L10n.tr("mocap.desc"))
                     .font(.system(size: 14))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("服务地址").font(.system(size: 12, weight: .medium))
+                    Text(L10n.tr("photo.server")).font(.system(size: 12, weight: .medium))
                     TextField("http://192.168.1.10:8001", text: $endpointText)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -37,7 +37,9 @@ struct FaceMocapSheet: View {
                 PhotosPicker(selection: $selectedItem, matching: .videos) {
                     HStack(spacing: 6) {
                         Image(systemName: "video.fill").font(.system(size: 13, weight: .semibold))
-                        Text(localVideo == nil ? "选一段视频" : "已选：\(localVideo!.lastPathComponent)")
+                        Text(localVideo == nil
+                             ? L10n.tr("mocap.pick")
+                             : String(format: L10n.tr("mocap.selected"), localVideo!.lastPathComponent))
                             .font(.system(size: 14, weight: .medium))
                     }
                     .frame(maxWidth: .infinity)
@@ -55,7 +57,7 @@ struct FaceMocapSheet: View {
                     }
                 }
 
-                Toggle("演示模式（无需下载 GNM 模型，合成头部运动）", isOn: $demoMode)
+                Toggle(L10n.tr("mocap.demo"), isOn: $demoMode)
                     .font(.system(size: 13))
 
                 Button {
@@ -65,7 +67,7 @@ struct FaceMocapSheet: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "waveform.path.ecg").font(.system(size: 13, weight: .semibold))
-                        Text("开始动捕").font(.system(size: 14, weight: .medium))
+                        Text(L10n.tr("mocap.start")).font(.system(size: 14, weight: .medium))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 13)
@@ -79,11 +81,11 @@ struct FaceMocapSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(20)
-            .navigationTitle("面部动捕 · GNM")
+            .navigationTitle(L10n.tr("mocap.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L10n.tr("common.close")) { dismiss() }
                 }
             }
             .onAppear { endpointText = service.endpoint }

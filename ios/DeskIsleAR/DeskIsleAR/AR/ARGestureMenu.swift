@@ -51,6 +51,12 @@ final class ARGestureMenu {
         // 通用
         case cancel = "取消"
 
+        /// 3D 按钮上显示的本地化文案。`rawValue` 保持中文作为稳定内部标识
+        /// （命中判定、截图测试入参、实体名都依赖它），只有渲染文本走本地化。
+        var localizedLabel: String {
+            L10n.tr("gesture.\(String(describing: self))")
+        }
+
         var accent: UIColor {
             switch self {
             case .place, .done, .reset:
@@ -185,6 +191,12 @@ final class ARGestureMenu {
     func setActions(_ actions: [Action], in arView: ARView?) {
         guard actions != self.actions else { return }
         self.actions = actions
+        guard let arView, anchor != nil else { return }
+        rebuildButtons(in: arView)
+    }
+
+    /// 语言切换后重画按钮纹理，使 3D 菜单文案立刻跟随新语言。
+    func refreshLabels(in arView: ARView?) {
         guard let arView, anchor != nil else { return }
         rebuildButtons(in: arView)
     }
@@ -384,11 +396,12 @@ final class ARGestureMenu {
     }
 
     private static func buttonTexture(for action: Action, active: Bool) -> TextureResource? {
-        guard let cgImage = buttonCGImage(label: action.rawValue, active: active,
+        guard let cgImage = buttonCGImage(label: action.localizedLabel, active: active,
                                           accent: action.accent) else { return nil }
         // 写到临时 PNG 再同步加载：TextureResource.load(contentsOf:) 在所有 iOS 17 环境稳定可用。
+        // 文件名带上语言，切换语言后不会命中旧纹理缓存。
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("gesture.menu.\(action.rawValue).\(active ? "on" : "off").png")
+            .appendingPathComponent("gesture.menu.\(action.rawValue).\(L10n.resolved).\(active ? "on" : "off").png")
         guard let data = UIImage(cgImage: cgImage).pngData() else { return nil }
         try? data.write(to: url, options: .atomic)
         return try? TextureResource.load(contentsOf: url)
@@ -416,10 +429,19 @@ final class ARGestureMenu {
             ctx.cgContext.addPath(path.cgPath)
             ctx.cgContext.strokePath()
 
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 52, weight: .bold),
-                .foregroundColor: active ? UIColor.black : UIColor.white,
+            // 英文/日文/韩文标签可能比中文长，按最大宽度自适应字号，避免被裁切。
+            let color = active ? UIColor.black : UIColor.white
+            var fontSize: CGFloat = 52
+            var attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: fontSize, weight: .bold),
+                .foregroundColor: color,
             ]
+            let maxWidth = size.width - 40
+            while fontSize > 26
+                    && NSAttributedString(string: label, attributes: attrs).size().width > maxWidth {
+                fontSize -= 4
+                attrs[.font] = UIFont.systemFont(ofSize: fontSize, weight: .bold)
+            }
             let text = NSAttributedString(string: label, attributes: attrs)
             let textSize = text.size()
             text.draw(at: CGPoint(x: (size.width - textSize.width) / 2,

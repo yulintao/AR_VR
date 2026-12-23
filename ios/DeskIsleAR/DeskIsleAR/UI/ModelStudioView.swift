@@ -13,7 +13,7 @@ struct ModelStudioView: View {
     @State private var image: UIImage?
     @State private var modelURL: URL?
     @State private var busy = false
-    @State private var status = "选一张图，本地生成可绕看的三维模型"
+    @State private var status = L10n.tr("studio.desc")
     @State private var errorText: String?
     @State private var showQuickLook = false
 
@@ -39,7 +39,8 @@ struct ModelStudioView: View {
 
                 VStack(spacing: 10) {
                     PhotosPicker(selection: $pick, matching: .images) {
-                        Label(image == nil ? "选择图片" : "换一张", systemImage: "photo.on.rectangle")
+                        Label(image == nil ? L10n.tr("studio.pick") : L10n.tr("marker.change"),
+                              systemImage: "photo.on.rectangle")
                             .font(.system(size: 15, weight: .medium))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
@@ -51,7 +52,7 @@ struct ModelStudioView: View {
                     } label: {
                         HStack(spacing: 8) {
                             if busy { ProgressView().tint(.white) }
-                            Text(busy ? "生成中…" : "生成 3D 模型")
+                            Text(busy ? L10n.tr("studio.generating") : L10n.tr("studio.generate"))
                                 .font(.system(size: 15, weight: .semibold))
                         }
                         .frame(maxWidth: .infinity)
@@ -65,7 +66,7 @@ struct ModelStudioView: View {
                     Button {
                         showQuickLook = true
                     } label: {
-                        Label("在 AR 里放到桌面", systemImage: "arkit")
+                        Label(L10n.tr("studio.place"), systemImage: "arkit")
                             .font(.system(size: 15, weight: .medium))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
@@ -76,12 +77,15 @@ struct ModelStudioView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 12)
             }
-            .navigationTitle("图片转 3D")
+            .navigationTitle(L10n.tr("studio.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { dismiss() }
+                    Button(L10n.tr("common.close")) { dismiss() }
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .l10nLanguageDidChange)) { _ in
+                if !busy && modelURL == nil { status = L10n.tr("studio.desc") }
             }
             .onChange(of: pick) { _, newValue in
                 Task { await load(newValue) }
@@ -108,7 +112,7 @@ struct ModelStudioView: View {
                 VStack(spacing: 8) {
                     Image(systemName: "cube.transparent")
                         .font(.system(size: 34, weight: .light))
-                    Text("还没有图片")
+                    Text(L10n.tr("studio.noImage"))
                         .font(.system(size: 12))
                 }
                 .foregroundStyle(.secondary)
@@ -124,13 +128,14 @@ struct ModelStudioView: View {
         do {
             guard let data = try await item.loadTransferable(type: Data.self),
                   let loaded = UIImage(data: data) else {
-                status = "这张图读不出来"
+                status = L10n.tr("studio.readFail")
                 return
             }
             image = loaded
             modelURL = nil
             errorText = nil
-            status = "已载入 \(Int(loaded.size.width))×\(Int(loaded.size.height))"
+            status = String(format: L10n.tr("studio.loaded"),
+                            Int(loaded.size.width), Int(loaded.size.height))
         } catch {
             errorText = error.localizedDescription
         }
@@ -140,7 +145,7 @@ struct ModelStudioView: View {
         guard let image, let payload = image.pngData() else { return }
         busy = true
         errorText = nil
-        status = "深度估计与网格生成都在本机进行…"
+        status = L10n.tr("studio.processing")
         let started = Date()
         do {
             let url = try await Task.detached(priority: .userInitiated) { () throws -> URL in
@@ -160,13 +165,13 @@ struct ModelStudioView: View {
             let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
             let bytes = (attrs?[.size] as? NSNumber)?.doubleValue ?? 0
             status = String(
-                format: "已生成 %.1f 秒，%.0f KB",
+                format: L10n.tr("studio.elapsed"),
                 Date().timeIntervalSince(started),
                 bytes / 1024
             )
         } catch {
-            errorText = "生成失败：\(error)"
-            status = "没有生成出模型"
+            errorText = String(format: L10n.tr("studio.generateFail"), "\(error)")
+            status = L10n.tr("studio.noModel")
         }
         busy = false
     }

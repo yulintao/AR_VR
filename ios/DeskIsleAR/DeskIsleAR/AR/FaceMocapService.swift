@@ -21,12 +21,12 @@ final class FaceMocapService: ObservableObject {
 
         var text: String {
             switch self {
-            case .idle: return "录一段正脸视频（5–10 秒）"
-            case .uploading: return "正在上传视频"
-            case .capturing(let s): return s.isEmpty ? "GNM 拟合中" : s
-            case .downloading: return "正在下载动捕模型"
-            case .done: return "动捕完成"
-            case .failed(let m): return "失败：\(m)"
+            case .idle: return L10n.tr("service.mocapIdle")
+            case .uploading: return L10n.tr("service.uploadingVideo")
+            case .capturing(let s): return s.isEmpty ? L10n.tr("service.gnmFitting") : s
+            case .downloading: return L10n.tr("service.downloadingMocap")
+            case .done: return L10n.tr("service.mocapDone")
+            case .failed(let m): return String(format: L10n.tr("service.failed"), m)
             }
         }
 
@@ -60,13 +60,13 @@ final class FaceMocapService: ObservableObject {
     /// 不需要下载 2 GB 的 GNM 模型，方便先跑通链路。
     func capture(video: URL, demo: Bool = false) async {
         guard let base = URL(string: endpoint) else {
-            stage = .failed("服务地址不合法")
+            stage = .failed(L10n.tr("service.badEndpoint"))
             return
         }
         stage = .uploading
         do {
             let jobID = try await upload(video, to: base, demo: demo)
-            stage = .capturing("排队中")
+            stage = .capturing(L10n.tr("service.queued"))
             let remote = try await poll(jobID, base: base)
             stage = .downloading
             let local = try await download(remote, fileName: "mocap-\(jobID).usdz")
@@ -100,7 +100,7 @@ final class FaceMocapService: ObservableObject {
         try check(response)
         guard let obj = try JSONSerialization.jsonObject(with: respData) as? [String: Any],
               let jobID = obj["job_id"] as? String else {
-            throw FlowError.message("服务没有返回任务号")
+            throw FlowError.message(L10n.tr("service.noJobID"))
         }
         return jobID
     }
@@ -118,16 +118,16 @@ final class FaceMocapService: ObservableObject {
             case "done":
                 guard let urlString = obj["usdz_url"] as? String,
                       let url = URL(string: urlString, relativeTo: base) else {
-                    throw FlowError.message("任务完成但没有模型地址")
+                    throw FlowError.message(L10n.tr("service.noModelURL"))
                 }
                 return url
             case "failed":
-                throw FlowError.message(obj["error"] as? String ?? "服务端动捕失败")
+                throw FlowError.message(obj["error"] as? String ?? L10n.tr("service.serverMocapFail"))
             default:
-                stage = .capturing(obj["progress"] as? String ?? "GNM 拟合中")
+                stage = .capturing(obj["progress"] as? String ?? L10n.tr("service.gnmFitting"))
             }
         }
-        throw FlowError.message("等待超时，服务可能还在排队")
+        throw FlowError.message(L10n.tr("service.timeout"))
     }
 
     private func download(_ url: URL, fileName: String) async throws -> URL {
@@ -147,7 +147,7 @@ final class FaceMocapService: ObservableObject {
     private func check(_ response: URLResponse) throws {
         guard let http = response as? HTTPURLResponse else { return }
         guard (200..<300).contains(http.statusCode) else {
-            throw FlowError.message("服务返回 \(http.statusCode)")
+            throw FlowError.message(String(format: L10n.tr("service.httpStatus"), http.statusCode))
         }
     }
 

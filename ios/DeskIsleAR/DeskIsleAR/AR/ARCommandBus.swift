@@ -32,32 +32,55 @@ enum ARStageCommand: String, CaseIterable {
     case gesture = "手势放置"
     case scanPlace = "扫描放置"
 
-    /// 中文口语关键词，供无 Apple Intelligence 的设备做本地兜底解析。
-    /// 长串优先匹配（见 `parseKeywords`），所以「停止跳舞」不会被「跳舞」吃掉。
+    /// 中 / 英 / 日 / 韩口语关键词，供无 Apple Intelligence 的设备做本地兜底解析。
+    /// 长串优先匹配（见 `parseKeywords`），所以「停止跳舞」不会被「跳舞」吃掉，
+    /// 韩文「춤 정지」也不会被「춤」吃掉。
     var keywords: [String] {
         switch self {
-        case .dance: return ["跳舞", "舞蹈", "跳一个", "跳个舞", "来一段", "dance"]
-        case .stopDance: return ["停止跳舞", "别跳了", "不跳了", "停下跳舞", "stop dance"]
-        case .walk: return ["走动", "走路", "走走", "开始走", "walk"]
-        case .stopWalk: return ["停止走动", "别走", "站住", "停下", "stop"]
-        case .routeWalk: return ["沿路线走", "按路线走", "走路线", "route walk"]
-        case .clearRoute: return ["清路线", "清空路线", "清除路线", "clear route"]
-        case .rotateLeft: return ["左转", "往左转", "转左边", "向左转"]
-        case .rotateRight: return ["右转", "往右转", "转右边", "向右转", "转过来看看", "转过来", "转个身"]
-        case .turnAround: return ["转一圈", "转个圈", "旋转一圈", "转一圈看看", "turn around"]
-        case .lookAtMe: return ["看向我", "看着我", "看我", "面向我", "转过来看我", "look at me"]
-        case .moveLeft: return ["左移", "往左移", "向左移动", "往左一点"]
-        case .moveRight: return ["右移", "往右移", "向右移动", "往右一点"]
-        case .moveForward: return ["向前", "往前", "靠近点", "走近点", "前移", "forward"]
-        case .moveBack: return ["向后", "往后", "退后", "后退", "后移", "back"]
-        case .bigger: return ["变大", "放大", "大一点", "长高", "bigger"]
-        case .smaller: return ["变小", "缩小", "小一点", "矮一点", "smaller"]
-        case .greet: return ["打招呼", "招手", "挥手", "嗨一下", "greet", "wave"]
-        case .photo: return ["拍照", "拍张照", "合影", "photo"]
-        case .powerSave: return ["省电", "省电模式", "低功耗", "power save"]
-        case .reset: return ["重置", "复位", "重来", "重扫", "reset"]
-        case .gesture: return ["手势放置", "手势", "开手势"]
-        case .scanPlace: return ["扫描放置", "扫描", "扫平面"]
+        case .dance: return ["跳舞", "舞蹈", "跳一个", "跳个舞", "来一段",
+                             "dance", "ダンス", "춤춰", "춤추"]
+        case .stopDance: return ["停止跳舞", "别跳了", "不跳了", "停下跳舞",
+                                 "stop dance", "ダンス停止", "춤 정지", "춤 멈춰", "춤 그만"]
+        case .walk: return ["走动", "走路", "走走", "开始走",
+                            "walk", "歩く", "歩いて", "걷기", "걸어"]
+        case .stopWalk: return ["停止走动", "别走", "站住", "停下", "stop",
+                                "歩行停止", "止まって", "걷기 중지", "걷기 멈춰", "멈춰"]
+        case .routeWalk: return ["沿路线走", "按路线走", "走路线",
+                                 "route walk", "ルートに沿って", "경로 따라"]
+        case .clearRoute: return ["清路线", "清空路线", "清除路线",
+                                  "clear route", "ルート消去", "경로 지우기"]
+        case .rotateLeft: return ["左转", "往左转", "转左边", "向左转",
+                                  "turn left", "左へ回", "左へ", "왼쪽으로 돌", "좌회전"]
+        case .rotateRight: return ["右转", "往右转", "转右边", "向右转", "转过来看看", "转过来", "转个身",
+                                   "turn right", "右へ回", "오른쪽으로 돌", "우회전"]
+        case .turnAround: return ["转一圈", "转个圈", "旋转一圈", "转一圈看看",
+                                  "turn around", "spin", "一回り", "한 바퀴"]
+        case .lookAtMe: return ["看向我", "看着我", "看我", "面向我", "转过来看我",
+                                "look at me", "こちらを見", "나를 보", "나를 봐", "날 봐"]
+        case .moveLeft: return ["左移", "往左移", "向左移动", "往左一点",
+                                "move left", "左に動", "왼쪽으로 이동"]
+        case .moveRight: return ["右移", "往右移", "向右移动", "往右一点",
+                                 "move right", "右に動", "오른쪽으로 이동"]
+        case .moveForward: return ["向前", "往前", "靠近点", "走近点", "前移",
+                                   "forward", "前へ", "앞으로"]
+        case .moveBack: return ["向后", "往后", "退后", "后退", "后移",
+                                "back", "後ろへ", "뒤로"]
+        case .bigger: return ["变大", "放大", "大一点", "长高",
+                              "bigger", "larger", "大きく", "拡大", "커지", "크게"]
+        case .smaller: return ["变小", "缩小", "小一点", "矮一点",
+                               "smaller", "小さく", "縮小", "작아지", "작게"]
+        case .greet: return ["打招呼", "招手", "挥手", "嗨一下",
+                             "greet", "wave", "挨拶", "手を振", "인사", "손 흔"]
+        case .photo: return ["拍照", "拍张照", "合影",
+                             "photo", "撮影", "写真", "사진"]
+        case .powerSave: return ["省电", "省电模式", "低功耗",
+                                 "power save", "省電力", "절전"]
+        case .reset: return ["重置", "复位", "重来", "重扫",
+                             "reset", "リセット", "초기화"]
+        case .gesture: return ["手势放置", "手势", "开手势",
+                               "gesture", "ジェスチャー", "제스처"]
+        case .scanPlace: return ["扫描放置", "扫描", "扫平面",
+                                 "scan", "スキャン", "스캔"]
         }
     }
 }
