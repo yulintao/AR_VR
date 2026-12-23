@@ -314,7 +314,10 @@ final class ARStageController: NSObject, ObservableObject {
     }
 
     /// 截图测试诊断文本：直接读角色的 pivot 状态，HUD 会显示出来。
-    var interactionDebug: String { character.interactionDebug }
+    /// 附带省电模式稳定标记，避免舞蹈收尾等异步回调覆盖 viewDebug 时丢失该状态。
+    var interactionDebug: String {
+        "\(character.interactionDebug) lowPower=\(isLowPowerMode ? "on" : "off")"
+    }
 
     /// UI 测试用旋转： degrees 为正时角色转到侧面。
     func previewRotate(by degrees: Float) {

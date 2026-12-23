@@ -237,12 +237,14 @@ final class DeskIsleARUITests: XCTestCase {
         app.buttons["test.lowPower"].tap()
         Thread.sleep(forTimeInterval: 0.3)
         let firstPower = debug.label
-        XCTAssertTrue(firstPower.contains("省电模式开") || firstPower.contains("高画质遮挡开"),
-                      "省电模式切换失败：\(firstPower)")
+        XCTAssertTrue(firstPower.contains("lowPower=on") || firstPower.contains("lowPower=off"),
+                      "省电模式状态标记缺失：\(firstPower)")
         app.buttons["test.lowPower"].tap()
         Thread.sleep(forTimeInterval: 0.3)
         let secondPower = debug.label
-        XCTAssertTrue(secondPower != firstPower, "省电模式第二次点击没有来回切换：\(secondPower)")
+        let firstOn = firstPower.contains("lowPower=on")
+        let secondOn = secondPower.contains("lowPower=on")
+        XCTAssertTrue(firstOn != secondOn, "省电模式第二次点击没有来回切换：\(firstPower) -> \(secondPower)")
 
         // 全手势操作：从任意情境进「更多」→ 翻页 → 执行场景/路线动作，全程不进 2D 菜单。
         app.buttons["test.gestureMore"].tap()
