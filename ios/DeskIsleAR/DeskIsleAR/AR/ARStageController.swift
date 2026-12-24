@@ -127,7 +127,7 @@ final class ARStageController: NSObject, ObservableObject {
     /// 选完就收起菜单的动作；「加入路线/旋转/移动/翻页/更多」保留菜单，便于连续操作。
     private let gestureActionsThatHideMenu: Set<ARGestureMenu.Action> = [
         .place, .cancel, .dance, .walk, .routeWalk, .clearRoute,
-        .stopDance, .turnAround, .lookAtMe, .greet, .bigger, .smaller,
+        .weather, .beach, .stopDance, .turnAround, .lookAtMe, .greet, .bigger, .smaller,
         .reset, .planes, .diagnostics, .imageTracking,
         .ai, .voice, .powerSave, .photo, .mocap, .studio, .done,
     ]
@@ -2158,6 +2158,8 @@ final class ARStageController: NSObject, ObservableObject {
         case .back: gestureMenu.stepBrowser(in: arView, by: -1)
         case .routeWalk: startRouteWalk()
         case .clearRoute: clearRoute()
+        case .weather: toggleGestureWeather()
+        case .beach: lieOnBeach()
         case .reset: resetScene()
         case .planes: planeScan.showsPlanes.toggle()
         case .diagnostics: togglePlacementDiagnostics()
@@ -2172,7 +2174,7 @@ final class ARStageController: NSObject, ObservableObject {
 
         switch action {
         case .place, .route, .cancel, .rotate, .move, .dance, .walk, .done,
-             .stopDance, .turnAround, .lookAtMe, .greet, .bigger, .smaller:
+             .stopDance, .turnAround, .lookAtMe, .greet, .bigger, .smaller, .beach:
             // 这些动作自己写了更具体的状态/调试文本，不覆盖。
             break
         default:
@@ -2187,7 +2189,6 @@ final class ARStageController: NSObject, ObservableObject {
     }
 
     /// 3D 菜单里的 3D 海景开关；手势模式保持开启，不打断后续操作。
-    /// 3D 海景功能暂时移除，此方法与 showWeatherScene/hideWeatherScene 一并保留便于恢复。
     private func toggleGestureWeather() {
         if isWeatherSceneVisible {
             hideWeatherScene()
@@ -2591,9 +2592,63 @@ final class ARStageController: NSObject, ObservableObject {
 
     func hideWeatherScene() {
         weatherScene.remove()
+        // 隐藏海滩或重扫时，若角色还在沙滩躺下流程中，起身并恢复原尺寸/站位，
+        // 避免小人缩着悬空躺在已经消失的沙面上。
+        if let back = beachReturnPoint {
+            character.stopLieDown()
+            character.setUserScale(beachReturnScale)
+            character.walkTo(back)
+            beachReturnPoint = nil
+        }
     }
 
     var isWeatherSceneVisible: Bool { weatherScene.isBuilt }
+
+    /// 让角色走上微缩沙滩并仰面躺下：
+    /// 1) 确保海滩已显示；2) 把角色缩到与微缩岛匹配的比例；
+    /// 3) 沿桌面走到沙丘中心；4) 到达后播躺平帧段并定格。
+    /// 再触发一次则起身并恢复原尺寸/站位。
+    func lieOnBeach() {
+        guard character.isPlaced else { return }
+        if character.isLying {
+            // 起身：回垂手站姿，恢复原尺寸并走回沙滩旁的站位。
+            character.stopLieDown()
+            character.setUserScale(beachReturnScale)
+            if let back = beachReturnPoint {
+                character.walkTo(back)
+            }
+            beachReturnPoint = nil
+            hint = "已起身 · 离开沙滩"
+            return
+        }
+
+        // 记住躺下前的站位与尺寸，方便再点一次恢复。
+        if beachReturnPoint == nil {
+            beachReturnPoint = character.worldPosition
+            beachReturnScale = character.currentUserScale
+        }
+        if !isWeatherSceneVisible {
+            showWeatherScene(.sunny)
+        }
+
+        // 微缩岛沙丘中心相对场景容器原点的偏移（Blender ISLE=(-0.014, 0.010)
+        // 经 USD Y-up 转换后为 X=-0.014, Z=-0.010，沙面高约 0.0075 m）。
+        // 沙滩半径 ~0.056 m，角色缩到 0.42 后躺平约 0.10 m，正好落在沙面上。
+        let center = weatherSceneCenter()
+        let sandCenter = SIMD3<Float>(center.x - 0.014,
+                                      center.y + 0.0075,
+                                      center.z - 0.010)
+        character.setUserScale(0.42)
+        character.walkTo(sandCenter) { [weak self] in
+            self?.character.playLieDown()
+            self?.hint = "已走上沙滩躺下 · 再点可起身"
+        }
+        hint = "正在走上沙滩…"
+    }
+
+    /// 走上沙滩前的站位与尺寸，用于起身时恢复。
+    private var beachReturnPoint: SIMD3<Float>?
+    private var beachReturnScale: Float = 1
 
     /// 回到包里自带的银月。
     func clearGeneratedModel() {

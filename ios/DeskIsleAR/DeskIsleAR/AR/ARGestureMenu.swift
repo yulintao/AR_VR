@@ -37,7 +37,8 @@ final class ARGestureMenu {
         case back = "上一页"
         case routeWalk = "沿路线走"
         case clearRoute = "清路线"
-        // 3D 海景功能暂时移除（实现与资源保留，需要时把 .weather 加回即可）
+        case weather = "3D海景"
+        case beach = "沙滩躺下"
         case reset = "重扫"
         case planes = "显示平面"
         case diagnostics = "定位诊断"
@@ -61,7 +62,7 @@ final class ARGestureMenu {
             switch self {
             case .place, .done, .reset:
                 return UIColor(red: 0.36, green: 0.95, blue: 0.78, alpha: 1) // 银月青
-            case .route, .routeWalk, .next:
+            case .route, .routeWalk, .weather, .beach, .next:
                 return UIColor(red: 0.55, green: 0.80, blue: 1.00, alpha: 1)
             case .rotate, .planes, .diagnostics:
                 return UIColor(red: 0.62, green: 0.86, blue: 1.00, alpha: 1)
@@ -89,10 +90,10 @@ final class ARGestureMenu {
         [.rotate, .move, .dance, .walk, .next],
         [.back, .greet, .turnAround, .lookAtMe, .next],
         [.back, .stopDance, .bigger, .smaller, .next],
-        [.back, .reset, .planes, .next],
-        [.back, .diagnostics, .imageTracking, .ai, .next],
-        [.back, .photo, .mocap, .studio, .voice],
-        [.back, .voice, .powerSave, .cancel],
+        [.back, .weather, .reset, .planes, .next],
+        [.back, .beach, .diagnostics, .imageTracking, .next],
+        [.back, .ai, .photo, .mocap, .next],
+        [.back, .studio, .voice, .powerSave, .cancel],
     ]
 
     private struct Button {

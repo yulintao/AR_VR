@@ -85,15 +85,20 @@ final class CharacterController {
     /// RealityKit 把 USDZ 里的多个 SkelAnimation 合并成一条通用动画，
     /// 剪辑名拿不到，所以改成在同一条时间轴上按帧段播放。USD 的 30 fps 时间码：
     /// 1–83 帧是参考 Walking.fbx 重定向后的协调走路，84–573 帧是 IRIS OUT 舞蹈，
-    /// 574–618 帧是烘焙进同一条时间轴的右手挥手打招呼（1.5s）。
+    /// 574–618 帧是烘焙进同一条时间轴的右手挥手打招呼（1.5s），
+    /// 619–676 帧是仰面躺平在沙滩上的放松姿势（1.93s）。
     private let walkStart: TimeInterval = 1.0 / 30.0
     private let walkEnd: TimeInterval = 83.0 / 30.0
     private let danceStart: TimeInterval = 84.0 / 30.0
     private let danceEnd: TimeInterval = 573.0 / 30.0
     private let waveStart: TimeInterval = 574.0 / 30.0
     private let waveEnd: TimeInterval = 618.0 / 30.0
+    private let lieStart: TimeInterval = 619.0 / 30.0
+    private let lieEnd: TimeInterval = 676.0 / 30.0
     /// 打招呼挥手是否正在播放（供上层调试与截图自检）。
     private(set) var isWaving = false
+    /// 是否正在躺平/已躺平（供上层调试与截图自检）。
+    private(set) var isLying = false
     /// 绕圈行走用 CADisplayLink 跟屏幕刷新同频，Timer 的 10 Hz 会明显一顿一顿。
     private final class PatrolLinkTarget: NSObject {
         weak var owner: CharacterController?
@@ -221,10 +226,10 @@ final class CharacterController {
                                 routeIndex, routePoints.count,
                                 isFollowingRoute ? "on" : "off", remain, walkTime)
         }
-        return String(format: "yaw %.0f+%.0f°/q%.0f pos %.3f,%.3f parent=%@ joints=%d(%@) clips=%@ wave=%@ scale[%@]%@",
+        return String(format: "yaw %.0f+%.0f°/q%.0f pos %.3f,%.3f parent=%@ joints=%d(%@) clips=%@ wave=%@ lie=%@ scale[%@]%@",
                       front, manual, pivotAngle, pos.x, pos.y, parent,
                       animator.jointCount, animator.walkDebug, clips,
-                      isWaving ? "on" : "off", debugScaleInfo, routeState)
+                      isWaving ? "on" : "off", isLying ? "lie" : "-", debugScaleInfo, routeState)
     }
 
     /// 截图测试用：把偏航角设成绝对值（不是增量），便于验证 pivot 是否真的驱动渲染。
@@ -416,6 +421,9 @@ final class CharacterController {
             danceTimer?.invalidate()
             danceTimer = nil
         }
+        isLying = false
+        isWalkingToTarget = false
+        onWalkToArrive = nil
         clearRoute()
         stopAllAnimations()
         stopSpin()
@@ -446,7 +454,7 @@ final class CharacterController {
     func resumeAnimations() {
         guard root != nil else { return }
         animator.startDisplayLinkIfNeeded()
-        if animator.isPatrolling || isDancing || isWaving {
+        if animator.isPatrolling || isDancing || isWaving || isLying || isWalkingToTarget {
             startClipLoopTimer()
         }
     }
@@ -466,6 +474,9 @@ final class CharacterController {
 
         if enabled {
             if isDancing { stopDance() }
+            if isLying { stopLieDown() }
+            isWalkingToTarget = false
+            onWalkToArrive = nil
             // 起点取角色当前真实位置（含上一次的 mover 位移）。
             let start = worldPosition ?? currentAnchor?.transform.translation ?? .zero
             // 绕圈圆心往后退一个半径，让第 0 帧的目标正好是 start，
@@ -557,6 +568,106 @@ final class CharacterController {
         if isWaving, let playback = effectPlayback, playback.time >= waveEnd - 1.0 / 30.0 {
             finishWave()
         }
+        // 走到沙滩目标点：按水平距离推进，接近时触发到达回调并转入躺下。
+        if isWalkingToTarget {
+            advanceWalkToTarget(dt: dt)
+        }
+        // 躺下动画播到最后一帧就定格在仰面躺平姿势（不循环、不回站姿）。
+        if isLying, let playback = effectPlayback, playback.time >= lieEnd - 1.0 / 30.0 {
+            playback.time = lieEnd - 1.0 / 30.0
+            playback.pause()
+            stopClipLoopTimer()
+        }
+    }
+
+    /// 一次性走向指定世界坐标（不循环），到达后回调。用于「走上沙滩躺下」。
+    private var isWalkingToTarget = false
+    private var walkToTarget: SIMD3<Float> = .zero
+    private var onWalkToArrive: (() -> Void)?
+    private var walkToElapsed: Float = 0
+
+    func walkTo(_ target: SIMD3<Float>, onArrive: (() -> Void)? = nil) {
+        guard let root, !isWalkingToTarget else { return }
+        stopLieDown()
+        if isDancing { stopDance() }
+        animator.isPatrolling = false
+        isWaving = false
+        effectPlayback?.stop()
+        effectPlayback = nil
+        idlePlayback?.stop()
+        idlePlayback = nil
+        walkPlayback?.stop()
+        walkPlayback = nil
+
+        isWalkingToTarget = true
+        walkToTarget = target
+        onWalkToArrive = onArrive
+        walkToElapsed = 0
+        lastClipTick = CACurrentMediaTime()
+        startClipLoopTimer()
+
+        if let clip = root.availableAnimations.first {
+            walkPlayback = root.playAnimation(clip, transitionDuration: 0.2)
+            walkPlayback?.time = walkStart
+        }
+    }
+
+    private func advanceWalkToTarget(dt: Float) {
+        walkToElapsed += dt
+        guard let current = worldPosition else { return }
+        let toTarget = SIMD3<Float>(walkToTarget.x - current.x, 0, walkToTarget.z - current.z)
+        let dist = simd_length(toTarget)
+        // 到达阈值 6mm，或 4 秒兜底（避免 AR 追踪抖动导致永远到不了）。
+        if dist < 0.006 || walkToElapsed > 4.0 {
+            finishWalkToTarget()
+            return
+        }
+        let step = min(routeSpeed * dt, dist)
+        let dir = toTarget / dist
+        moveMover(to: SIMD3<Float>(current.x + dir.x * step,
+                                   walkToTarget.y,
+                                   current.z + dir.z * step))
+        face(atan2(dir.x, dir.z), dt: dt)
+        if let playback = walkPlayback, playback.time >= walkEnd {
+            playback.time = walkStart
+        }
+    }
+
+    private func finishWalkToTarget() {
+        isWalkingToTarget = false
+        walkPlayback?.stop()
+        walkPlayback = nil
+        let done = onWalkToArrive
+        onWalkToArrive = nil
+        done?()
+    }
+
+    /// 播放烘焙进主剪辑的沙滩躺平帧段（619–676），播完定格在仰面躺平姿势。
+    func playLieDown() {
+        guard let root, let clip = root.availableAnimations.first, !isDancing else { return }
+        stopBreathFallback()
+        isWalkingToTarget = false
+        onWalkToArrive = nil
+        walkPlayback?.stop()
+        walkPlayback = nil
+        idlePlayback?.stop()
+        idlePlayback = nil
+        isLying = true
+        effectPlayback?.stop()
+        effectPlayback = root.playAnimation(clip, transitionDuration: 0, startsPaused: false)
+        effectPlayback?.time = lieStart
+        startClipLoopTimer()
+        animator.play(.idle)
+    }
+
+    /// 停止躺平并回到垂手站姿。
+    func stopLieDown() {
+        guard isLying else { return }
+        isLying = false
+        effectPlayback?.stop()
+        effectPlayback = nil
+        playIdle()
+        stopClipLoopTimer()
     }
 
     /// 挥手收尾：停掉特效剪辑并回到垂手站姿。
@@ -792,6 +903,14 @@ final class CharacterController {
         yawPivot?.scale = SIMD3<Float>(repeating: userScale)
     }
 
+    /// 直接把人物缩放到指定倍率（用于走上微缩沙滩时匹配微缩岛比例）。
+    /// 允许低至 0.30（比手势「变小」的下限 0.6 更小），以便躺进微缩沙滩。
+    func setUserScale(_ scale: Float) {
+        guard yawPivot != nil else { return }
+        userScale = min(max(scale, 0.30), maxUserScale)
+        yawPivot?.scale = SIMD3<Float>(repeating: userScale)
+    }
+
     /// 平滑转一圈（360°）：约 0.9 秒匀速转完，停在起始朝向，不长期占用 display link。
     func spinOnce() {
         guard root != nil else { return }
@@ -836,6 +955,9 @@ final class CharacterController {
         guard let root, !isDancing else { return }
         stopBreathFallback()
         stopAllAnimations()
+        isLying = false
+        isWalkingToTarget = false
+        onWalkToArrive = nil
         isDancing = true
         animator.isDancing = true
         danceTime = 0
@@ -1158,6 +1280,9 @@ final class CharacterController {
         animator.play(.idle)
         stopSpin()
         isWaving = false
+        isLying = false
+        isWalkingToTarget = false
+        onWalkToArrive = nil
         effectPlayback?.stop()
         effectPlayback = nil
         walkPlayback?.stop()
@@ -1182,6 +1307,7 @@ final class CharacterController {
     func playReaction() {
         guard let root, let clip = root.availableAnimations.first, !isDancing else { return }
         stopBreathFallback()
+        if isLying { stopLieDown() }
         isWaving = true
         effectPlayback?.stop()
         // 零过渡直接进挥手帧段，避免非零过渡从时间 0（走路段）闪一下多余动作。

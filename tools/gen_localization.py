@@ -83,6 +83,8 @@ L10N = {
     "row.rescan": {"zh-Hans": "重扫", "en": "Rescan", "ja": "再スキャン", "ko": "다시 스캔"},
     "row.cancelScan": {"zh-Hans": "取消扫描", "en": "Cancel Scan", "ja": "スキャン取消", "ko": "스캔 취소"},
     "row.scanPlace": {"zh-Hans": "扫描放置", "en": "Scan to Place", "ja": "スキャンして配置", "ko": "스캔하여 배치"},
+    "row.weather": {"zh-Hans": "3D 海景", "en": "3D Beach", "ja": "3D海景", "ko": "3D 해변"},
+    "row.hideWeather": {"zh-Hans": "隐藏 3D 海景", "en": "Hide 3D Beach", "ja": "3D海景を隠す", "ko": "3D 해변 숨기기"},
     "row.highQuality": {"zh-Hans": "高画质遮挡（较耗电）", "en": "High Quality Occlusion (more power)", "ja": "高画質オクルージョン（消費電力大）", "ko": "고화질 가림 (전력 소모 큼)"},
     "row.powerSave": {"zh-Hans": "省电模式（已关遮挡）", "en": "Power Saver (occlusion off)", "ja": "省電力モード（オクルージョンオフ）", "ko": "절전 모드 (가림 꺼짐)"},
     "row.voiceAI": {"zh-Hans": "语音操控 iPhone AI", "en": "Voice Control (iPhone AI)", "ja": "音声操作 (iPhone AI)", "ko": "음성 제어 (iPhone AI)"},
@@ -101,6 +103,7 @@ L10N = {
     "status.routeWalk": {"zh-Hans": "沿路线走", "en": "Following", "ja": "ルート歩行", "ko": "경로 이동"},
     "status.walking": {"zh-Hans": "走动中", "en": "Walking", "ja": "歩行中", "ko": "걷는 중"},
     "status.imageScan": {"zh-Hans": "扫图", "en": "Scan", "ja": "スキャン", "ko": "스캔"},
+    "status.weather": {"zh-Hans": "3D 海景", "en": "3D Beach", "ja": "3D海景", "ko": "3D 해변"},
 
     # --- 选点面板 ---
     "pick.title": {"zh-Hans": "选点定位", "en": "Pick a Point", "ja": "ポイント指定", "ko": "지점 선택"},
@@ -129,6 +132,8 @@ L10N = {
     "gesture.back": {"zh-Hans": "上一页", "en": "Back", "ja": "前へ", "ko": "이전"},
     "gesture.routeWalk": {"zh-Hans": "沿路线走", "en": "Follow Route", "ja": "ルート歩行", "ko": "경로 따라가기"},
     "gesture.clearRoute": {"zh-Hans": "清路线", "en": "Clear Route", "ja": "ルート消去", "ko": "경로 지우기"},
+    "gesture.weather": {"zh-Hans": "3D海景", "en": "3D Beach", "ja": "3D海景", "ko": "3D 해변"},
+    "gesture.beach": {"zh-Hans": "沙滩躺下", "en": "Lie on Beach", "ja": "砂浜で横になる", "ko": "해변에 눕기"},
     "gesture.reset": {"zh-Hans": "重扫", "en": "Rescan", "ja": "再スキャン", "ko": "다시 스캔"},
     "gesture.planes": {"zh-Hans": "显示平面", "en": "Show Planes", "ja": "平面を表示", "ko": "평면 표시"},
     "gesture.diagnostics": {"zh-Hans": "定位诊断", "en": "Diagnostics", "ja": "診断", "ko": "진단"},

@@ -53,6 +53,8 @@ def raster_mask(face_ids, face_start, fvc, fvi, uv):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview", action="store_true")
+    ap.add_argument("--green-factor", type=float, default=0.76,
+                    help="白丝袜薄荷菱形格线条的加深系数（1.0 不加深，默认 0.76）")
     args = ap.parse_args()
 
     with tempfile.TemporaryDirectory() as td:
@@ -89,6 +91,15 @@ def main():
         # 用原版 tex_03.png 的白/薄荷菱形格袜子像素覆盖，alpha 固定 255（RealityKit 稳定不透明）。
         # tex_03.png 里白色区域 alpha=255，薄荷描边 alpha 也≈255；非袜区不会落在 leg_mask 内。
         w[:, :, 3] = 255.0
+        # 稍微加深薄荷菱形格线条：只收紧绿色描边（G 明显高于 R 且偏青），
+        # 白色袜面（R≈G≈B≈245）完全不动。每次都从原始 tex_03.png 重算，幂等。
+        r, g, bl = w[:, :, 0], w[:, :, 1], w[:, :, 2]
+        green_line = (g > r + 15) & (g > bl + 3) & (g > 120)
+        f = args.green_factor
+        # 线条整体压暗到 f 倍，并把绿色略微往青绿收，避免加深后发灰。
+        w[:, :, 0] = np.where(green_line, w[:, :, 0] * f * 0.92, w[:, :, 0])
+        w[:, :, 1] = np.where(green_line, w[:, :, 1] * f, w[:, :, 1])
+        w[:, :, 2] = np.where(green_line, w[:, :, 2] * f * 0.98, w[:, :, 2])
         b[:, :, :3] = np.where(leg_mask[:, :, None], w[:, :, :3], b[:, :, :3])
         b[:, :, 3] = np.where(leg_mask, 255.0, b[:, :, 3])
         new_tex = Image.fromarray(np.clip(b, 0, 255).astype(np.uint8), "RGBA")

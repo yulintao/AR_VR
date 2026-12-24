@@ -33,6 +33,8 @@
 "row.rescan" = "重扫";
 "row.cancelScan" = "取消扫描";
 "row.scanPlace" = "扫描放置";
+"row.weather" = "3D 海景";
+"row.hideWeather" = "隐藏 3D 海景";
 "row.highQuality" = "高画质遮挡（较耗电）";
 "row.powerSave" = "省电模式（已关遮挡）";
 "row.voiceAI" = "语音操控 iPhone AI";
@@ -49,6 +51,7 @@
 "status.routeWalk" = "沿路线走";
 "status.walking" = "走动中";
 "status.imageScan" = "扫图";
+"status.weather" = "3D 海景";
 "pick.title" = "选点定位";
 "pick.exit" = "退出";
 "pick.hintMove" = "手指在画面上移动，圆盘会落在桌面；停好后点一下确认";
@@ -73,6 +76,8 @@
 "gesture.back" = "上一页";
 "gesture.routeWalk" = "沿路线走";
 "gesture.clearRoute" = "清路线";
+"gesture.weather" = "3D海景";
+"gesture.beach" = "沙滩躺下";
 "gesture.reset" = "重扫";
 "gesture.planes" = "显示平面";
 "gesture.diagnostics" = "定位诊断";

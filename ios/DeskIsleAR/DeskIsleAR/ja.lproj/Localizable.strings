@@ -33,6 +33,8 @@
 "row.rescan" = "再スキャン";
 "row.cancelScan" = "スキャン取消";
 "row.scanPlace" = "スキャンして配置";
+"row.weather" = "3D海景";
+"row.hideWeather" = "3D海景を隠す";
 "row.highQuality" = "高画質オクルージョン（消費電力大）";
 "row.powerSave" = "省電力モード（オクルージョンオフ）";
 "row.voiceAI" = "音声操作 (iPhone AI)";
@@ -49,6 +51,7 @@
 "status.routeWalk" = "ルート歩行";
 "status.walking" = "歩行中";
 "status.imageScan" = "スキャン";
+"status.weather" = "3D海景";
 "pick.title" = "ポイント指定";
 "pick.exit" = "終了";
 "pick.hintMove" = "指を動かして円盤をテーブルに合わせ、停止してタップで確定";
@@ -73,6 +76,8 @@
 "gesture.back" = "前へ";
 "gesture.routeWalk" = "ルート歩行";
 "gesture.clearRoute" = "ルート消去";
+"gesture.weather" = "3D海景";
+"gesture.beach" = "砂浜で横になる";
 "gesture.reset" = "再スキャン";
 "gesture.planes" = "平面を表示";
 "gesture.diagnostics" = "診断";

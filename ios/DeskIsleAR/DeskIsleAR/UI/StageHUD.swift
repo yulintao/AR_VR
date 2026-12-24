@@ -3,6 +3,7 @@ import SwiftUI
 /// 操作层。桌面 AR 的 UI 必须“贴在边上”，中间要留给场景本身。
 struct StageHUD: View {
     @ObservedObject var stage: ARStageController
+    @ObservedObject var weather: WeatherService
     @State private var showsStudio = false
     @State private var showsMarker = false
     @State private var showsPhoto = false
@@ -56,6 +57,8 @@ struct StageHUD: View {
                             .accessibilityIdentifier("test.routewalk")
                         Button("路线自检") { stage.previewRouteSelfCheck() }
                             .accessibilityIdentifier("test.routeselfcheck")
+                        Button("天气") { stage.showWeatherScene(weather.mode) }
+                            .accessibilityIdentifier("test.weather3d")
                         Button("扫描") { stage.previewScanToPlace() }
                             .accessibilityIdentifier("test.planescan")
                         Button("选点") { stage.previewTargetPicking() }
@@ -389,6 +392,7 @@ struct StageHUD: View {
         if stage.isDrawingRoute { return L10n.tr("status.drawRoute") }
         if stage.isPatrolling { return L10n.tr(stage.routeCount >= 2 ? "status.routeWalk" : "status.walking") }
         if stage.isImageTracking { return L10n.tr("status.imageScan") }
+        if stage.isWeatherSceneVisible { return L10n.tr("status.weather") }
         return nil
     }
 
@@ -503,6 +507,16 @@ struct StageHUD: View {
                                 active: stage.isScanningToPlace,
                                 id: "scan.place") {
                             stage.toggleScanToPlace()
+                        }
+                        menuRow(L10n.tr(stage.isWeatherSceneVisible ? "row.hideWeather" : "row.weather"),
+                                icon: "water.waves",
+                                active: stage.isWeatherSceneVisible,
+                                id: "menu.weather") {
+                            if stage.isWeatherSceneVisible {
+                                stage.hideWeatherScene()
+                            } else {
+                                stage.showWeatherScene(weather.mode)
+                            }
                         }
                     }
 

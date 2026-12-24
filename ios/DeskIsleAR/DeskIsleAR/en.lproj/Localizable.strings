@@ -33,6 +33,8 @@
 "row.rescan" = "Rescan";
 "row.cancelScan" = "Cancel Scan";
 "row.scanPlace" = "Scan to Place";
+"row.weather" = "3D Beach";
+"row.hideWeather" = "Hide 3D Beach";
 "row.highQuality" = "High Quality Occlusion (more power)";
 "row.powerSave" = "Power Saver (occlusion off)";
 "row.voiceAI" = "Voice Control (iPhone AI)";
@@ -49,6 +51,7 @@
 "status.routeWalk" = "Following";
 "status.walking" = "Walking";
 "status.imageScan" = "Scan";
+"status.weather" = "3D Beach";
 "pick.title" = "Pick a Point";
 "pick.exit" = "Exit";
 "pick.hintMove" = "Move your finger to aim the disc at the table, then tap to confirm";
@@ -73,6 +76,8 @@
 "gesture.back" = "Back";
 "gesture.routeWalk" = "Follow Route";
 "gesture.clearRoute" = "Clear Route";
+"gesture.weather" = "3D Beach";
+"gesture.beach" = "Lie on Beach";
 "gesture.reset" = "Rescan";
 "gesture.planes" = "Show Planes";
 "gesture.diagnostics" = "Diagnostics";

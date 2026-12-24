@@ -7,24 +7,28 @@ import SwiftUI
 ///
 /// 全部用程序化几何生成，不依赖外部模型/贴图，包体零增量。
 /// 海面用一组小方块做行波，雨/雪用一组下落粒子循环复用，
-/// 由 CADisplayLink 驱动，30fps 节流（只降本回调频率，不影响 RealityKit 渲染）。
+/// 由 CADisplayLink 驱动，20fps 节流（海浪/云/粒子都是低频环境动画，
+/// 只降本回调频率，不影响 RealityKit 渲染；省下高刷屏上的 CPU/GPU 唤醒）。
 @MainActor
 final class WeatherSceneController {
 
     private var root: Entity?
-    /// 从 Blender 导出的海景 USDZ 里找到的海面实体；只做轻微起伏，不再逐块画方格。
+    /// 从 Blender 导出的海景 USDZ 里找到的海面实体；顶点色自带浅→深渐变，只做轻微起伏。
     private var sea: ModelEntity?
     private var seaBaseY: Float = 0
     private var rainDrops: [ModelEntity] = []
     private var snowFlakes: [ModelEntity] = []
     private var sun: Entity?
     private var cloudGroup: Entity?
-    private var sunLight: PointLight?
 
     private var displayLink: CADisplayLink?
     private var lastTimestamp: CFTimeInterval = 0
     private var time: Float = 0
     private var mode: WeatherService.WeatherMode = .sunny
+    /// USDZ 海面自带的顶点色渐变 PBR 材质，晴天时原样使用。
+    private var seaBaseMaterial: Material?
+    /// 上一次已应用的天气模式，避免重复重建海面材质。
+    private var appliedSeaMode: WeatherService.WeatherMode?
 
     /// 场景是否已经建好。
     var isBuilt: Bool { root != nil }
@@ -47,6 +51,7 @@ final class WeatherSceneController {
             if let found = Self.findEntity(containing: "weather_sea", in: diorama) as? ModelEntity {
                 sea = found
                 seaBaseY = found.position.y
+                seaBaseMaterial = found.model?.materials.first
             }
         }
         buildSun(into: container)
@@ -73,7 +78,8 @@ final class WeatherSceneController {
         snowFlakes.removeAll()
         sun = nil
         cloudGroup = nil
-        sunLight = nil
+        seaBaseMaterial = nil
+        appliedSeaMode = nil
     }
 
     /// 天气切换：晴/多云/雨/雪，改变光照和粒子显隐。
@@ -83,21 +89,31 @@ final class WeatherSceneController {
 
         let cloudy = (mode == .cloudy || mode == .rain || mode == .snow)
         sun?.isEnabled = !cloudy
-        sunLight?.isEnabled = !cloudy
         cloudGroup?.isEnabled = cloudy
         rainDrops.forEach { $0.isEnabled = (mode == .rain) }
         snowFlakes.forEach { $0.isEnabled = (mode == .snow) }
 
-        // 晴：海面更亮更蓝；阴雨天：压暗偏灰，避免恶劣天气还很鲜艳。
-        let seaColor: UIColor
+        // 海面顶点色自带「浅滩青绿 → 深海湛蓝」渐变，晴天直接沿用 USDZ 原材质
+        // （含 0.16 粗糙度 / 0.10 金属度与浅深渐变，不再整块盖成纯色）；
+        // 阴雨/雪天才叠一层淡色做氛围，且只在模式变化时重建材质。
+        let seaTint: UIColor?
         switch mode {
-        case .sunny: seaColor = UIColor(red: 0.10, green: 0.55, blue: 0.85, alpha: 1)
-        case .cloudy: seaColor = UIColor(red: 0.24, green: 0.40, blue: 0.52, alpha: 1)
-        case .rain: seaColor = UIColor(red: 0.16, green: 0.31, blue: 0.44, alpha: 1)
-        case .snow: seaColor = UIColor(red: 0.45, green: 0.62, blue: 0.72, alpha: 1)
+        case .sunny:  seaTint = nil
+        case .cloudy: seaTint = UIColor(red: 0.74, green: 0.80, blue: 0.84, alpha: 1)
+        case .rain:   seaTint = UIColor(red: 0.60, green: 0.70, blue: 0.78, alpha: 1)
+        case .snow:   seaTint = UIColor(red: 0.90, green: 0.95, blue: 1.00, alpha: 1)
         }
-        let mat = SimpleMaterial(color: seaColor, roughness: 0.25, isMetallic: false)
-        sea?.model?.materials = [mat]
+        if appliedSeaMode != mode, let sea, let seaBaseMaterial {
+            if let seaTint {
+                // SimpleMaterial.color 与 displayColor 顶点色相乘，浅深渐变得以保留。
+                sea.model?.materials = [SimpleMaterial(color: seaTint,
+                                                        roughness: 0.20, isMetallic: 0.08)]
+            } else {
+                // 晴天：还原 USDZ 原材质（含浅深渐变与原始粗糙度/金属度）。
+                sea.model?.materials = [seaBaseMaterial]
+            }
+            appliedSeaMode = mode
+        }
     }
 
     // MARK: - 场景搭建
@@ -120,12 +136,8 @@ final class WeatherSceneController {
             materials: [UnlitMaterial(color: UIColor(red: 1.0, green: 0.85, blue: 0.35, alpha: 1))]
         )
         sunEntity.addChild(disc)
-
-        let light = PointLight()
-        light.light.color = UIColor(red: 1.0, green: 0.93, blue: 0.75, alpha: 1)
-        light.light.intensity = 2200
-        sunEntity.addChild(light)
-        sunLight = light
+        // 不再挂 PointLight：ARKit 场景已有主光/补光与 IBL，额外动态点光源会
+        // 每帧增加一次实时光照计算，是 AR 发热的隐性开销；太阳本身是 Unlit 发光球体。
 
         parent.addChild(sunEntity)
         sun = sunEntity
@@ -184,8 +196,8 @@ final class WeatherSceneController {
     private func start() {
         guard displayLink == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(step(_:)))
-        // 海浪/云是缓慢环境动画，30fps 足够，省下高刷屏上的多余 CPU/GPU 唤醒。
-        link.preferredFramesPerSecond = 30
+        // 海浪/云/粒子是缓慢环境动画，20fps 足够，省下高刷屏上的多余 CPU/GPU 唤醒。
+        link.preferredFramesPerSecond = 20
         link.add(to: .main, forMode: .common)
         displayLink = link
     }
@@ -210,16 +222,23 @@ final class WeatherSceneController {
         guard dt > 0 else { return }
         time += dt
 
-        // Blender 海面已经带静态波纹；这里只做整体轻浮 + 微倾，比逐块抖动自然且省电。
+        // Blender 海面已经带静态波纹 + 浅深渐变；这里只做整体轻浮 + 微倾。
+        // 变化极小时跳过写 transform，避免反复弄脏 RealityKit 场景图。
         if let sea {
-            sea.position.y = seaBaseY + sin(time * 1.1) * 0.0006
-            sea.transform.rotation = simd_quatf(angle: sin(time * 0.55) * 0.004,
-                                                axis: [0, 0, 1])
+            let newY = seaBaseY + sin(time * 1.1) * 0.0006
+            if abs(newY - sea.position.y) > 0.00003 {
+                sea.position.y = newY
+                sea.transform.rotation = simd_quatf(angle: sin(time * 0.55) * 0.004,
+                                                    axis: [0, 0, 1])
+            }
         }
 
-        // 太阳缓慢自转 + 轻微上下浮动。
+        // 太阳缓慢上下浮动（Unlit 发光球体，无实时光源开销）。
         if let sun, sun.isEnabled {
-            sun.position.y = 0.085 + sin(time * 0.6) * 0.003
+            let newY = 0.085 + sin(time * 0.6) * 0.003
+            if abs(newY - sun.position.y) > 0.00003 {
+                sun.position.y = newY
+            }
         }
 
         if mode == .rain {

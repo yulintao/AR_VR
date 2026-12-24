@@ -13,17 +13,21 @@ struct DeskIsleARApp: App {
 struct StageScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var stage = ARStageController()
+    @StateObject private var weather = WeatherService()
 
     var body: some View {
         ZStack {
             ARStageView(controller: stage)
                 .ignoresSafeArea()
 
-            StageHUD(stage: stage)
+            StageHUD(stage: stage, weather: weather)
                 .ignoresSafeArea(edges: .bottom)
         }
         .statusBarHidden()
-        .onAppear { Self.setScreenAwake(true) }
+        .onAppear {
+            Self.setScreenAwake(true)
+            weather.start()
+        }
         .onDisappear {
             Self.setScreenAwake(false)
             stage.pause()
