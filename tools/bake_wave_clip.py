@@ -27,16 +27,19 @@ WAVE_END = 618
 FPS = 30.0
 
 #  defaults = natural human greeting wave (tuned via Blender FK + EEVEE renders)
-#  肩_R -> 腕_R(上臂) 向右侧外展约 60°，肘部在肩下、明显离开躯干；
-#  ひじ_R 屈肘约 115° 使前臂竖直抬起，手掌停在头侧耳旁（不是贴着身体直举）；
-#  摆动时上臂与手腕同步小幅左右摇摆，动作放松自然。
+#  肩_R -> 腕_R(上臂) 向右侧外展约 50°，肘部在肩下、明显离开躯干；
+#  ひじ_R 屈肘约 135° 使前臂竖直抬起，手掌停在头侧耳旁（不是贴着身体直举）；
+#  手首_R 掌心朝前（wrist_twist≈75°，绕 USD Y 轴）——之前 elbow_y=+30 让掌心
+#  朝后（+Y，背离相机），等同于「看向我」修复前背对镜头的方向反转问题；
+#  现在掌心正对相机（-Y），是真正的「向你挥手」，摆动时上臂与手腕同步小幅摇摆。
 DEFAULT_POSE = dict(
     shoulder_z=0.0,    # 肩_R 不耸肩
-    arm_z=-45.0,       # 腕_R 上臂外展到侧方，肘部在肩下、明显离开躯干
-    arm_x=-10.0,       # 腕_R 略向前，避免手臂别到身后
-    elbow_x=-140.0,    # ひじ_R 屈肘抬高前臂至头侧
-    elbow_y=30.0,      # ひじ_R 调整手掌朝向镜头
+    arm_z=-50.0,       # 腕_R 上臂外展到侧方，肘部在肩下、明显离开躯干
+    arm_x=0.0,         # 腕_R 不前后倾，手停在头侧冠状面
+    elbow_x=-135.0,    # ひじ_R 屈肘抬高前臂至头侧
+    elbow_y=0.0,       # ひじ_R 不做前臂旋转（掌心方向交给 wrist_twist）
     wrist_z=18.0,      # 手首_R 左右摆动幅度（叠加 swing）
+    wrist_twist=75.0,  # 手首_R 掌心转正对相机（0°侧向外、+75°朝向 -Y 观众）
 )
 
 SAMPLED = ("rotations", "translations", "scales", "blendShapeWeights")
@@ -121,7 +124,9 @@ def main():
         new_r[J_ELBOW_R] = (new_r[J_ELBOW_R]
                             * delta((1, 0, 0), (pose["elbow_x"] + 5.0 * swing) * env)
                             * delta((0, 1, 0), pose["elbow_y"] * env))
-        new_r[J_WRIST_R] = new_r[J_WRIST_R] * delta((0, 0, 1), pose["wrist_z"] * swing * env)
+        new_r[J_WRIST_R] = (new_r[J_WRIST_R]
+                            * delta((0, 0, 1), pose["wrist_z"] * swing * env)
+                            * delta((0, 1, 0), pose["wrist_twist"] * env))
 
         for name in SAMPLED:
             if name != "rotations":
