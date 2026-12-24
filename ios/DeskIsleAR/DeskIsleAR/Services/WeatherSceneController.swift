@@ -26,7 +26,7 @@ final class WeatherSceneController {
     private var time: Float = 0
     private var mode: WeatherService.WeatherMode = .sunny
     /// USDZ 海面自带的顶点色渐变 PBR 材质，晴天时原样使用。
-    private var seaBaseMaterial: Material?
+    private var seaBaseMaterial: RealityKit.Material?
     /// 上一次已应用的天气模式，避免重复重建海面材质。
     private var appliedSeaMode: WeatherService.WeatherMode?
 
