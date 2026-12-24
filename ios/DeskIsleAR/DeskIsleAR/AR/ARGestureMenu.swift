@@ -113,26 +113,26 @@ final class ARGestureMenu {
     private var dwellAction: Action?
     private var dwellFrames = 0
 
-    /// 按钮尺寸与间距（米）：竖排放在相机前方 0.42 m。
-    /// 宽高比 2.5:1 与标签纹理 360×144 一致，避免中文被拉伸；
-    /// 竖排而非横排，确保竖屏窄视场里按钮都完整落在画面内、指尖好点。
-    private var buttonWidth: Float { actions.count >= 5 ? 0.105 : 0.125 }
-    private var buttonGap: Float { actions.count >= 5 ? 0.006 : 0.009 }
-    /// 真机菜单整体上移，让下方的角色与指尖圆盘不被按钮挡住；
-    /// 5 个按钮时整体更紧凑，避免竖屏顶部被裁切。
-    private var verticalOffset: Float { actions.count >= 5 ? 0.07 : 0.10 }
-    /// 悬停命中容差（屏幕点），让指尖不用绝对精准也能选中按钮。
-    /// 容差不能太大，否则相邻按钮判定区重叠、捏合时选错动作。
-    private let hitPadding: CGFloat = 7
+    /// 按钮尺寸与间距（米）：竖排放在相机前方 0.42 m 的【上方四分之一】区域。
+    /// 菜单刻意收窄并上移，留出画面中部与下方的指尖工作区，避免菜单按钮
+    /// 抢走指尖命中、遮挡手部、干扰放置圆盘与人物触碰的手势识别精度。
+    /// 宽高比 2.5:1 与标签纹理 360×144 一致，避免中文被拉伸。
+    private var buttonWidth: Float { actions.count >= 5 ? 0.098 : 0.112 }
+    private var buttonGap: Float { actions.count >= 5 ? 0.004 : 0.006 }
+    /// 真机菜单整体上移到屏幕上沿，中央和下部完全留给指尖指向/圆盘/人物。
+    private var verticalOffset: Float { actions.count >= 5 ? 0.145 : 0.135 }
+    /// 悬停命中容差（屏幕点）：菜单上移后指尖不会误扫到按钮，容差收紧到 4pt，
+    /// 减少相邻按钮判定区重叠与「指向落点时误高亮菜单」。
+    private let hitPadding: CGFloat = 4
     /// 悬停停留确认帧数：指尖要在同一按钮上稳定停够这么多帧才允许捏合选中，
-    /// 消除扫过/抖动时的瞬时误触（15fps 下 2 帧约 130ms，跟手又不误选）。
-    private let dwellRequiredFrames = 2
+    /// 消除扫过/抖动时的瞬时误触（15fps 下 3 帧约 200ms，跟手又不误选）。
+    private let dwellRequiredFrames = 3
 
     private var buttonHeight: Float {
         switch actions.count {
-        case 5...: return 0.030
-        case 4: return 0.038
-        default: return 0.050
+        case 5...: return 0.026
+        case 4: return 0.032
+        default: return 0.042
         }
     }
 
@@ -246,15 +246,15 @@ final class ARGestureMenu {
 
         let candidates = boxes
             .map { ($0, distance($0)) }
-            .filter { $0.1 <= 1.20 }
+            .filter { $0.1 <= 1.08 }
             .sorted { $0.1 < $1.1 }
         guard let best = candidates.first else { return nil }
 
-        // 迟滞更强：只有新候选明显更近（< 0.72×）才允许从当前按钮切走，
+        // 迟滞：只有新候选明显更近（< 0.80×）才允许从当前按钮切走，
         // 避免指尖在两按钮分界附近抖动时来回跳、捏合瞬间误触隔壁。
         if let previous,
            let current = candidates.first(where: { $0.0.action == previous }),
-           current.1 <= 1.15, best.1 > current.1 * 0.72 {
+           current.1 <= 1.05, best.1 > current.1 * 0.80 {
             return previous
         }
         return best.0.action
@@ -334,8 +334,8 @@ final class ARGestureMenu {
             let minY = projected.map(\.y).min()!
             let maxY = projected.map(\.y).max()!
             let buttonSize = min(maxX - minX, maxY - minY)
-            // 容差随按钮尺寸自适应但设上限，小按钮不会因为固定 12pt 而互相吃掉判定区。
-            let pad = min(hitPadding, buttonSize * 0.18)
+            // 容差随按钮尺寸自适应但设更紧的上限，避免相邻按钮判定区重叠、误抢指尖。
+            let pad = min(hitPadding, buttonSize * 0.10)
             boxes.append(HitBox(
                 action: button.action,
                 center: CGPoint(x: (minX + maxX) / 2, y: (minY + maxY) / 2),

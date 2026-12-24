@@ -26,14 +26,17 @@ WAVE_START = 574
 WAVE_END = 618
 FPS = 30.0
 
-#  defaults = natural bent-elbow greeting wave (tuned via FK + Blender renders)
+#  defaults = natural human greeting wave (tuned via Blender FK + EEVEE renders)
+#  肩_R -> 腕_R(上臂) 向右侧外展约 60°，肘部在肩下、明显离开躯干；
+#  ひじ_R 屈肘约 115° 使前臂竖直抬起，手掌停在头侧耳旁（不是贴着身体直举）；
+#  摆动时上臂与手腕同步小幅左右摇摆，动作放松自然。
 DEFAULT_POSE = dict(
-    shoulder_z=-6.0,   # 肩_R 轻微上提
-    arm_z=-22.0,       # 腕_R 上臂外展（度）
-    arm_x=0.0,         # 腕_R 略向前
-    elbow_x=-145.0,    # ひじ_R 屈肘抬高前臂到耳边
-    elbow_y=25.0,      # ひじ_R 内收让手落在头侧
-    wrist_z=22.0,      # 手首_R 左右摆动幅度（叠加 swing）
+    shoulder_z=0.0,    # 肩_R 不耸肩
+    arm_z=-45.0,       # 腕_R 上臂外展到侧方，肘部在肩下、明显离开躯干
+    arm_x=-10.0,       # 腕_R 略向前，避免手臂别到身后
+    elbow_x=-140.0,    # ひじ_R 屈肘抬高前臂至头侧
+    elbow_y=30.0,      # ひじ_R 调整手掌朝向镜头
+    wrist_z=18.0,      # 手首_R 左右摆动幅度（叠加 swing）
 )
 
 SAMPLED = ("rotations", "translations", "scales", "blendShapeWeights")
@@ -110,12 +113,14 @@ def main():
         # forearm rises with the hand beside the head, gentle side-to-side sway.
         # Parameters come from DEFAULT_POSE / CLI and were tuned via FK + Blender renders.
         new_r[J_SHOULDER_R] = new_r[J_SHOULDER_R] * delta((0, 0, 1), pose["shoulder_z"] * env)
+        # 上臂外展角度随 swing 小幅起伏 → 手在头侧自然左右摆动；
+        # 肘部屈伸只做很小的补偿，避免前臂前后甩动显得僵硬。
         new_r[J_ARM_R] = (new_r[J_ARM_R]
-                          * delta((0, 0, 1), pose["arm_z"] * env)
+                          * delta((0, 0, 1), (pose["arm_z"] + 6.0 * swing) * env)
                           * delta((1, 0, 0), pose["arm_x"] * env))
         new_r[J_ELBOW_R] = (new_r[J_ELBOW_R]
-                            * delta((1, 0, 0), (pose["elbow_x"] + 12.0 * swing) * env)
-                            * delta((0, 1, 0), (pose["elbow_y"] + 10.0 * swing) * env))
+                            * delta((1, 0, 0), (pose["elbow_x"] + 5.0 * swing) * env)
+                            * delta((0, 1, 0), pose["elbow_y"] * env))
         new_r[J_WRIST_R] = new_r[J_WRIST_R] * delta((0, 0, 1), pose["wrist_z"] * swing * env)
 
         for name in SAMPLED:

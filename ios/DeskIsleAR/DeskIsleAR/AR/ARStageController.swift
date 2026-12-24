@@ -138,6 +138,9 @@ final class ARStageController: NSObject, ObservableObject {
     /// 连续没检出手的帧数：累计几帧才收起圆盘，避免单帧漏检导致闪烁。
     private var consecutiveNoHand = 0
     private let noHandGraceFrames = 2
+    /// 3D 菜单刚唤出时的捏合冷却：唤出菜单那一下捏合（以及随后残留的捏合帧）
+    /// 不允许立刻选中/收起按钮，避免菜单弹出瞬间误触，提升手势识别准确度。
+    private var gestureMenuPinchCooldownUntil: CFTimeInterval = 0
     /// isGesturePlacement 的非隔离镜像，供 ARSession 回调线程读取（避免跨 actor 读）。
     nonisolated(unsafe) private var gestureEnabledPlain = false
     /// ARView 屏幕尺寸镜像，供回调线程做指尖坐标映射，避免跨 actor 读 view。
@@ -1116,13 +1119,23 @@ final class ARStageController: NSObject, ObservableObject {
         let idleInterval = HandTrackingManager.adaptiveInterval(consecutiveEmpty: 8)
         let adaptiveOK = activeInterval <= 0.07 && idleInterval >= 0.19
 
+        // 16. 3D 菜单上移避让指尖工作区：按钮只在屏幕上方，中央/下方指向落点不误命中。
+        let topBoxes: [ARGestureMenu.HitBox] = [
+            .init(action: .place, center: CGPoint(x: 190, y: 90), size: CGSize(width: 90, height: 40)),
+            .init(action: .cancel, center: CGPoint(x: 190, y: 140), size: CGSize(width: 90, height: 40)),
+        ]
+        let menuAvoidOK = ARGestureMenu.resolveHover(
+            at: CGPoint(x: 190, y: 360), boxes: topBoxes, previous: nil) == nil
+            && ARGestureMenu.resolveHover(
+                at: CGPoint(x: 190, y: 141), boxes: topBoxes, previous: nil) == .cancel
+
         let ok = pinchScales && smoothing && hysteresis && handFollow
             && mappingOK && screenOK && extrapolateOK && trackingOK
             && screenExtOK && menuHitOK && handSwitchOK && pinchLockOK && dwellOK
-            && trustOK && reticleOK && adaptiveOK
+            && trustOK && reticleOK && adaptiveOK && menuAvoidOK
         viewDebug = ok
-            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/轨迹预测/防连发/手跟随/坐标映射/指尖外推/菜单命中/双手切换/捏合锁光标/停留确认/置信度加权/圆盘自适应/自适应降频）"
-            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) track=\(trackingOK) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK) screenExt=\(screenExtOK) menu=\(menuHitOK) switch=\(handSwitchOK) lock=\(pinchLockOK) dwell=\(dwellOK) trust=\(trustOK) reticle=\(reticleOK) adaptive=\(adaptiveOK)"
+            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/轨迹预测/防连发/手跟随/坐标映射/指尖外推/菜单命中/菜单避让指尖/双手切换/捏合锁光标/停留确认/置信度加权/圆盘自适应/自适应降频）"
+            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) track=\(trackingOK) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK) screenExt=\(screenExtOK) menu=\(menuHitOK) avoid=\(menuAvoidOK) switch=\(handSwitchOK) lock=\(pinchLockOK) dwell=\(dwellOK) trust=\(trustOK) reticle=\(reticleOK) adaptive=\(adaptiveOK)"
     }
 
     /// UI 测试用：给一条带高度变化的折线路线并开走，验证 3D 跟随（含 Y 方向）。
@@ -1823,6 +1836,8 @@ final class ARStageController: NSObject, ObservableObject {
             gestureMenu.show(in: arView, testMode: screenshotTestMode, actions: actions)
         }
         gestureMenu.setVisible(true)
+        // 唤出后 0.30s 内忽略捏合，避免同一次捏合连发误选按钮。
+        gestureMenuPinchCooldownUntil = CACurrentMediaTime() + 0.30
         gestureStatus = statusText("gesture.status.menuOpen", who)
         viewDebug = "截图测试 · \(who)唤出 3D 菜单"
     }
@@ -1943,27 +1958,35 @@ final class ARStageController: NSObject, ObservableObject {
     ) {
         // 1) 菜单已唤出：悬停停留确认后再捏合才执行，避免扫过/抖动误触隔壁按钮。
         if gestureMenu.isVisible {
+            let cooldown = CACurrentMediaTime() < gestureMenuPinchCooldownUntil
             let raw = gestureMenu.hoverAction(at: point, in: arView)
             let settled = gestureMenu.settleHover(raw: raw)
             gestureHoverAction = settled
-            if let action = settled {
+            // 指尖不在按钮上时仍让放置圆盘持续跟随指尖，菜单不会冻结手势反馈；
+            // 上方四分之一区域的按钮与中部指尖工作区互不抢占命中。
+            if raw == nil, gestureInteraction == .placement {
+                updateGestureReticle(at: point, hand: hand, confidence: confidence)
+            }
+            if let action = settled, !cooldown {
                 gestureStatus = statusText("gesture.status.dwell", hand, action.localizedLabel)
                 if pinch { performGestureMenu(action: action) }
                 lastGesturePoint = point
                 return
             }
             if pinch {
-                // 指尖还在按钮上但没停够确认帧：忽略这次捏合，不误收起也不误选。
-                if raw == nil {
+                // 冷却期内或指尖还在按钮上但没停够确认帧：忽略这次捏合，不误收起也不误选。
+                if !cooldown && raw == nil {
                     hideGestureMenu(reason: statusText("gesture.status.menuClose", hand))
                     viewDebug = "截图测试 · \(hand)收起 3D 菜单"
                 }
                 lastGesturePoint = point
                 return
             }
-            gestureStatus = raw == nil
-                ? statusText("gesture.status.hoverMenu", hand)
-                : statusText("gesture.status.dwellPending", hand, raw!.localizedLabel)
+            if raw == nil {
+                gestureStatus = statusText("gesture.status.hoverMenu", hand)
+            } else {
+                gestureStatus = statusText("gesture.status.dwellPending", hand, raw!.localizedLabel)
+            }
             lastGesturePoint = point
             return
         }
