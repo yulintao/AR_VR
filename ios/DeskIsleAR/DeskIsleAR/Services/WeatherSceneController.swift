@@ -107,7 +107,7 @@ final class WeatherSceneController {
             if let seaTint {
                 // SimpleMaterial.color 与 displayColor 顶点色相乘，浅深渐变得以保留。
                 sea.model?.materials = [SimpleMaterial(color: seaTint,
-                                                        roughness: 0.20, isMetallic: 0.08)]
+                                                        roughness: 0.20, isMetallic: false)]
             } else {
                 // 晴天：还原 USDZ 原材质（含浅深渐变与原始粗糙度/金属度）。
                 sea.model?.materials = [seaBaseMaterial]

@@ -590,7 +590,7 @@ final class CharacterController {
         guard let root, !isWalkingToTarget else { return }
         stopLieDown()
         if isDancing { stopDance() }
-        animator.isPatrolling = false
+        animator.setPatrolling(false)
         isWaving = false
         effectPlayback?.stop()
         effectPlayback = nil
