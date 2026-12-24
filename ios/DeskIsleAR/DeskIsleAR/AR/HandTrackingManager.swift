@@ -50,17 +50,23 @@ final class HandTrackingManager {
     private let visionQueue = DispatchQueue(label: "deskaisle.hand.vision", qos: .utility)
     private var busy = false
     private var lastDetect: CFTimeInterval = 0
+    /// 有手时的检测间隔 20fps：单次采样延迟从 67ms 降到 50ms，跟手明显更灵敏。
+    /// 主线程 pollHandGesture 只做 20fps 轻量投递，真正的节流以本队列单调时钟为准，
+    /// 避免两套时钟串联叠加成 ~10fps 的拖尾。
     private let interval: CFTimeInterval
-    /// 长时间没有手时把 Vision 神经推理降到 5fps 省电；一有手立刻恢复 15fps。
-    private let idleInterval: CFTimeInterval = 0.20
+    /// 长时间没有手时把 Vision 神经推理降到 8fps 省电；一有手立刻恢复 20fps。
+    /// 相比 5fps，重新入画时最多等 120ms 而非 200ms，抬手即用不迟钝。
+    private let idleInterval: CFTimeInterval = 0.12
     private var consecutiveEmpty = 0
-    private let idleThreshold = 6
+    private let idleThreshold = 8
 
     // MARK: 捏合判定
-    private let pinchRequiredFrames = 2
+    /// 单帧即触发捏合：防连发由迟滞(releaseThreshold)+冷却保证，不再多等一帧。
+    private let pinchRequiredFrames = 1
     private var pinchFrames = 0
-    private let pinchThreshold: Float = 0.32
-    private let releaseThreshold: Float = 0.48
+    /// 捏合阈值稍放宽，手指不用捏得过紧就能触发；释放阈值保持更大间隔形成迟滞。
+    private let pinchThreshold: Float = 0.36
+    private let releaseThreshold: Float = 0.52
     private var pinchArmed = true
     private var pinchCooldownUntil: CFTimeInterval = 0
 
@@ -70,11 +76,12 @@ final class HandTrackingManager {
     private var lastSampleTime: CFTimeInterval = 0
     private var smoothedHand: String = ""
     /// 位置残差增益：静止时压抖、快速移动时跟手，按残差在两者之间自适应。
-    private let alphaIdle: CGFloat = 0.52
-    private let alphaMoving: CGFloat = 0.86
-    /// 速度增益：用前几帧运动趋势预测下一帧，抵消 15fps 检测带来的拖尾。
-    private let betaIdle: CGFloat = 0.18
-    private let betaMoving: CGFloat = 0.28
+    /// 抬高 idle 下限让慢移/小幅指向也紧跟指尖，不会粘滞。
+    private let alphaIdle: CGFloat = 0.62
+    private let alphaMoving: CGFloat = 0.92
+    /// 速度增益：用前几帧运动趋势预测下一帧，抵消检测帧间隔带来的拖尾。
+    private let betaIdle: CGFloat = 0.22
+    private let betaMoving: CGFloat = 0.34
     /// 超过 220pt 的瞬移视为换手/误检，直接重置，不拖尾。
     private let jumpResetPixels: CGFloat = 220
     /// 速度上限，防止偶发误检把圆盘甩出屏幕。
@@ -83,7 +90,7 @@ final class HandTrackingManager {
     // MARK: 手选择（同手优先，永不冻结）
     private var lockedHand: String = ""
 
-    init(interval: CFTimeInterval = 0.067) {
+    init(interval: CFTimeInterval = 0.050) {
         self.interval = interval
     }
 
@@ -149,9 +156,9 @@ final class HandTrackingManager {
     /// 自适应检测间隔：长时间无手时降到 idleInterval 省电，一有手立即恢复 activeInterval。
     static func adaptiveInterval(
         consecutiveEmpty: Int,
-        active: CFTimeInterval = 0.067,
-        idle: CFTimeInterval = 0.20,
-        threshold: Int = 6
+        active: CFTimeInterval = 0.050,
+        idle: CFTimeInterval = 0.12,
+        threshold: Int = 8
     ) -> CFTimeInterval {
         consecutiveEmpty >= threshold ? idle : active
     }
@@ -200,8 +207,8 @@ final class HandTrackingManager {
         let residual = CGPoint(x: raw.x - predicted.x, y: raw.y - predicted.y)
         // 残差越大说明手指正在快速移动，立刻提高增益跟手；静止时回到低增益压抖。
         let responsiveness = min(max((hypot(residual.x, residual.y) - 4) / 36, 0), 1)
-        // Vision 关键点置信度低时收紧增益，避免一次误检把光标拽走（下限 0.3 保证仍跟手）。
-        let trust = min(max(CGFloat(confidence), 0.30), 1.0)
+        // Vision 关键点置信度低时收紧增益，避免一次误检把光标拽走（下限 0.45 保证弱置信度也跟手）。
+        let trust = min(max(CGFloat(confidence), 0.45), 1.0)
         let alpha = (alphaIdle + (alphaMoving - alphaIdle) * responsiveness) * trust
         let beta = (betaIdle + (betaMoving - betaIdle) * responsiveness) * trust
         let next = CGPoint(
@@ -281,7 +288,9 @@ final class HandTrackingManager {
             if pinchFrames >= pinchRequiredFrames {
                 pinchFrames = 0
                 pinchArmed = false
-                pinchCooldownUntil = now + 1.0
+                // 冷却从 1.0s 缩到 0.45s：捏合唤出菜单后能更快捏合选按钮，
+                // 连发防护仍由 pinchArmed 迟滞（必须张手超过 releaseThreshold）保证。
+                pinchCooldownUntil = now + 0.45
                 return true
             }
         } else {

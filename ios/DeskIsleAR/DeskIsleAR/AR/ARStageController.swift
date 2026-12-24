@@ -133,7 +133,8 @@ final class ARStageController: NSObject, ObservableObject {
     ]
     /// 手势检测。内部把 Vision 放到后台队列异步跑，只把结果抛回主线程。
     nonisolated(unsafe) private let handTracker = HandTrackingManager()
-    /// 回调线程轻量节流：约 15 fps 投递一次检测任务，跟手且不积压 block。
+    /// 回调线程轻量节流：约 20 fps 投递一次检测任务，跟手且不积压 block。
+    /// 真正节流以 HandTrackingManager 队列内单调时钟为准，两者不再串联叠加延迟。
     nonisolated(unsafe) private var lastHandDispatch: TimeInterval = 0
     /// 连续没检出手的帧数：累计几帧才收起圆盘，避免单帧漏检导致闪烁。
     private var consecutiveNoHand = 0
@@ -1109,15 +1110,15 @@ final class ARStageController: NSObject, ObservableObject {
                                         now: CACurrentMediaTime() + 0.067, confidence: 0.30)
         let trustOK = (highTrust.x - 200) > (lowTrust.x - 200) + 15
 
-        // 14. 圆盘自适应平滑：慢移压抖、快移跟手。
+        // 14. 圆盘自适应平滑：慢移压抖（但不粘滞）、快移跟手。
         let slowBlend = Self.reticleBlendFactor(step: 0.002)
         let fastBlend = Self.reticleBlendFactor(step: 0.06)
-        let reticleOK = slowBlend <= 0.57 && fastBlend >= 0.90
+        let reticleOK = slowBlend >= 0.67 && slowBlend <= 0.72 && fastBlend >= 0.94
 
-        // 15. 自适应检测降频：有手时 15fps 跟手，长时间无手降到 5fps 省电。
+        // 15. 自适应检测降频：有手时 20fps 跟手，长时间无手降到 8fps 省电。
         let activeInterval = HandTrackingManager.adaptiveInterval(consecutiveEmpty: 0)
-        let idleInterval = HandTrackingManager.adaptiveInterval(consecutiveEmpty: 8)
-        let adaptiveOK = activeInterval <= 0.07 && idleInterval >= 0.19
+        let idleInterval = HandTrackingManager.adaptiveInterval(consecutiveEmpty: 10)
+        let adaptiveOK = activeInterval <= 0.055 && idleInterval >= 0.11 && idleInterval > activeInterval
 
         // 16. 3D 菜单上移避让指尖工作区：按钮只在屏幕上方，中央/下方指向落点不误命中。
         let topBoxes: [ARGestureMenu.HitBox] = [
@@ -1836,8 +1837,9 @@ final class ARStageController: NSObject, ObservableObject {
             gestureMenu.show(in: arView, testMode: screenshotTestMode, actions: actions)
         }
         gestureMenu.setVisible(true)
-        // 唤出后 0.30s 内忽略捏合，避免同一次捏合连发误选按钮。
-        gestureMenuPinchCooldownUntil = CACurrentMediaTime() + 0.30
+        // 唤出后 0.18s 内忽略捏合，避免同一次捏合连发误选按钮；
+        // 比原来的 0.30s 更短，抬手即能选，菜单响应更跟手。
+        gestureMenuPinchCooldownUntil = CACurrentMediaTime() + 0.18
         gestureStatus = statusText("gesture.status.menuOpen", who)
         viewDebug = "截图测试 · \(who)唤出 3D 菜单"
     }
@@ -1910,8 +1912,10 @@ final class ARStageController: NSObject, ObservableObject {
         // 开关没开就直接返回，一帧 Vision 都不跑，零开销。
         guard gestureEnabledPlain else { return }
         // 回调线程只做轻量节流，Vision 检测投递到后台队列，绝不阻塞相机管线。
+        // 20fps 投递（0.050s），与 HandTrackingManager 的 20fps 检测节奏对齐，
+        // 避免两套 15fps 时钟串联叠加导致实际只有 ~10fps 的迟钝感。
         let now = frame.timestamp
-        guard now - lastHandDispatch >= 0.067 else { return }
+        guard now - lastHandDispatch >= 0.050 else { return }
         lastHandDispatch = now
 
         // 与 ARView 渲染摄像头画面用的是同一个变换，圆盘因此贴合指尖、无系统偏移。
@@ -2082,9 +2086,10 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试 · \(hand)手势完成\(action)人物"
     }
 
-    /// 圆盘世界落点的自适应平滑增益：微抖时压住（0.55），快移时紧跟（0.92）。
+    /// 圆盘世界落点的自适应平滑增益：微抖时压住（0.68），快移时紧跟（0.96）。
+    /// 抬高下限让慢移时圆盘也跟手，不再是 0.55 的粘滞拖尾。
     static func reticleBlendFactor(step: Float) -> Float {
-        min(max(0.55 + step * 6.0, 0.55), 0.92)
+        min(max(0.68 + step * 6.0, 0.68), 0.96)
     }
 
     /// 指尖屏幕坐标 → ARKit 精确落点（已识别平面 → 估算平面 → 虚拟桌面）→ 显示圆盘并锁定落点。

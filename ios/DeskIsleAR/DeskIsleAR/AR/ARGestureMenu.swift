@@ -121,12 +121,12 @@ final class ARGestureMenu {
     private var buttonGap: Float { actions.count >= 5 ? 0.004 : 0.006 }
     /// 真机菜单整体上移到屏幕上沿，中央和下部完全留给指尖指向/圆盘/人物。
     private var verticalOffset: Float { actions.count >= 5 ? 0.145 : 0.135 }
-    /// 悬停命中容差（屏幕点）：菜单上移后指尖不会误扫到按钮，容差收紧到 4pt，
-    /// 减少相邻按钮判定区重叠与「指向落点时误高亮菜单」。
-    private let hitPadding: CGFloat = 4
-    /// 悬停停留确认帧数：指尖要在同一按钮上稳定停够这么多帧才允许捏合选中，
-    /// 消除扫过/抖动时的瞬时误触（15fps 下 3 帧约 200ms，跟手又不误选）。
-    private let dwellRequiredFrames = 3
+    /// 悬停命中容差（屏幕点）：菜单已上移到屏幕上沿，与中部指尖工作区几何隔离，
+    /// 因此容差放宽到 6pt 让指尖更容易点中按钮，不再因过紧而显得「点不动」。
+    private let hitPadding: CGFloat = 6
+    /// 悬停停留确认帧数：指尖要在同一按钮上稳定停够 2 帧（20fps 下约 100ms）
+    /// 才允许捏合选中，既滤掉单帧扫过误触，又不至于长按才响应。
+    private let dwellRequiredFrames = 2
 
     private var buttonHeight: Float {
         switch actions.count {
@@ -246,7 +246,7 @@ final class ARGestureMenu {
 
         let candidates = boxes
             .map { ($0, distance($0)) }
-            .filter { $0.1 <= 1.08 }
+            .filter { $0.1 <= 1.12 }
             .sorted { $0.1 < $1.1 }
         guard let best = candidates.first else { return nil }
 
