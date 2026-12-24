@@ -108,13 +108,41 @@ enum ARStageConfiguration {
         return config
     }
 
-    /// 在设备支持的采集格式里挑 30fps 且分辨率最高的一档；没有 30fps 档就退回原配置。
+    /// 省电模式像素上限：1920×1440（约 2.76 MP）。
+    /// iPhone Pro 的 30fps 档里存在 2560×1920、3840×2880 等高分辨率档，
+    /// 之前"挑 30fps 里分辨率最高的一档"会把像素吞吐推到 331 MP/s，
+    /// 反而比默认 1920×1440@60（166 MP/s）更耗电、更烫，是 AR 发烫的主因。
+    /// 桌面微缩场景用 1920×1440@30（83 MP/s）已足够平面检测与指尖定位，
+    /// 采集/ARKit 追踪/Vision 输入像素量直接降到原来的 1/4。
+    static let lowPowerMaxPixels = 1920 * 1440
+
+    /// 纯逻辑：在候选采集格式里挑「≤30fps 且分辨率不超过上限」中最高的一档；
+    /// 没有满足上限的 30fps 档时退回 30fps 里最低分辨率，没有 30fps 档则 nil。
+    static func selectLowPowerFormat(
+        _ candidates: [(fps: Int, width: Int, height: Int)],
+        maxPixels: Int = lowPowerMaxPixels
+    ) -> (fps: Int, width: Int, height: Int)? {
+        let thirty = candidates.filter { $0.fps <= 30 }
+        guard !thirty.isEmpty else { return nil }
+        let bounded = thirty.filter { $0.width * $0.height <= maxPixels }
+        let pool = bounded.isEmpty ? thirty : bounded
+        return pool.max { $0.width * $0.height < $1.width * $1.height }
+    }
+
+    /// 在设备支持的采集格式里按 `selectLowPowerFormat` 的省电策略挑选；
+    /// 没有 30fps 档就退回系统默认配置。
     static func preferredLowPowerVideoFormat() -> ARConfiguration.VideoFormat? {
         let formats = ARWorldTrackingConfiguration.supportedVideoFormats
-        let thirty = formats.filter { $0.framesPerSecond <= 30 }
-        return thirty.max {
-            ($0.imageResolution.width * $0.imageResolution.height)
-                < ($1.imageResolution.width * $1.imageResolution.height)
+        let candidates = formats.map {
+            (fps: Int($0.framesPerSecond),
+             width: Int($0.imageResolution.width),
+             height: Int($0.imageResolution.height))
+        }
+        guard let picked = selectLowPowerFormat(candidates) else { return nil }
+        return formats.first {
+            Int($0.framesPerSecond) == picked.fps
+                && Int($0.imageResolution.width) == picked.width
+                && Int($0.imageResolution.height) == picked.height
         }
     }
 }

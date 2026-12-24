@@ -1130,13 +1130,26 @@ final class ARStageController: NSObject, ObservableObject {
             && ARGestureMenu.resolveHover(
                 at: CGPoint(x: 190, y: 141), boxes: topBoxes, previous: nil) == .cancel
 
+        // 17. 省电采集格式：即使 30fps 档里有 4K/2560×1920，也不选超像素上限的档，
+        //     避免采集/追踪/Vision 像素吞吐反超默认 60fps 导致 AR 发烫。
+        let formatCandidates = [
+            (fps: 60, width: 1920, height: 1440),
+            (fps: 30, width: 3840, height: 2880),
+            (fps: 30, width: 2560, height: 1920),
+            (fps: 30, width: 1920, height: 1440),
+            (fps: 30, width: 1280, height: 960),
+        ]
+        let picked = ARStageConfiguration.selectLowPowerFormat(formatCandidates)
+        let powerFormatOK = picked?.fps == 30
+            && picked?.width == 1920 && picked?.height == 1440
+
         let ok = pinchScales && smoothing && hysteresis && handFollow
             && mappingOK && screenOK && extrapolateOK && trackingOK
             && screenExtOK && menuHitOK && handSwitchOK && pinchLockOK && dwellOK
-            && trustOK && reticleOK && adaptiveOK && menuAvoidOK
+            && trustOK && reticleOK && adaptiveOK && menuAvoidOK && powerFormatOK
         viewDebug = ok
-            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/轨迹预测/防连发/手跟随/坐标映射/指尖外推/菜单命中/菜单避让指尖/双手切换/捏合锁光标/停留确认/置信度加权/圆盘自适应/自适应降频）"
-            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) track=\(trackingOK) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK) screenExt=\(screenExtOK) menu=\(menuHitOK) avoid=\(menuAvoidOK) switch=\(handSwitchOK) lock=\(pinchLockOK) dwell=\(dwellOK) trust=\(trustOK) reticle=\(reticleOK) adaptive=\(adaptiveOK)"
+            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/轨迹预测/防连发/手跟随/坐标映射/指尖外推/菜单命中/菜单避让指尖/双手切换/捏合锁光标/停留确认/置信度加权/圆盘自适应/自适应降频/省电采集格式）"
+            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) track=\(trackingOK) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK) screenExt=\(screenExtOK) menu=\(menuHitOK) avoid=\(menuAvoidOK) switch=\(handSwitchOK) lock=\(pinchLockOK) dwell=\(dwellOK) trust=\(trustOK) reticle=\(reticleOK) adaptive=\(adaptiveOK) powerFormat=\(powerFormatOK)"
     }
 
     /// UI 测试用：给一条带高度变化的折线路线并开走，验证 3D 跟随（含 Y 方向）。
@@ -2761,9 +2774,14 @@ extension ARStageController: ARSessionDelegate {
     }
 
     nonisolated func session(_ session: ARSession, didUpdate frame: ARFrame) {
-        // 60fps 全量派发到主线程是耗电大头；手势时 30fps 跟手，平时 24fps 足够朝向/诊断。
+        // 60fps 全量派发到主线程是耗电大头；
+        // 手势时 25fps 外层派发（内层 HandTrackingManager 自己按 20fps 节流，
+        // 外层略快于内层，避免两套时钟串联叠加拖慢手势），平时 12fps 足够
+        // 慢速朝向摆动/气泡跟随/诊断。
+        // 备注：角色骨骼动画与平面追踪由 RealityKit/ARKit 自己按采集帧率驱动，
+        // 这里只是我们自己的 Swift 回调，降频不影响画面流畅度。
         let now = frame.timestamp
-        let minInterval = gestureEnabledPlain ? 1.0 / 30 : 1.0 / 24
+        let minInterval = gestureEnabledPlain ? 1.0 / 25 : 1.0 / 12
         guard now - lastFrameDispatch >= minInterval else { return }
         lastFrameDispatch = now
 

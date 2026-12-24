@@ -185,8 +185,9 @@ final class CharacterAnimator: NSObject {
     private func start() {
         guard displayLink == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(step(_:)))
-        // 呼吸/ glance/裙摆都是低频动作，30fps 足够，60/120Hz 全速跑只是白耗 CPU 与电量。
-        link.preferredFramesPerSecond = 30
+        // 呼吸/ glance/裙摆/重心摆动都是 4–9 秒周期的低频动作，20fps 已足够平滑；
+        // 60/120Hz 全速跑只会反复弄脏 RealityKit 场景图、白耗 CPU 与电量。
+        link.preferredFramesPerSecond = 20
         link.add(to: .main, forMode: .common)
         displayLink = link
         isRunning = true

@@ -426,6 +426,7 @@ final class CharacterController {
         currentAnchor = nil
         routeMover = nil
         yawPivot = nil
+        lastPivotYaw = nil
         root = nil
         isBillboard = false
         isVolume = false
@@ -729,9 +730,15 @@ final class CharacterController {
     /// 锚点现在不带旋转（modelFacingOffset=0），anchorYaw≈0，但仍保留扣减，
     /// 以便图片追踪等带旋转的锚点也能正确朝向。所有朝向路径（lookAt / updateFacing /
     /// rotate / face / debugSetYaw）都统一走这里，杜绝两套坐标系混用。
+    /// 死区：连续摆动每帧变化极小（<0.15°）时跳过写 transform，
+    /// 避免反复弄脏 RealityKit 场景图导致每帧重绘、无谓发热。
+    private var lastPivotYaw: Float?
     private func applyYaw(_ worldYaw: Float) {
         let anchorYaw = currentAnchor.map { Self.yaw(from: $0.transform.rotation) } ?? 0
-        yawPivot?.transform.rotation = simd_quatf(angle: worldYaw - anchorYaw, axis: [0, 1, 0])
+        let pivotYaw = worldYaw - anchorYaw
+        if let last = lastPivotYaw, abs(pivotYaw - last) < 0.0025 { return }
+        lastPivotYaw = pivotYaw
+        yawPivot?.transform.rotation = simd_quatf(angle: pivotYaw, axis: [0, 1, 0])
     }
 
     /// 双指拖动：在放置平面上平移角色。只改锚点，不碰骨骼动画和 yaw pivot。
@@ -1325,6 +1332,7 @@ final class CharacterController {
         mover.addChild(pivot)
         pivot.addChild(entity)
         yawPivot = pivot
+        lastPivotYaw = nil
         root = entity
         billboardStartedAt = CACurrentMediaTime()
 
