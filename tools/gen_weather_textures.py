@@ -36,9 +36,9 @@ WET_SAND = np.array([0.36, 0.33, 0.29], dtype=np.float32)
 DRY_SAND = np.array([0.66, 0.61, 0.52], dtype=np.float32)
 UNDER_SAND = np.array([0.18, 0.26, 0.27], dtype=np.float32)
 
-# Lounger fabric: classic turquoise/cream stripes.
-FABRIC_A = np.array([0.10, 0.52, 0.54], dtype=np.float32)
-FABRIC_B = np.array([0.92, 0.89, 0.80], dtype=np.float32)
+# Lounger fabric: classic Riviera navy / crisp white nautical stripes.
+FABRIC_A = np.array([0.06, 0.15, 0.38], dtype=np.float32)
+FABRIC_B = np.array([0.94, 0.93, 0.88], dtype=np.float32)
 
 
 def srgb_to_linear(a):

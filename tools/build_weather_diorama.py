@@ -79,9 +79,9 @@ def textured_material(name, image_path, roughness=0.9, metallic=0.0):
 SAND_MAT = textured_material("warm_sand", SAND_TEX, roughness=0.95)
 SEA_MAT = textured_material("sea_water", SEA_TEX, roughness=0.18, metallic=0.10)
 FOAM_MAT = material("sea_foam", (0.76, 0.90, 0.92), 0.55)
-WOOD_MAT = material("chair_wood", (0.58, 0.39, 0.22), 0.72)
+WOOD_MAT = material("chair_frame", (0.91, 0.89, 0.83), 0.62)
 FABRIC_MAT = textured_material("chair_fabric", FABRIC_TEX, roughness=0.90)
-PILLOW_MAT = material("pillow_cream", (0.94, 0.91, 0.83), 0.92)
+PILLOW_MAT = material("pillow_cream", (0.96, 0.90, 0.78), 0.92)
 BRASS_MAT = material("chair_brass", (0.76, 0.60, 0.30), 0.45, 0.15)
 TOWEL_MAT = material("beach_towel", (0.86, 0.35, 0.28), 0.95)
 TRUNK_MAT = material("palm_trunk", (0.40, 0.27, 0.15), 0.90)
@@ -120,6 +120,24 @@ def box_object(name, center, size, mat, rot_z=0.0, rot_x=0.0):
     ob.scale = size
     ob.rotation_euler = (rot_x, 0, rot_z)
     ob.data.materials.append(mat)
+    return ob
+
+
+def cushion_object(name, center, size, mat, rot_x=0.0, bevel=0.004):
+    """Flat rounded-rectangle cushion (beveled box)."""
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=center)
+    ob = bpy.context.object
+    ob.name = name
+    ob.scale = size
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    mod = ob.modifiers.new("bevel", "BEVEL")
+    mod.width = bevel
+    mod.segments = 3
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    ob.rotation_euler = (rot_x, 0, 0)
+    ob.data.materials.append(mat)
+    for poly in ob.data.polygons:
+        poly.use_smooth = True
     return ob
 
 
@@ -221,7 +239,7 @@ for i in range(FOAM_SEG):
     ffaces.append((a, a + 2, a + 3, a + 1))
 mesh_object("weather_foam", fverts, ffaces, FOAM_MAT, smooth=False)
 
-# ------------------------------------------------- classic folding teak deck chair
+# ------------------------------------------- classic folding Riviera deck chair
 # A real beach lounger silhouette: flat seat + distinctly raised 44° backrest,
 # X-crossed folding legs, rounded wooden rails, curved armrests, striped canvas
 # sling and a soft head cushion.  The character's reclined lie pose (frames
@@ -332,15 +350,10 @@ sf.append((0, 1, 3, 2))
 sf.append((2, 3, 5, 4))
 mesh_object("weather_chair_sling", sv, sf, FABRIC_MAT, smooth=False, uv_by_vertex=suv)
 
-# Soft rounded head cushion on the backrest
-_, py, pz = back_point(0.058, 0.008)
-bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=1.0,
-                                     location=(CX, py, pz))
-pillow = bpy.context.object
-pillow.name = "weather_chair_pillow"
-pillow.scale = (0.046, 0.019, 0.008)
-pillow.rotation_euler = (BACK_ANGLE, 0, 0)
-pillow.data.materials.append(PILLOW_MAT)
+# Flat rounded-rectangle head cushion on the backrest
+_, py, pz = back_point(0.058, 0.007)
+cushion_object("weather_chair_pillow", (CX, py, pz),
+               (0.088, 0.036, 0.012), PILLOW_MAT, rot_x=BACK_ANGLE, bevel=0.004)
 
 # Folded beach towel beside the lounger
 box_object("weather_towel",
