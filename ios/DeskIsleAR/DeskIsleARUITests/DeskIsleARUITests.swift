@@ -42,7 +42,19 @@ final class DeskIsleARUITests: XCTestCase {
         menuAction("menu.weather")
         Thread.sleep(forTimeInterval: 0.8)
         capture("11-weather-3d-scene", window)
-        // 再点一次收起，避免海景留在后续截图里。
+
+        // 沙滩躺下：走到沙丘中心后播躺平帧段，诊断字段应出现 lie=lie；再点一次起身恢复。
+        menuAction("menu.beach")
+        Thread.sleep(forTimeInterval: 3.5)
+        let lieDebug = app.staticTexts["test.debug"].label
+        XCTAssertTrue(lieDebug.contains("lie=lie"), "走上沙滩后没有进入躺平状态：\(lieDebug)")
+        capture("11a-beach-lie-down", window)
+        menuAction("menu.beach")
+        Thread.sleep(forTimeInterval: 0.6)
+        let standDebug = app.staticTexts["test.debug"].label
+        XCTAssertFalse(standDebug.contains("lie=lie"), "再点一次应起身离开沙滩：\(standDebug)")
+
+        // 收起海景，避免留在后续截图里。
         menuAction("menu.weather")
 
         // 扫描放置：验证进入扫描模式后显示已识别平面网格与提示。

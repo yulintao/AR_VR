@@ -35,6 +35,8 @@
 "row.scanPlace" = "スキャンして配置";
 "row.weather" = "3D海景";
 "row.hideWeather" = "3D海景を隠す";
+"row.beach" = "砂浜に歩いて横になる";
+"row.standUp" = "砂浜から起き上がる";
 "row.highQuality" = "高画質オクルージョン（消費電力大）";
 "row.powerSave" = "省電力モード（オクルージョンオフ）";
 "row.voiceAI" = "音声操作 (iPhone AI)";

@@ -35,6 +35,8 @@
 "row.scanPlace" = "Scan to Place";
 "row.weather" = "3D Beach";
 "row.hideWeather" = "Hide 3D Beach";
+"row.beach" = "Walk Onto Beach & Lie Down";
+"row.standUp" = "Get Up from Beach";
 "row.highQuality" = "High Quality Occlusion (more power)";
 "row.powerSave" = "Power Saver (occlusion off)";
 "row.voiceAI" = "Voice Control (iPhone AI)";

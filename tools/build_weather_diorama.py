@@ -49,10 +49,12 @@ def material(name, color, roughness=0.7, metallic=0.0, vertex_color=False):
 
 def textured_material(name, image_path, scale, roughness=0.95, metallic=0.0,
                       tint=(1.0, 1.0, 1.0), vertex_color=False):
-    """贴图 × 顶点色的材质：贴图给细颗粒与风纹，顶点色给湿沙/干沙的大范围渐变。
+    """贴图材质（可选乘顶点色，仅用于 Blender 预览）。
 
-    USD 导出后是 UsdUVTexture × UsdPrimvarReader(displayColor)，
-    RealityKit(iOS) 能正常渲染这套组合。
+    RealityKit 的 USDZ 加载器不解析 UsdPrimvarReader(displayColor) 材质图，
+    会把它渲染成深灰/黑色；因此凡是需要在 iOS 上看到的渐变（海水深浅、
+    湿沙/干沙、遮阳伞条纹），全部由 tools/gen_weather_textures.py 烘进
+    sRGB UV 贴图，经 UsdUVTexture 采样。
     """
     m = bpy.data.materials.new(name)
     m.use_nodes = True
@@ -91,22 +93,25 @@ def textured_material(name, image_path, scale, roughness=0.95, metallic=0.0,
     return m
 
 
-SAND_TEX = ROOT / "assets" / "weather" / "sand.png"
+WTEX = ROOT / "assets" / "weather"
+SEA_TEX = WTEX / "sea.png"
+SAND_BEACH_TEX = WTEX / "sand_beach.png"
+UMBRELLA_TEX = WTEX / "umbrella.png"
 
 
-# 线性空间配色刻意压深，避免 AR 强光下过曝发白
-SEA_MAT = material("sea_water", (0.03, 0.34, 0.62), 0.16, 0.10, vertex_color=True)
+# 线性空间配色刻意压深，避免 AR 强光下过曝发白；所有渐变都烘进 UV 贴图。
+SEA_MAT = textured_material("sea_water", SEA_TEX, scale=1.0,
+                            roughness=0.16, metallic=0.10)
 FOAM_MAT = material("sea_foam", (0.72, 0.88, 0.90), 0.55)
-SAND_MAT = textured_material("warm_sand", SAND_TEX, scale=5.0, roughness=0.95,
-                             tint=(0.92, 0.94, 0.96), vertex_color=True)
+SAND_MAT = textured_material("warm_sand", SAND_BEACH_TEX, scale=1.0, roughness=0.95)
 GRASS_MAT = material("island_grass", (0.12, 0.28, 0.14), 0.94)
 ROCK_MAT = material("soft_rock", (0.24, 0.23, 0.22), 0.88)
-TRUNK_MAT = material("palm_trunk", (0.34, 0.22, 0.12), 0.90, vertex_color=True)
-LEAF_MAT = material("palm_leaf", (0.09, 0.36, 0.14), 0.78, vertex_color=True)
+TRUNK_MAT = material("palm_trunk", (0.40, 0.27, 0.15), 0.90)
+LEAF_MAT = material("palm_leaf", (0.13, 0.46, 0.25), 0.78)
 COCO_MAT = material("coconut", (0.25, 0.16, 0.09), 0.90)
 STAR_MAT = material("starfish", (0.78, 0.32, 0.16), 0.80)
 SHELL_MAT = material("seashell", (0.88, 0.76, 0.62), 0.70)
-UMBRELLA_MAT = material("umbrella", (0.85, 0.28, 0.24), 0.72, vertex_color=True)
+UMBRELLA_MAT = textured_material("umbrella", UMBRELLA_TEX, scale=1.0, roughness=0.72)
 POLE_MAT = material("umbrella_pole", (0.55, 0.44, 0.30), 0.85)
 
 
@@ -200,11 +205,16 @@ for ri in range(2, SEA_RINGS + 1):
         sj = (si + 1) % SEA_SEG
         faces.append((prev + si, cur + si, cur + sj, prev + sj))
 sea = mesh_object("weather_sea", verts, faces, SEA_MAT, colors=colors)
+# 平面 UV 与 sea.png 一一对应：浅滩青绿→深海湛蓝真实出现在 RealityKit 里。
+set_uv(sea, [(0.5 + v[0] / (2.0 * SEA_RADIUS),
+              0.5 + v[1] / (2.0 * SEA_RADIUS)) for v in verts])
 
 # ---------------------------------------------------------------- beach: domed disc with wet/dry sand gradient
 # 沙滩要「有沙的感觉」：平缓沙丘 + 贴图风纹 + 潮线湿沙渐变 + 沙丘起伏，
 # 而不是一块发白的圆盘。BEACH_R 是干沙外缘半径，潮线在 BEACH_R*0.82 附近。
 BEACH_R = 0.056
+# 沙滩 UV 映射半径（留出潮线外水下裙边，与 gen_weather_textures.py 一致）
+BEACH_MAP_R = BEACH_R * 1.12
 # 沙滩一直铺到海面之下（最外圈 r ≈ BEACH_R*1.05），沙面「滑进水里」，
 # 不是在岸边断成一圈土墙。
 BEACH_RINGS = 26
@@ -272,9 +282,9 @@ for ri in range(1, BEACH_RINGS + 1):
             col = lerp_color(col, (0.22, 0.30, 0.30),
                              min((rad - SHORE_R) / 0.006, 1.0) * 0.75)
         bcolors.append(col)
-        # UV 铺满 0..1，让风纹贴图在整个沙面上连续且不被拉伸成放射状
-        buvs.append((0.5 + (rad / BEACH_R) * 0.45 * math.cos(ang),
-                     0.5 + (rad / BEACH_R) * 0.45 * math.sin(ang)))
+        # 平面 UV 与 sand_beach.png 对齐：风纹 + 湿沙/干沙渐变都不会被拉伸成放射状
+        buvs.append((0.5 + (x - ISLE[0]) / (2.0 * BEACH_MAP_R),
+                     0.5 + (y - ISLE[1]) / (2.0 * BEACH_MAP_R)))
 bfaces = []
 for si in range(BEACH_SEG):
     bfaces.append((0, 1 + si, 1 + (si + 1) % BEACH_SEG))
@@ -493,7 +503,12 @@ for si in range(UMB_SEG):
     uc.append((RED if si % 2 == 0 else CREAM) + (1.0,))
 for si in range(UMB_SEG):
     uf.append((0, 1 + si, 1 + (si + 1) % UMB_SEG))
-mesh_object("weather_umbrella", uv, uf, UMBRELLA_MAT, colors=uc, smooth=False)
+umbrella = mesh_object("weather_umbrella", uv, uf, UMBRELLA_MAT, colors=uc, smooth=False)
+# 红白相间的伞面条纹由 umbrella.png 按角度扇区提供，RealityKit 可正常渲染。
+set_uv(umbrella,
+       [(0.5, 0.5)] + [(0.5 + 0.5 * math.cos(2 * math.pi * si / UMB_SEG),
+                        0.5 + 0.5 * math.sin(2 * math.pi * si / UMB_SEG))
+                       for si in range(UMB_SEG)])
 
 # ---------------------------------------------------------------- save + export
 BLEND.parent.mkdir(parents=True, exist_ok=True)

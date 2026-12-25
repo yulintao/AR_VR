@@ -35,6 +35,8 @@
 "row.scanPlace" = "스캔하여 배치";
 "row.weather" = "3D 해변";
 "row.hideWeather" = "3D 해변 숨기기";
+"row.beach" = "해변에 걸어가 눕기";
+"row.standUp" = "해변에서 일어나기";
 "row.highQuality" = "고화질 가림 (전력 소모 큼)";
 "row.powerSave" = "절전 모드 (가림 꺼짐)";
 "row.voiceAI" = "음성 제어 (iPhone AI)";

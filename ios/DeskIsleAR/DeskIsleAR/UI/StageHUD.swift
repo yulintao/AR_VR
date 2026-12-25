@@ -59,6 +59,8 @@ struct StageHUD: View {
                             .accessibilityIdentifier("test.routeselfcheck")
                         Button("天气") { stage.showWeatherScene(weather.mode) }
                             .accessibilityIdentifier("test.weather3d")
+                        Button("沙滩躺") { stage.lieOnBeach() }
+                            .accessibilityIdentifier("test.beach")
                         Button("扫描") { stage.previewScanToPlace() }
                             .accessibilityIdentifier("test.planescan")
                         Button("选点") { stage.previewTargetPicking() }
@@ -517,6 +519,12 @@ struct StageHUD: View {
                             } else {
                                 stage.showWeatherScene(weather.mode)
                             }
+                        }
+                        menuRow(L10n.tr(stage.isBeachLying ? "row.standUp" : "row.beach"),
+                                icon: "figure.wave",
+                                active: stage.isBeachLying,
+                                id: "menu.beach") {
+                            stage.lieOnBeach()
                         }
                     }
 

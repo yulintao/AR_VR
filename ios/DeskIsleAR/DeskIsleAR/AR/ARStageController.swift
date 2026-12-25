@@ -26,6 +26,8 @@ final class ARStageController: NSObject, ObservableObject {
     @Published private(set) var isLowPowerMode: Bool = ARStageConfiguration.lowPowerEnabled
     /// 角色当前是否跳舞中（供 HUD「停舞」按钮禁用态与 UI 测试核对）。
     var isDancing: Bool { character.isDancing }
+    /// 角色是否已在沙滩躺下（供 2D 菜单「起身离开沙滩」文案切换与 UI 测试核对）。
+    @Published private(set) var isBeachLying = false
     @Published private(set) var surfaceText: String = ""
     @Published private(set) var spokenLine: String?
     @Published private(set) var isUsingPlaceholder: Bool = false
@@ -2596,6 +2598,7 @@ final class ARStageController: NSObject, ObservableObject {
         // 避免小人缩着悬空躺在已经消失的沙面上。
         if let back = beachReturnPoint {
             character.stopLieDown()
+            isBeachLying = false
             character.setUserScale(beachReturnScale)
             character.walkTo(back)
             beachReturnPoint = nil
@@ -2613,6 +2616,7 @@ final class ARStageController: NSObject, ObservableObject {
         if character.isLying {
             // 起身：回垂手站姿，恢复原尺寸并走回沙滩旁的站位。
             character.stopLieDown()
+            isBeachLying = false
             character.setUserScale(beachReturnScale)
             if let back = beachReturnPoint {
                 character.walkTo(back)
@@ -2641,6 +2645,7 @@ final class ARStageController: NSObject, ObservableObject {
         character.setUserScale(0.42)
         character.walkTo(sandCenter) { [weak self] in
             self?.character.playLieDown()
+            self?.isBeachLying = true
             self?.hint = "已走上沙滩躺下 · 再点可起身"
         }
         hint = "正在走上沙滩…"
