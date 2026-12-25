@@ -92,14 +92,15 @@ def make_sand():
     x = (u - 0.5) * 2.0 * EXTENT
     y = (v - 0.5) * 2.0 * EXTENT
 
-    # Warped wind ripples: natural, non-parallel, fine at this world scale.
-    warp = fbm(x * 0.8, y * 0.8, octaves=4, seed=2)
-    phase = y * 62.0 + warp * 6.5 + np.sin(x * 2.2) * 1.4
+    # Warped wind ripples: fine enough to look like real sand beside a 0.24 m figure
+    # (period ~0.04 m ≈ 0.28 m at human scale, instead of broad corduroy bands).
+    warp = fbm(x * 1.4, y * 1.4, octaves=4, seed=2)
+    phase = y * 160.0 + warp * 6.5 + np.sin(x * 2.2) * 1.4
     ripple = 0.5 + 0.5 * np.sin(phase)
-    grain = fbm(x * 26.0, y * 26.0, octaves=3, seed=7)
+    grain = fbm(x * 70.0, y * 70.0, octaves=3, seed=7)
     # Shell specks: sparse bright dots
-    speck = (np.sin(x * 210.0 + y * 137.0) * np.cos(y * 193.0 - x * 151.0)) ** 12
-    shade = 0.78 + 0.20 * ripple + 0.06 * grain + 0.10 * speck
+    speck = (np.sin(x * 420.0 + y * 274.0) * np.cos(y * 386.0 - x * 302.0)) ** 12
+    shade = 0.80 + 0.15 * ripple + 0.06 * grain + 0.10 * speck
     shade = np.clip(shade, 0.66, 1.05)[..., None]
 
     # Wet/dry transition driven by distance to the curved shoreline.
@@ -122,7 +123,7 @@ def make_sea():
     col = SHALLOW * (1.0 - d[..., None]) + DEEP * d[..., None]
     # Long horizontal wave crest streaks (low frequency along x, tighter along y)
     warp = fbm(x * 0.7, y * 0.7, octaves=3, seed=4)
-    w = np.sin(y * 26.0 + warp * 4.0 + np.sin(x * 1.5) * 1.2)
+    w = np.sin(y * 60.0 + warp * 4.0 + np.sin(x * 1.5) * 1.2)
     crest = np.clip(w, 0.0, 1.0)[..., None] * 0.10
     col = col * (1.0 - crest) + CREST * crest
     save_linear_rgb(OUT / "sea_large.png", col)

@@ -660,6 +660,10 @@ final class CharacterController {
         idlePlayback?.stop()
         idlePlayback = nil
         isLying = true
+        // 与 20° 斜背沙滩椅贴合：整个躺平身体绕 pivot 抬头 20°，脚端低、头端高。
+        liePitch = 20.0 * .pi / 180
+        lastPivotYaw = nil
+        applyYaw(currentYaw)
         effectPlayback?.stop()
         effectPlayback = root.playAnimation(clip, transitionDuration: 0, startsPaused: false)
         effectPlayback?.time = lieStart
@@ -671,6 +675,9 @@ final class CharacterController {
     func stopLieDown() {
         guard isLying else { return }
         isLying = false
+        liePitch = 0
+        lastPivotYaw = nil
+        applyYaw(currentYaw)
         effectPlayback?.stop()
         effectPlayback = nil
         playIdle()
@@ -851,12 +858,16 @@ final class CharacterController {
     /// 死区：连续摆动每帧变化极小（<0.15°）时跳过写 transform，
     /// 避免反复弄脏 RealityKit 场景图导致每帧重绘、无谓发热。
     private var lastPivotYaw: Float?
+    /// 躺在斜背沙滩椅时的俯仰角（绕角色局部 +X 抬头）：躺下 +20°，起身归零。
+    private var liePitch: Float = 0
     private func applyYaw(_ worldYaw: Float) {
         let anchorYaw = currentAnchor.map { Self.yaw(from: $0.transform.rotation) } ?? 0
         let pivotYaw = worldYaw - anchorYaw
         if let last = lastPivotYaw, abs(pivotYaw - last) < 0.0025 { return }
         lastPivotYaw = pivotYaw
-        yawPivot?.transform.rotation = simd_quatf(angle: pivotYaw, axis: [0, 1, 0])
+        let yawQ = simd_quatf(angle: pivotYaw, axis: [0, 1, 0])
+        let pitchQ = simd_quatf(angle: liePitch, axis: [1, 0, 0])
+        yawPivot?.transform.rotation = yawQ * pitchQ
     }
 
     /// 双指拖动：在放置平面上平移角色。只改锚点，不碰骨骼动画和 yaw pivot。

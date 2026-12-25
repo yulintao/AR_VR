@@ -7,8 +7,10 @@ onto a wooden sun lounger and reclines on it naturally.
 Coordinate convention: Blender Z-up metres; USD export converts to Y-up so
 Blender (x, y, z) -> USD world (x, z, -y).  The character's lying segment
 (frames 619-676 of yinyue_animated.usdz) lies along Blender +Y with head at
-+Y, feet at -Y, body median z ~= 0.069 m, so the lounger is aligned along Y
-with its sling at z = 0.055 m and centred at CHAIR = (0.26, 0.0).
++Y, feet at -Y, body median z ~= 0.066 m.  The lounger is aligned along Y
+with a 20° incline (low foot end, raised headrest) and centred at
+CHAIR = (0.26, 0.0); CharacterController pitches the character +20° about
+its pivot while lying so the whole body rests naturally on the inclined sling.
 
 All gradients are baked into UV textures by tools/gen_weather_textures.py
 (RealityKit ignores UsdPrimvarReader(displayColor) material graphs).
@@ -43,7 +45,12 @@ EXTENT = 3.2
 SEA_FAR = 3.2
 SEA_LEVEL = -0.012
 CHAIR = (0.26, 0.0)
-CHAIR_SEAT_Z = 0.055
+# Reclining beach lounger: continuous ~20° incline from the low foot end to
+# the raised headrest, matching the character's flat baked pose pitched +20°
+# about its pivot (feet down, head up).  Character height is 0.24 m, so a
+# 0.30 m lounger and 0.34 m umbrella keep human-scale proportions.
+CHAIR_SLOPE = math.radians(20.0)
+CHAIR_SURFACE_Z = 0.066
 
 
 def material(name, color, roughness=0.8, metallic=0.0):
@@ -107,12 +114,12 @@ def mesh_object(name, verts, faces, mat, smooth=True, uv_by_vertex=None):
     return ob
 
 
-def box_object(name, center, size, mat, rot_z=0.0):
+def box_object(name, center, size, mat, rot_z=0.0, rot_x=0.0):
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=center)
     ob = bpy.context.object
     ob.name = name
     ob.scale = size
-    ob.rotation_euler = (0, 0, rot_z)
+    ob.rotation_euler = (rot_x, 0, rot_z)
     ob.data.materials.append(mat)
     return ob
 
@@ -145,7 +152,7 @@ def sand_height(x, y):
              + 0.007 * math.sin(x * 2.6 - y * 1.7)
              + 0.003 * math.sin(x * 5.2 + y * 3.1)) * flat * shore_flat
     # Subtle fine sand ripples in geometry (additional to the texture)
-    ripples = 0.0012 * math.sin(y * 62.0 + math.sin(x * 2.2) * 1.4) * flat * shore_flat
+    ripples = 0.0006 * math.sin(y * 160.0 + math.sin(x * 2.2) * 1.4) * flat * shore_flat
     return base + dunes + ripples
 
 
@@ -202,68 +209,91 @@ for i in range(FOAM_SEG):
     ffaces.append((a, a + 2, a + 3, a + 1))
 mesh_object("weather_foam", fverts, ffaces, FOAM_MAT, smooth=False)
 
-# ---------------------------------------------------------------- wooden beach sun lounger
+# ---------------------------------------------------------------- reclining wooden beach lounger
 CX, CY = CHAIR
 cz = sand_height(CX, CY)
 HALF_W = 0.058
-RAIL_Z = CHAIR_SEAT_Z - 0.006
-# Two long side rails
+SLOPE = CHAIR_SLOPE
+
+
+def chair_surface_z(y):
+    """Inclined lounging surface: low at the foot end, raised at the headrest."""
+    return cz + CHAIR_SURFACE_Z + (y - CY) * math.tan(SLOPE)
+
+
+# Two long side rails following the 20° incline
 for side in (-1, 1):
     box_object("weather_chair_rail_%d" % side,
-               (CX + side * HALF_W, CY, cz + RAIL_Z),
-               (0.012, 0.30, 0.014), WOOD_MAT)
-# Four legs + crossbars
+               (CX + side * HALF_W, CY, chair_surface_z(CY) - 0.007),
+               (0.012, 0.30, 0.014), WOOD_MAT, rot_x=SLOPE)
+# Four legs: short at the foot end, tall at the head end
 for side in (-1, 1):
     for end, yoff in (("foot", -0.115), ("head", 0.115)):
+        x = CX + side * (HALF_W + 0.004)
+        y = CY + yoff
+        leg_top = chair_surface_z(y) - 0.007
+        leg_h = max(0.012, leg_top - sand_height(x, y))
         box_object("weather_chair_leg_%d_%s" % (side, end),
-                   (CX + side * (HALF_W + 0.004), CY + yoff, cz + RAIL_Z * 0.5),
-                   (0.011, 0.011, RAIL_Z), WOOD_MAT)
+                   (x, y, sand_height(x, y) + leg_h * 0.5),
+                   (0.011, 0.011, leg_h), WOOD_MAT)
+# Crossbars / slats under the fabric
 for yoff in (-0.115, 0.0, 0.115):
     box_object("weather_chair_cross_%+.2f" % yoff,
-               (CX, CY + yoff, cz + RAIL_Z - 0.004),
-               (HALF_W * 2, 0.010, 0.008), WOOD_MAT)
-# Low headboard frame (behind the pillow) and foot bar
+               (CX, CY + yoff, chair_surface_z(CY + yoff) - 0.006),
+               (HALF_W * 2, 0.010, 0.008), WOOD_MAT, rot_x=SLOPE)
+# Headboard and foot bar, both perpendicular to the inclined rails
 box_object("weather_chair_headboard",
-           (CX, CY + 0.148, cz + CHAIR_SEAT_Z + 0.026),
-           (HALF_W * 2 + 0.012, 0.012, 0.062), WOOD_MAT)
+           (CX, CY + 0.148, chair_surface_z(CY + 0.148) + 0.017),
+           (HALF_W * 2 + 0.012, 0.012, 0.038), WOOD_MAT, rot_x=SLOPE)
 box_object("weather_chair_footbar",
-           (CX, CY - 0.148, cz + CHAIR_SEAT_Z + 0.008),
-           (HALF_W * 2 + 0.012, 0.012, 0.022), WOOD_MAT)
-# Striped fabric sling (flat, supports the character's whole body)
+           (CX, CY - 0.148, chair_surface_z(CY - 0.148) + 0.008),
+           (HALF_W * 2 + 0.012, 0.012, 0.022), WOOD_MAT, rot_x=SLOPE)
+# Side armrests + posts: unmistakably a lounging chair, not a flat bed
+for side in (-1, 1):
+    ax = CX + side * (HALF_W + 0.010)
+    box_object("weather_chair_arm_%d" % side,
+               (ax, CY + 0.02, chair_surface_z(CY + 0.02) + 0.026),
+               (0.014, 0.16, 0.010), WOOD_MAT, rot_x=SLOPE)
+    for end, yoff in (("foot", -0.055), ("head", 0.095)):
+        y = CY + yoff
+        box_object("weather_chair_armpost_%d_%s" % (side, end),
+                   (ax, y, chair_surface_z(y) + 0.0095),
+                   (0.009, 0.009, 0.033), WOOD_MAT)
+# Striped fabric sling on the inclined surface
 sv, sf, suv = [], [], []
 for iy, yy in enumerate((-0.138, 0.138)):
     for ix, xx in enumerate((-0.050, 0.050)):
-        sv.append((CX + xx, CY + yy, cz + CHAIR_SEAT_Z))
+        sv.append((CX + xx, CY + yy, chair_surface_z(CY + yy)))
         suv.append((float(ix), float(iy)))
 sf.append((0, 1, 3, 2))
 mesh_object("weather_chair_sling", sv, sf, FABRIC_MAT, smooth=False, uv_by_vertex=suv)
-# Cream pillow at the head end
+# Cream pillow at the raised head end
 box_object("weather_chair_pillow",
-           (CX, CY + 0.107, cz + CHAIR_SEAT_Z + 0.008),
-           (0.088, 0.048, 0.014), PILLOW_MAT)
+           (CX, CY + 0.105, chair_surface_z(CY + 0.105) + 0.008),
+           (0.088, 0.044, 0.014), PILLOW_MAT, rot_x=SLOPE)
 
 # Folded beach towel beside the lounger
 box_object("weather_towel",
-           (CX - 0.22, CY + 0.05, sand_height(CX - 0.22, CY + 0.05) + 0.003),
-           (0.11, 0.16, 0.005), TOWEL_MAT, rot_z=0.18)
+           (CX - 0.20, CY + 0.05, sand_height(CX - 0.20, CY + 0.05) + 0.003),
+           (0.085, 0.125, 0.004), TOWEL_MAT, rot_z=0.18)
 
 # ---------------------------------------------------------------- beach umbrella
 UX, UY = CX + 0.30, CY + 0.16
 UZ = sand_height(UX, UY)
-bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.006, depth=0.62,
-                                    location=(UX, UY, UZ + 0.31))
+bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.004, depth=0.34,
+                                    location=(UX, UY, UZ + 0.17))
 pole = bpy.context.object
 pole.name = "weather_umbrella_pole"
 pole.rotation_euler = (0.06, -0.05, 0)
 pole.data.materials.append(POLE_MAT)
 
 UMB_SEG = 12
-uv, uf, uuv = [(UX + 0.03, UY - 0.02, UZ + 0.62)], [], [(0.5, 0.5)]
+uv, uf, uuv = [(UX + 0.02, UY - 0.01, UZ + 0.34)], [], [(0.5, 0.5)]
 for si in range(UMB_SEG):
     a = 2 * math.pi * si / UMB_SEG
-    uv.append((UX + 0.03 + 0.24 * math.cos(a),
-               UY - 0.02 + 0.24 * math.sin(a),
-               UZ + 0.62 - 0.045))
+    uv.append((UX + 0.02 + 0.15 * math.cos(a),
+               UY - 0.01 + 0.15 * math.sin(a),
+               UZ + 0.34 - 0.030))
     uuv.append((0.5 + 0.5 * math.cos(a), 0.5 + 0.5 * math.sin(a)))
 for si in range(UMB_SEG):
     uf.append((0, 1 + si, 1 + (si + 1) % UMB_SEG))
@@ -274,13 +304,13 @@ def palm_tree(index, base, height, seed):
     rnd = random.Random(seed)
     segs, rings = 18, 8
     tv, tf = [], []
-    base_z = sand_height(base[0], base[1]) - 0.01
+    base_z = sand_height(base[0], base[1]) - 0.005
     for s in range(segs + 1):
         t = s / segs
-        cx = base[0] + 0.16 * t * t
-        cy = base[1] + 0.06 * t * t
+        cx = base[0] + 0.09 * t * t
+        cy = base[1] + 0.035 * t * t
         cz = base_z + height * t
-        rad = 0.042 * (1.0 - 0.45 * t)
+        rad = 0.018 * (1.0 - 0.45 * t)
         for k in range(rings):
             a = 2 * math.pi * k / rings
             tv.append((cx + rad * math.cos(a), cy + rad * math.sin(a), cz))
@@ -291,23 +321,23 @@ def palm_tree(index, base, height, seed):
             tf.append((a, s * rings + kn, (s + 1) * rings + kn, (s + 1) * rings + k))
     mesh_object("weather_palm_trunk_%d" % index, tv, tf, TRUNK_MAT)
 
-    top = Vector((base[0] + 0.16, base[1] + 0.06, base_z + height))
+    top = Vector((base[0] + 0.09, base[1] + 0.035, base_z + height))
     for leaf_i in range(9):
         ang = leaf_i * (2 * math.pi / 9) + rnd.uniform(-0.14, 0.14)
         dx, dy = math.cos(ang), math.sin(ang)
         px, py = -dy, dx
-        length = rnd.uniform(0.34, 0.46)
+        length = rnd.uniform(0.20, 0.27)
         nseg = 12
         lv, lf = [], []
         for s in range(nseg + 1):
             t = s / nseg
             cx = top.x + dx * length * t
             cy = top.y + dy * length * t
-            cz = top.z + 0.07 * math.sin(math.pi * t) - 0.22 * t * t
-            w = 0.072 * math.sin(math.pi * t) * (1.0 - 0.3 * t)
-            lv.append((cx + px * w, cy + py * w, cz + 0.01))
+            cz = top.z + 0.04 * math.sin(math.pi * t) - 0.11 * t * t
+            w = 0.040 * math.sin(math.pi * t) * (1.0 - 0.3 * t)
+            lv.append((cx + px * w, cy + py * w, cz + 0.005))
             lv.append((cx, cy, cz))
-            lv.append((cx - px * w, cy - py * w, cz + 0.01))
+            lv.append((cx - px * w, cy - py * w, cz + 0.005))
         for s in range(nseg):
             k = s * 3
             lf.append((k, k + 3, k + 4, k + 1))
@@ -316,22 +346,22 @@ def palm_tree(index, base, height, seed):
 
     for c in range(3):
         ang = c * 2 * math.pi / 3
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.028,
-                                             location=(top.x + math.cos(ang) * 0.03,
-                                                       top.y + math.sin(ang) * 0.03,
-                                                       top.z - 0.03))
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.014,
+                                             location=(top.x + math.cos(ang) * 0.016,
+                                                       top.y + math.sin(ang) * 0.016,
+                                                       top.z - 0.016))
         nut = bpy.context.object
         nut.name = "weather_coconut_%d_%d" % (index, c)
         nut.data.materials.append(COCO_MAT)
 
 
-palm_tree(0, (-1.35, 0.35), 1.15, 11)
-palm_tree(1, (1.35, -0.65), 0.95, 29)
-palm_tree(2, (-0.75, -1.45), 1.05, 47)
+palm_tree(0, (-1.35, 0.35), 0.76, 11)
+palm_tree(1, (1.35, -0.65), 0.66, 29)
+palm_tree(2, (-0.75, -1.45), 0.72, 47)
 
 # ---------------------------------------------------------------- small natural props
-for i, (rx, ry, s) in enumerate([(-0.75, 0.45, 0.07), (0.95, 0.55, 0.055),
-                                  (-0.35, -0.85, 0.06), (1.15, -0.25, 0.05)]):
+for i, (rx, ry, s) in enumerate([(-0.75, 0.45, 0.034), (0.95, 0.55, 0.028),
+                                  (-0.35, -0.85, 0.030), (1.15, -0.25, 0.025)]):
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1.0,
                                           location=(rx, ry, sand_height(rx, ry) + s * 0.3))
     rock = bpy.context.object
@@ -349,7 +379,7 @@ SZ = sand_height(SX, SY) + 0.004
 stv = [(SX, SY, SZ)]
 for i in range(10):
     ang = i * math.pi / 5
-    r = 0.045 if i % 2 == 0 else 0.020
+    r = 0.022 if i % 2 == 0 else 0.010
     px, py = SX + r * math.cos(ang), SY + r * math.sin(ang)
     stv.append((px, py, sand_height(px, py) + 0.004))
 stf = [(0, 1 + i, 1 + (i + 1) % 10) for i in range(10)]
@@ -357,8 +387,8 @@ mesh_object("weather_starfish", stv, stf, STAR_MAT, smooth=False)
 
 # Seashells
 for i, (sx, sy, rot) in enumerate([(CX - 0.18, CY + 0.28, 0.4), (CX + 0.15, CY - 0.26, -0.7)]):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=6, radius=0.018,
-                                         location=(sx, sy, sand_height(sx, sy) + 0.006))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=6, radius=0.010,
+                                         location=(sx, sy, sand_height(sx, sy) + 0.003))
     sh = bpy.context.object
     sh.name = "weather_shell_%d" % i
     sh.scale = (1.0, 0.75, 0.45)
