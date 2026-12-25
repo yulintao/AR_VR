@@ -6,11 +6,10 @@ onto a wooden sun lounger and reclines on it naturally.
 
 Coordinate convention: Blender Z-up metres; USD export converts to Y-up so
 Blender (x, y, z) -> USD world (x, z, -y).  The character's lying segment
-(frames 619-676 of yinyue_animated.usdz) lies along Blender +Y with head at
-+Y, feet at -Y, body median z ~= 0.066 m.  The lounger is aligned along Y
-with a 20° incline (low foot end, raised headrest) and centred at
-CHAIR = (0.26, 0.0); CharacterController pitches the character +20° about
-its pivot while lying so the whole body rests naturally on the inclined sling.
+(frames 619-676 of yinyue_animated.usdz) has a flat lower body along Blender
++Y (feet at -Y) and an upper torso raised ~45° onto the backrest.  A folding
+teak deck chair with a flat seat and 44° raised backrest is centred at
+CHAIR = (0.26, 0.0), no extra pitch is applied by CharacterController.
 
 All gradients are baked into UV textures by tools/gen_weather_textures.py
 (RealityKit ignores UsdPrimvarReader(displayColor) material graphs).
@@ -45,12 +44,11 @@ EXTENT = 3.2
 SEA_FAR = 3.2
 SEA_LEVEL = -0.012
 CHAIR = (0.26, 0.0)
-# Reclining beach lounger: continuous ~20° incline from the low foot end to
-# the raised headrest, matching the character's flat baked pose pitched +20°
-# about its pivot (feet down, head up).  Character height is 0.24 m, so a
-# 0.30 m lounger and 0.34 m umbrella keep human-scale proportions.
-CHAIR_SLOPE = math.radians(20.0)
-CHAIR_SURFACE_Z = 0.066
+# Folding teak deck chair: flat seat + 44° raised backrest, matching the
+# character's baked reclined pose (flat legs, raised upper torso).  Character
+# height is 0.24 m, so a ~0.30 m lounger and 0.34 m umbrella keep human scale.
+CHAIR_BACK_ANGLE = math.radians(44.0)
+CHAIR_SEAT_Z = 0.054
 
 
 def material(name, color, roughness=0.8, metallic=0.0):
@@ -81,9 +79,10 @@ def textured_material(name, image_path, roughness=0.9, metallic=0.0):
 SAND_MAT = textured_material("warm_sand", SAND_TEX, roughness=0.95)
 SEA_MAT = textured_material("sea_water", SEA_TEX, roughness=0.18, metallic=0.10)
 FOAM_MAT = material("sea_foam", (0.76, 0.90, 0.92), 0.55)
-WOOD_MAT = material("chair_wood", (0.42, 0.27, 0.14), 0.85)
+WOOD_MAT = material("chair_wood", (0.58, 0.39, 0.22), 0.72)
 FABRIC_MAT = textured_material("chair_fabric", FABRIC_TEX, roughness=0.90)
-PILLOW_MAT = material("pillow_cream", (0.92, 0.89, 0.80), 0.92)
+PILLOW_MAT = material("pillow_cream", (0.94, 0.91, 0.83), 0.92)
+BRASS_MAT = material("chair_brass", (0.76, 0.60, 0.30), 0.45, 0.15)
 TOWEL_MAT = material("beach_towel", (0.86, 0.35, 0.28), 0.95)
 TRUNK_MAT = material("palm_trunk", (0.40, 0.27, 0.15), 0.90)
 LEAF_MAT = material("palm_leaf", (0.13, 0.46, 0.25), 0.78)
@@ -120,6 +119,19 @@ def box_object(name, center, size, mat, rot_z=0.0, rot_x=0.0):
     ob.name = name
     ob.scale = size
     ob.rotation_euler = (rot_x, 0, rot_z)
+    ob.data.materials.append(mat)
+    return ob
+
+
+def rod_object(name, p0, p1, radius, mat, vertices=12):
+    """Rounded wooden rod between two 3D points."""
+    a, b = Vector(p0), Vector(p1)
+    d = b - a
+    bpy.ops.mesh.primitive_cylinder_add(vertices=vertices, radius=radius,
+                                        depth=d.length, location=(a + b) * 0.5)
+    ob = bpy.context.object
+    ob.name = name
+    ob.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
     ob.data.materials.append(mat)
     return ob
 
@@ -209,68 +221,126 @@ for i in range(FOAM_SEG):
     ffaces.append((a, a + 2, a + 3, a + 1))
 mesh_object("weather_foam", fverts, ffaces, FOAM_MAT, smooth=False)
 
-# ---------------------------------------------------------------- reclining wooden beach lounger
+# ------------------------------------------------- classic folding teak deck chair
+# A real beach lounger silhouette: flat seat + distinctly raised 44° backrest,
+# X-crossed folding legs, rounded wooden rails, curved armrests, striped canvas
+# sling and a soft head cushion.  The character's reclined lie pose (frames
+# 619-676 with upper_bend=55) lies along the flat seat with the torso raised on
+# the backrest, so no extra pivot pitch is needed in CharacterController.
 CX, CY = CHAIR
 cz = sand_height(CX, CY)
-HALF_W = 0.058
-SLOPE = CHAIR_SLOPE
+HALF_W = 0.060
+SEAT_Z = cz + CHAIR_SEAT_Z
+Y_FOOT = CY - 0.142
+Y_HINGE = CY + 0.032
+BACK_ANGLE = CHAIR_BACK_ANGLE
+BACK_LEN = 0.128
+CA, SA = math.cos(BACK_ANGLE), math.sin(BACK_ANGLE)
+TOP_Y = Y_HINGE + BACK_LEN * CA
+TOP_Z = SEAT_Z + BACK_LEN * SA
+RAIL_Z = SEAT_Z - 0.006
 
 
-def chair_surface_z(y):
-    """Inclined lounging surface: low at the foot end, raised at the headrest."""
-    return cz + CHAIR_SURFACE_Z + (y - CY) * math.tan(SLOPE)
+def back_point(s, lift=0.0):
+    """Point at arc distance s up the backrest; lift is along the front normal."""
+    return (CX, Y_HINGE + s * CA - lift * SA, SEAT_Z + s * SA + lift * CA)
 
 
-# Two long side rails following the 20° incline
+# Side seat rails + raised backrest rails (rounded teak rods)
 for side in (-1, 1):
-    box_object("weather_chair_rail_%d" % side,
-               (CX + side * HALF_W, CY, chair_surface_z(CY) - 0.007),
-               (0.012, 0.30, 0.014), WOOD_MAT, rot_x=SLOPE)
-# Four legs: short at the foot end, tall at the head end
+    x = CX + side * HALF_W
+    rod_object("weather_chair_seatrail_%d" % side,
+               (x, Y_FOOT, RAIL_Z), (x, Y_HINGE, RAIL_Z), 0.0055, WOOD_MAT)
+    rod_object("weather_chair_backrail_%d" % side,
+               (x, Y_HINGE, RAIL_Z),
+               (CX + side * HALF_W, TOP_Y, TOP_Z - 0.006), 0.0055, WOOD_MAT)
+
+# Folding X-frame legs on each side, plus a rear prop strut for the backrest
 for side in (-1, 1):
-    for end, yoff in (("foot", -0.115), ("head", 0.115)):
-        x = CX + side * (HALF_W + 0.004)
-        y = CY + yoff
-        leg_top = chair_surface_z(y) - 0.007
-        leg_h = max(0.012, leg_top - sand_height(x, y))
-        box_object("weather_chair_leg_%d_%s" % (side, end),
-                   (x, y, sand_height(x, y) + leg_h * 0.5),
-                   (0.011, 0.011, leg_h), WOOD_MAT)
-# Crossbars / slats under the fabric
-for yoff in (-0.115, 0.0, 0.115):
-    box_object("weather_chair_cross_%+.2f" % yoff,
-               (CX, CY + yoff, chair_surface_z(CY + yoff) - 0.006),
-               (HALF_W * 2, 0.010, 0.008), WOOD_MAT, rot_x=SLOPE)
-# Headboard and foot bar, both perpendicular to the inclined rails
-box_object("weather_chair_headboard",
-           (CX, CY + 0.148, chair_surface_z(CY + 0.148) + 0.017),
-           (HALF_W * 2 + 0.012, 0.012, 0.038), WOOD_MAT, rot_x=SLOPE)
-box_object("weather_chair_footbar",
-           (CX, CY - 0.148, chair_surface_z(CY - 0.148) + 0.008),
-           (HALF_W * 2 + 0.012, 0.012, 0.022), WOOD_MAT, rot_x=SLOPE)
-# Side armrests + posts: unmistakably a lounging chair, not a flat bed
+    x = CX + side * (HALF_W + 0.004)
+    gf = sand_height(x, Y_FOOT + 0.022) + 0.004
+    gr = sand_height(x, Y_HINGE + 0.118) + 0.004
+    # Diagonal A: foot-end ground -> seat hinge
+    a0, a1 = (x, Y_FOOT + 0.022, gf), (x, Y_HINGE + 0.006, RAIL_Z)
+    # Diagonal B: rear ground -> front seat corner (crosses A into an X)
+    b0, b1 = (x, Y_HINGE + 0.118, gr), (x, Y_FOOT + 0.032, RAIL_Z)
+    rod_object("weather_chair_xleg_a_%d" % side, a0, a1, 0.0048, WOOD_MAT)
+    rod_object("weather_chair_xleg_b_%d" % side, b0, b1, 0.0048, WOOD_MAT)
+    # Rear prop strut supporting the raised backrest
+    _, py, pz = back_point(0.072, -0.007)
+    rod_object("weather_chair_prop_%d" % side,
+               (x, Y_HINGE + 0.118, gr), (x, py, pz), 0.0042, WOOD_MAT)
+    # Brass pivot pin at the X crossing (solve intersection in the YZ plane)
+    ay, az = a0[1], a0[2]; dy_a, dz_a = a1[1] - ay, a1[2] - az
+    by, bz = b0[1], b0[2]; dy_b, dz_b = b1[1] - by, b1[2] - bz
+    det = dy_a * (-dz_b) - (-dy_b) * dz_a
+    ta = ((by - ay) * (-dz_b) - (-dy_b) * (bz - az)) / det
+    iy, iz = ay + dy_a * ta, az + dz_a * ta
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=6, radius=0.0045,
+                                         location=(x, iy, iz))
+    pin = bpy.context.object
+    pin.name = "weather_chair_pin_%d" % side
+    pin.data.materials.append(BRASS_MAT)
+
+# Cross dowels under the canvas (foot, mid-seat, hinge, backrest top)
+rod_object("weather_chair_dowel_foot",
+           (CX - HALF_W, Y_FOOT + 0.006, RAIL_Z),
+           (CX + HALF_W, Y_FOOT + 0.006, RAIL_Z), 0.004, WOOD_MAT)
+rod_object("weather_chair_dowel_mid",
+           (CX - HALF_W, CY - 0.055, RAIL_Z),
+           (CX + HALF_W, CY - 0.055, RAIL_Z), 0.0038, WOOD_MAT)
+rod_object("weather_chair_dowel_hinge",
+           (CX - HALF_W, Y_HINGE, RAIL_Z),
+           (CX + HALF_W, Y_HINGE, RAIL_Z), 0.0045, WOOD_MAT)
+rod_object("weather_chair_dowel_top",
+           (CX - HALF_W, TOP_Y, TOP_Z - 0.006),
+           (CX + HALF_W, TOP_Y, TOP_Z - 0.006), 0.004, WOOD_MAT)
+
+# Curved armrests: horizontal over the seat, then rising along the backrest
+ARM_H = 0.036
 for side in (-1, 1):
-    ax = CX + side * (HALF_W + 0.010)
-    box_object("weather_chair_arm_%d" % side,
-               (ax, CY + 0.02, chair_surface_z(CY + 0.02) + 0.026),
-               (0.014, 0.16, 0.010), WOOD_MAT, rot_x=SLOPE)
-    for end, yoff in (("foot", -0.055), ("head", 0.095)):
-        y = CY + yoff
-        box_object("weather_chair_armpost_%d_%s" % (side, end),
-                   (ax, y, chair_surface_z(y) + 0.0095),
-                   (0.009, 0.009, 0.033), WOOD_MAT)
-# Striped fabric sling on the inclined surface
+    ax = CX + side * (HALF_W + 0.009)
+    arm_front = (ax, CY - 0.095, SEAT_Z + ARM_H)
+    arm_hinge = (ax, Y_HINGE, SEAT_Z + ARM_H)
+    _, ay2, az2 = back_point(0.062, ARM_H)
+    rod_object("weather_chair_arm_flat_%d" % side, arm_front, arm_hinge,
+               0.0045, WOOD_MAT)
+    rod_object("weather_chair_arm_rise_%d" % side, arm_hinge, (ax, ay2, az2),
+               0.0045, WOOD_MAT)
+    for tag, y, ztop in (("front", CY - 0.085, SEAT_Z + ARM_H),
+                         ("hinge", Y_HINGE, SEAT_Z + ARM_H)):
+        rod_object("weather_chair_armpost_%d_%s" % (side, tag),
+                   (ax, y, RAIL_Z - 0.004), (ax, y, ztop), 0.0038, WOOD_MAT)
+    rod_object("weather_chair_armpost_%d_back" % side,
+               (ax, ay2, az2 - ARM_H - 0.006), (ax, ay2, az2), 0.0038, WOOD_MAT)
+
+# Continuous striped canvas sling bent at the seat/backrest hinge
 sv, sf, suv = [], [], []
-for iy, yy in enumerate((-0.138, 0.138)):
-    for ix, xx in enumerate((-0.050, 0.050)):
-        sv.append((CX + xx, CY + yy, chair_surface_z(CY + yy)))
-        suv.append((float(ix), float(iy)))
+SW = 0.051
+seat_len = Y_HINGE - Y_FOOT
+total_len = seat_len + BACK_LEN
+for ix, xx in enumerate((-SW, SW)):
+    sv.append((CX + xx, Y_FOOT, SEAT_Z))
+    suv.append((float(ix), 0.0))
+for ix, xx in enumerate((-SW, SW)):
+    sv.append((CX + xx, Y_HINGE, SEAT_Z))
+    suv.append((float(ix), seat_len / total_len))
+for ix, xx in enumerate((-SW, SW)):
+    sv.append((CX + xx, TOP_Y, TOP_Z))
+    suv.append((float(ix), 1.0))
 sf.append((0, 1, 3, 2))
+sf.append((2, 3, 5, 4))
 mesh_object("weather_chair_sling", sv, sf, FABRIC_MAT, smooth=False, uv_by_vertex=suv)
-# Cream pillow at the raised head end
-box_object("weather_chair_pillow",
-           (CX, CY + 0.105, chair_surface_z(CY + 0.105) + 0.008),
-           (0.088, 0.044, 0.014), PILLOW_MAT, rot_x=SLOPE)
+
+# Soft rounded head cushion on the backrest
+_, py, pz = back_point(0.058, 0.008)
+bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=1.0,
+                                     location=(CX, py, pz))
+pillow = bpy.context.object
+pillow.name = "weather_chair_pillow"
+pillow.scale = (0.046, 0.019, 0.008)
+pillow.rotation_euler = (BACK_ANGLE, 0, 0)
+pillow.data.materials.append(PILLOW_MAT)
 
 # Folded beach towel beside the lounger
 box_object("weather_towel",

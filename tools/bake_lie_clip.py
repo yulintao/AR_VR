@@ -83,6 +83,9 @@ DEFAULT_POSE = dict(
     leg_out=7.0,          # 足 绕 Z 轴外撇
     # Waist: slight arch so the body is not a rigid plank.
     waist_bend=-7.0,      # 腰 绕 X 轴微弯
+    # Upper torso recline relative to the hips: raises shoulders/head onto the
+    # backrest of a folding deck chair while the legs stay flat on the seat.
+    upper_bend=0.0,       # 上半身 绕 X 轴抬起（沙滩椅靠背角度）
 )
 
 
@@ -160,7 +163,8 @@ def main():
 
         # --- waist / spine -------------------------------------------------
         new_r[J_WAIST] = new_r[J_WAIST] * delta((1, 0, 0), pose["waist_bend"] * fall)
-        new_r[J_UPPER] = new_r[J_UPPER] * delta((1, 0, 0), -3.0 * fall)
+        new_r[J_UPPER] = (new_r[J_UPPER]
+                          * delta((1, 0, 0), (-3.0 + pose["upper_bend"]) * fall))
 
         # --- head rests on the sand ---------------------------------------
         new_r[J_NECK] = new_r[J_NECK] * delta((1, 0, 0), pose["neck_drop"] * fall)
