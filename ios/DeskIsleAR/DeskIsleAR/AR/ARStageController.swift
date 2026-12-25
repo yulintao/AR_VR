@@ -2637,12 +2637,12 @@ final class ARStageController: NSObject, ObservableObject {
 
         // 微缩岛沙丘中心相对场景容器原点的偏移（Blender ISLE=(-0.014, 0.010)
         // 经 USD Y-up 转换后为 X=-0.014, Z=-0.010，沙面高约 0.0075 m）。
-        // 沙滩半径 ~0.056 m，角色缩到 0.42 后躺平约 0.10 m，正好落在沙面上。
+        // 沙滩半径 ~0.056 m，角色缩到 0.36 后躺平约 0.086 m，留出余量不盖住棕榈与遮阳伞。
         let center = weatherSceneCenter()
         let sandCenter = SIMD3<Float>(center.x - 0.014,
                                       center.y + 0.0075,
                                       center.z - 0.010)
-        character.setUserScale(0.42)
+        character.setUserScale(0.36)
         character.walkTo(sandCenter) { [weak self] in
             self?.character.playLieDown()
             self?.isBeachLying = true

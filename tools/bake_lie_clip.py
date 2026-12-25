@@ -63,10 +63,11 @@ J_ANKLE_R = 24    # 足首_R
 
 # ---------------------------------------------------------------- pose parameters
 DEFAULT_POSE = dict(
-    # How far the body tips over onto its back (-90° = face-up supine in USD/Blender).
-    lie_angle=-90.0,      # 根骨 绕 X 轴旋转，仰面躺平
+    # How far the body tips over onto its back (-75° = truly horizontal face-up in USD/Blender;
+    # -90° left the feet ~5.5 units higher than the head due to the root pivot at the feet).
+    lie_angle=-75.0,      # 根骨绕 X 轴旋转，使头脚齐平仰面躺平
     # Root lift along local +Z so the back/skirt rests on the sand instead of sinking.
-    lift=4.7,             # 根骨沿 +Z 抬起，让躺下后背部贴着沙面而不陷进地里
+    lift=2.5,             # 根骨沿 +Z 抬起，让躺下后背部贴着沙面而不陷进地里
     # Shift along the lying direction (+Y) so the body centers on the anchor
     # (feet stay at origin when standing; without this the whole body extends 22cm
     # away from the anchor after tipping over, off the side of the small beach).
