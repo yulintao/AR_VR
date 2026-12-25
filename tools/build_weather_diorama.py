@@ -137,13 +137,15 @@ def sand_height(x, y):
         base = SEA_LEVEL + 0.012 * min(d / 0.85, 1.0)
     else:
         base = SEA_LEVEL + 0.055 * d
-    # Dune undulations fade out near the chair so the frame sits level on sand
+    # Dune undulations fade out near the chair so the frame sits level on sand,
+    # and also fade at the waterline so inland sand never dips below sea level.
     flat = smoothstep(0.28, 0.85, math.hypot(x - CHAIR[0], y - CHAIR[1]))
+    shore_flat = smoothstep(0.0, 0.45, d)
     dunes = (0.014 * math.sin(x * 1.25 + 0.4) * math.cos(y * 0.95)
              + 0.007 * math.sin(x * 2.6 - y * 1.7)
-             + 0.003 * math.sin(x * 5.2 + y * 3.1)) * flat
+             + 0.003 * math.sin(x * 5.2 + y * 3.1)) * flat * shore_flat
     # Subtle fine sand ripples in geometry (additional to the texture)
-    ripples = 0.0012 * math.sin(y * 62.0 + math.sin(x * 2.2) * 1.4) * flat
+    ripples = 0.0012 * math.sin(y * 62.0 + math.sin(x * 2.2) * 1.4) * flat * shore_flat
     return base + dunes + ripples
 
 
@@ -166,9 +168,13 @@ mesh_object("weather_beach", sverts, sfaces, SAND_MAT, uv_by_vertex=suvs)
 SEANX, SEANY = 64, 48
 vverts, vfaces, vuvs = [], [], []
 for iy in range(SEANY + 1):
-    y = SEA_FAR * iy / SEANY
+    ty = iy / SEANY
     for ix in range(SEANX + 1):
         x = -EXTENT + 2.0 * EXTENT * ix / SEANX
+        # Sea starts just seaward of the curved shoreline; inland dunes can never
+        # be punctured by scattered water patches.
+        y0 = shore_y(x) - 0.10
+        y = y0 + (SEA_FAR - y0) * ty
         # Calm water right at the shoreline so the sand/sea intersection is clean
         calm = smoothstep(0.0, 0.35, y - shore_y(x))
         wave = calm * (0.0022 * math.sin(x * 6.0 + y * 2.0)
