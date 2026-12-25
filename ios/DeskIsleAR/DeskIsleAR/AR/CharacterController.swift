@@ -237,6 +237,13 @@ final class CharacterController {
         manualYaw = degrees * .pi / 180 - (frontYaw ?? 0)
         applyYaw(degrees * .pi / 180)
     }
+
+    /// 直接把角色朝向设为世界偏航角（弧度），用于躺上沙滩椅时与椅子轴线对齐。
+    func setWorldYaw(_ yaw: Float) {
+        applyYaw(yaw)
+        frontYaw = yaw
+        manualYaw = 0
+    }
     /// 深度建模任务，换放置位置时取消上一次，避免旧结果盖到新锚点上。
     private var depthBuildTask: Task<Void, Never>?
     private var billboardStartedAt: CFTimeInterval = 0

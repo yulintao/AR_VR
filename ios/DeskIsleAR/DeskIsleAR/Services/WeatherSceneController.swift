@@ -5,7 +5,7 @@ import SwiftUI
 
 /// AR 桌面上的 3D 动态天气微缩场景：大海 + 沙滩 + 棕榈树 + 随天气变化的粒子。
 ///
-/// 全部用程序化几何生成，不依赖外部模型/贴图，包体零增量。
+/// 海面/沙滩/沙滩椅/棕榈树来自 Blender 导出的真实尺度 USDZ（纹理全烘焙进 UV 贴图）。
 /// 海面用一组小方块做行波，雨/雪用一组下落粒子循环复用，
 /// 由 CADisplayLink 驱动，20fps 节流（海浪/云/粒子都是低频环境动画，
 /// 只降本回调频率，不影响 RealityKit 渲染；省下高刷屏上的 CPU/GPU 唤醒）。
@@ -33,13 +33,15 @@ final class WeatherSceneController {
     /// 场景是否已经建好。
     var isBuilt: Bool { root != nil }
 
-    /// 把场景挂到 AR 场景根节点上。位置放在角色旁边（桌面局部坐标）。
-    func build(in sceneRoot: Entity, center: SIMD3<Float> = SIMD3<Float>(0.13, 0, -0.02)) {
+    /// 把大沙滩挂到 AR 场景根节点上，以角色当前站位为中心（置身其中），
+    /// 并按角色朝向旋转，使沙滩椅始终在角色右手侧、大海在正前方。
+    func build(in sceneRoot: Entity, center: SIMD3<Float> = .zero, yaw: Float = 0) {
         if root != nil { return }
 
         let container = Entity()
         container.name = "weather.diorama"
         container.position = center
+        container.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])
         sceneRoot.addChild(container)
         root = container
 
@@ -63,10 +65,11 @@ final class WeatherSceneController {
         start()
     }
 
-    /// 角色移动或相机换角度后，把已建好的微缩场景挪到新的"角色右侧"。
-    func move(to center: SIMD3<Float>) {
+    /// 角色移动或相机换角度后，把已建好的大沙滩挪到角色当前站位并同步朝向。
+    func move(to center: SIMD3<Float>, yaw: Float = 0) {
         guard let root else { return }
         root.position = center
+        root.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])
     }
 
     func remove() {

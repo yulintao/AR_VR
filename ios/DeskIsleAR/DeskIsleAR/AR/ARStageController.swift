@@ -2540,52 +2540,28 @@ final class ARStageController: NSObject, ObservableObject {
 
     // MARK: - 3D 天气场景
 
-    /// 在 AR 桌面上显示/隐藏 3D 天气微缩场景（大海 + 沙滩 + 棕榈树 + 天气粒子）。
-    /// 场景挂在 worldRoot 下，相机/角色都不动。
+    /// 显示/隐藏真实尺度的大沙滩（大海 + 沙滩 + 棕榈树 + 沙滩椅 + 天气粒子）。
+    /// 沙滩以角色当前站位为中心铺开约 6.4 m，用户可置身其中，角色全程保持原尺寸。
     func showWeatherScene(_ mode: WeatherService.WeatherMode) {
         guard let worldRoot else { return }
         let center = weatherSceneCenter()
+        let yaw = character.currentYaw
         if weatherScene.isBuilt {
-            weatherScene.move(to: center)
+            weatherScene.move(to: center, yaw: yaw)
         } else {
-            weatherScene.build(in: worldRoot, center: center)
+            weatherScene.build(in: worldRoot, center: center, yaw: yaw)
         }
         weatherScene.apply(mode: mode)
-        hint = "3D 天气场景已显示 · 再点天气卡片可隐藏"
+        hint = "大沙滩已展开 · 再点天气卡片可隐藏"
     }
 
-    /// 把海滩放在角色"相机右侧稍前方"，并尽量落在同一个已识别平面内。
-    /// 之前用固定世界偏移，角色一转身或换桌面，海滩就会跑到背后/桌外。
+    /// 大沙滩以角色当前站位为中心，并按角色朝向旋转：
+    /// 沙滩椅在角色右手 0.26 m，大海在正前方，沙面高度与角色脚底齐平。
+    @discardableResult
     private func weatherSceneCenter() -> SIMD3<Float> {
         let base = character.worldPosition ?? .zero
-        guard let arView else { return base + SIMD3<Float>(0.11, 0, 0.02) }
-
-        let camera = arView.cameraTransform.matrix
-        var right = SIMD3<Float>(camera.columns.0.x, 0, camera.columns.0.z)
-        if simd_length(right) < 0.001 {
-            right = SIMD3<Float>(1, 0, 0)
-        } else {
-            right = simd_normalize(right)
-        }
-        var forward = SIMD3<Float>(-camera.columns.2.x, 0, -camera.columns.2.z)
-        if simd_length(forward) < 0.001 {
-            forward = SIMD3<Float>(0, 0, -1)
-        } else {
-            forward = simd_normalize(forward)
-        }
-
-        // 0.13 m 能和小岛本身半径留出间隙，避免沙滩压到角色裙摆。
-        var center = base + right * 0.13 + forward * 0.03
+        var center = base
         center.y = base.y
-
-        // 右侧放不下就试左侧；两侧都超出已识别平面时保持首选位置。
-        if !planeScan.contains(center) {
-            let alt = base - right * 0.11 + forward * 0.03
-            if planeScan.contains(alt) {
-                center = alt
-                center.y = base.y
-            }
-        }
         probe.beachCenter = center
         probe.beachOnPlane = planeScan.contains(center)
         refreshPlacementDiagnostics()
@@ -2594,12 +2570,10 @@ final class ARStageController: NSObject, ObservableObject {
 
     func hideWeatherScene() {
         weatherScene.remove()
-        // 隐藏海滩或重扫时，若角色还在沙滩躺下流程中，起身并恢复原尺寸/站位，
-        // 避免小人缩着悬空躺在已经消失的沙面上。
+        // 隐藏海滩或重扫时，若角色还在沙滩椅躺下流程中，起身并走回原站位。
         if let back = beachReturnPoint {
             character.stopLieDown()
             isBeachLying = false
-            character.setUserScale(beachReturnScale)
             character.walkTo(back)
             beachReturnPoint = nil
         }
@@ -2607,53 +2581,50 @@ final class ARStageController: NSObject, ObservableObject {
 
     var isWeatherSceneVisible: Bool { weatherScene.isBuilt }
 
-    /// 让角色走上微缩沙滩并仰面躺下：
-    /// 1) 确保海滩已显示；2) 把角色缩到与微缩岛匹配的比例；
-    /// 3) 沿桌面走到沙丘中心；4) 到达后播躺平帧段并定格。
-    /// 再触发一次则起身并恢复原尺寸/站位。
+    /// 让角色走上沙滩椅并自然仰躺：
+    /// 1) 确保大沙滩已展开；2) 保持原尺寸走到右手侧沙滩椅；
+    /// 3) 对齐椅子轴线后播躺平帧段（头枕在枕头上、身体落在条纹躺布上）。
+    /// 再触发一次则起身并走回原站位。
     func lieOnBeach() {
         guard character.isPlaced else { return }
         if character.isLying {
-            // 起身：回垂手站姿，恢复原尺寸并走回沙滩旁的站位。
             character.stopLieDown()
             isBeachLying = false
-            character.setUserScale(beachReturnScale)
             if let back = beachReturnPoint {
                 character.walkTo(back)
             }
             beachReturnPoint = nil
-            hint = "已起身 · 离开沙滩"
+            hint = "已起身 · 离开沙滩椅"
             return
         }
 
-        // 记住躺下前的站位与尺寸，方便再点一次恢复。
         if beachReturnPoint == nil {
             beachReturnPoint = character.worldPosition
-            beachReturnScale = character.currentUserScale
         }
         if !isWeatherSceneVisible {
             showWeatherScene(.sunny)
         }
 
-        // 微缩岛沙丘中心相对场景容器原点的偏移（Blender ISLE=(-0.014, 0.010)
-        // 经 USD Y-up 转换后为 X=-0.014, Z=-0.010，沙面高约 0.0075 m）。
-        // 沙滩半径 ~0.056 m，角色缩到 0.36 后躺平约 0.086 m，留出余量不盖住棕榈与遮阳伞。
+        // 沙滩椅在场景容器本地 +X 0.26 m（Blender CHAIR=(0.26,0) 经 Y-up 转换），
+        // 高度 -0.004 m 让角色躺平后的身体中轴正好贴在 0.055 m 的躺布上。
+        // 用与容器相同的偏航角旋转偏移，保证任意朝向下椅子都在右手侧且轴线一致。
         let center = weatherSceneCenter()
-        let sandCenter = SIMD3<Float>(center.x - 0.014,
-                                      center.y + 0.0075,
-                                      center.z - 0.010)
-        character.setUserScale(0.36)
-        character.walkTo(sandCenter) { [weak self] in
-            self?.character.playLieDown()
-            self?.isBeachLying = true
-            self?.hint = "已走上沙滩躺下 · 再点可起身"
+        let yaw = character.currentYaw
+        let chairOffset = simd_act(simd_quatf(angle: yaw, axis: [0, 1, 0]),
+                                   SIMD3<Float>(0.26, -0.004, 0))
+        let chairTarget = center + chairOffset
+        character.walkTo(chairTarget) { [weak self] in
+            guard let self else { return }
+            self.character.setWorldYaw(yaw)
+            self.character.playLieDown()
+            self.isBeachLying = true
+            self.hint = "已躺在沙滩椅上 · 再点可起身"
         }
-        hint = "正在走上沙滩…"
+        hint = "正在走向沙滩椅…"
     }
 
-    /// 走上沙滩前的站位与尺寸，用于起身时恢复。
+    /// 走向沙滩椅前的站位，用于起身时恢复。
     private var beachReturnPoint: SIMD3<Float>?
-    private var beachReturnScale: Float = 1
 
     /// 回到包里自带的银月。
     func clearGeneratedModel() {

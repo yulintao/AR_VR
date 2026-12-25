@@ -35,8 +35,8 @@
 "row.scanPlace" = "스캔하여 배치";
 "row.weather" = "3D 해변";
 "row.hideWeather" = "3D 해변 숨기기";
-"row.beach" = "해변에 걸어가 눕기";
-"row.standUp" = "해변에서 일어나기";
+"row.beach" = "해변 의자에 눕기";
+"row.standUp" = "해변 의자에서 일어나기";
 "row.highQuality" = "고화질 가림 (전력 소모 큼)";
 "row.powerSave" = "절전 모드 (가림 꺼짐)";
 "row.voiceAI" = "음성 제어 (iPhone AI)";
@@ -79,7 +79,7 @@
 "gesture.routeWalk" = "경로 따라가기";
 "gesture.clearRoute" = "경로 지우기";
 "gesture.weather" = "3D 해변";
-"gesture.beach" = "해변에 눕기";
+"gesture.beach" = "해변 의자에 눕기";
 "gesture.reset" = "다시 스캔";
 "gesture.planes" = "평면 표시";
 "gesture.diagnostics" = "진단";

@@ -43,9 +43,9 @@ final class DeskIsleARUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.8)
         capture("11-weather-3d-scene", window)
 
-        // 沙滩躺下：走到沙丘中心后播躺平帧段，诊断字段应出现 lie=lie；再点一次起身恢复。
+        // 沙滩椅躺下：走到右手侧沙滩椅后播躺平帧段，诊断字段应出现 lie=lie；再点一次起身恢复。
         menuAction("menu.beach")
-        Thread.sleep(forTimeInterval: 3.5)
+        Thread.sleep(forTimeInterval: 5.5)
         let lieDebug = app.staticTexts["test.debug"].label
         XCTAssertTrue(lieDebug.contains("lie=lie"), "走上沙滩后没有进入躺平状态：\(lieDebug)")
         capture("11a-beach-lie-down", window)

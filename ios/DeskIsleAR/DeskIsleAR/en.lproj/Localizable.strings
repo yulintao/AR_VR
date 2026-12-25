@@ -35,8 +35,8 @@
 "row.scanPlace" = "Scan to Place";
 "row.weather" = "3D Beach";
 "row.hideWeather" = "Hide 3D Beach";
-"row.beach" = "Walk Onto Beach & Lie Down";
-"row.standUp" = "Get Up from Beach";
+"row.beach" = "Lie on Beach Lounger";
+"row.standUp" = "Get Up from Lounger";
 "row.highQuality" = "High Quality Occlusion (more power)";
 "row.powerSave" = "Power Saver (occlusion off)";
 "row.voiceAI" = "Voice Control (iPhone AI)";
@@ -79,7 +79,7 @@
 "gesture.routeWalk" = "Follow Route";
 "gesture.clearRoute" = "Clear Route";
 "gesture.weather" = "3D Beach";
-"gesture.beach" = "Lie on Beach";
+"gesture.beach" = "Beach Lounger";
 "gesture.reset" = "Rescan";
 "gesture.planes" = "Show Planes";
 "gesture.diagnostics" = "Diagnostics";

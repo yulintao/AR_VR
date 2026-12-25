@@ -35,8 +35,8 @@
 "row.scanPlace" = "扫描放置";
 "row.weather" = "3D 海景";
 "row.hideWeather" = "隐藏 3D 海景";
-"row.beach" = "走上沙滩躺下";
-"row.standUp" = "起身离开沙滩";
+"row.beach" = "走上沙滩椅躺下";
+"row.standUp" = "起身离开沙滩椅";
 "status.weather" = "3D 海景";
 "row.highQuality" = "高画质遮挡（较耗电）";
 "row.powerSave" = "省电模式（已关遮挡）";
@@ -79,7 +79,7 @@
 "gesture.routeWalk" = "沿路线走";
 "gesture.clearRoute" = "清路线";
 "gesture.weather" = "3D海景";
-"gesture.beach" = "沙滩躺下";
+"gesture.beach" = "沙滩椅躺下";
 "gesture.reset" = "重扫";
 "gesture.planes" = "显示平面";
 "gesture.diagnostics" = "定位诊断";

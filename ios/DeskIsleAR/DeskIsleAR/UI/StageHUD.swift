@@ -59,7 +59,7 @@ struct StageHUD: View {
                             .accessibilityIdentifier("test.routeselfcheck")
                         Button("天气") { stage.showWeatherScene(weather.mode) }
                             .accessibilityIdentifier("test.weather3d")
-                        Button("沙滩躺") { stage.lieOnBeach() }
+                        Button("沙滩椅") { stage.lieOnBeach() }
                             .accessibilityIdentifier("test.beach")
                         Button("扫描") { stage.previewScanToPlace() }
                             .accessibilityIdentifier("test.planescan")
