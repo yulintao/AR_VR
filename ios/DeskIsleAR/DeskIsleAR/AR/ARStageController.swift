@@ -762,7 +762,11 @@ final class ARStageController: NSObject, ObservableObject {
         check(.routeWalk, character.hasRoute && isPatrolling)
         run(.clearRoute)
         check(.clearRoute, !character.hasRoute && !isPatrolling)
-        // 14. 重置（最后执行，随后恢复现场）
+        // 14. 沙滩椅躺下：展开海滩并开始走向椅子（到位回调再播躺平帧段）。
+        run(.beachLie)
+        check(.beachLie, weatherScene.isBuilt && character.isWalking)
+        hideWeatherScene()
+        // 15. 重置（最后执行，随后恢复现场）
         run(.reset)
         check(.reset, !character.isPlaced)
 

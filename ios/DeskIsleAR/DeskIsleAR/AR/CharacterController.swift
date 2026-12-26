@@ -591,6 +591,8 @@ final class CharacterController {
 
     /// 一次性走向指定世界坐标（不循环），到达后回调。用于「走上沙滩躺下」。
     private var isWalkingToTarget = false
+    /// 是否正在走向指定站位（供指令动作自检读取）。
+    var isWalking: Bool { isWalkingToTarget }
     private var walkToTarget: SIMD3<Float> = .zero
     private var onWalkToArrive: (() -> Void)?
     private var walkToElapsed: Float = 0
