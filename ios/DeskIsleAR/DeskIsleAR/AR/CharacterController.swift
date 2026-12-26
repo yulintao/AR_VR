@@ -194,6 +194,15 @@ final class CharacterController {
         return SIMD3<Float>(pos.x, pos.y + YinYueProfile.realWorldHeight * 0.82 * userScale, pos.z)
     }
 
+    /// 从 yawPivot 真实四元数回读的世界偏航角（含锚点朝向）。
+    /// 3D 骨骼模型不会走 updateFacing 锁定 frontYaw，因此对齐海滩时必须读这个真实值，
+    /// 不能用放置偏航角 + 3/4 展示角去猜（模拟器和真机上都会差 20° 以上）。
+    var renderedWorldYaw: Float {
+        guard let pivot = yawPivot else { return 0 }
+        let anchorYaw = currentAnchor.map { Self.yaw(from: $0.transform.rotation) } ?? 0
+        return 2 * atan2(pivot.transform.rotation.imag.y, pivot.transform.rotation.real) + anchorYaw
+    }
+
     /// 当前实际偏航角（弧度），供指令全链路自检读取。
     var currentYaw: Float { (frontYaw ?? 0) + manualYaw }
     /// 角色朝向是否已由 updateFacing 锁定（放置后下一帧才为 true）。
