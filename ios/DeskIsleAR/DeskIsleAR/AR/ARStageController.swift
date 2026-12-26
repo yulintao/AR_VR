@@ -2691,13 +2691,21 @@ final class ARStageController: NSObject, ObservableObject {
             self.character.playLieDown()
             self.isBeachLying = true
             self.hint = "已躺在沙滩椅上 · 再点可起身"
+            // 躺姿定格后做一次有界闭环微调：用渲染网格包围盒中心与椅子中心的
+            // 水平差校正 mover，消除根骨位移/锚点栈残余导致的身体偏离躺布。
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 2_200_000_000)
-                guard let self, self.isBeachLying, let vc = self.character.visualCenterWorld else { return }
-                self.viewDebug = String(format: "chairΔ=%.4f vc(%.3f,%.3f,%.3f) ry%.0f t%.2f",
-                                        arrived, vc.x, vc.y, vc.z,
-                                        self.character.renderedPivotWorldYaw * 180 / .pi,
-                                        self.character.effectClipTime)
+                guard let self, self.isBeachLying,
+                      let vc = self.character.visualCenterWorld,
+                      let chair = self.weatherScene.chairWorldPosition else { return }
+                let delta = SIMD3<Float>(chair.x - vc.x, 0, chair.z - vc.z)
+                let d = simd_length(delta)
+                if d > 0.0005 && d < 0.20 {
+                    self.character.nudge(by: delta)
+                }
+                self.viewDebug = String(format: "chairΔ=%.4f vcΔ=%.3f ry%.0f",
+                                        arrived, d,
+                                        self.character.renderedPivotWorldYaw * 180 / .pi)
             }
         }
         hint = "正在走向沙滩椅…"

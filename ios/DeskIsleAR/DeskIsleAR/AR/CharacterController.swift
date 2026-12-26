@@ -740,6 +740,13 @@ final class CharacterController {
         onDanceFinished?()
     }
 
+    /// 有界闭环微调：按世界坐标增量平移 mover，不触碰锚点与朝向。
+    /// 用于躺下后把渲染网格中心精确贴合沙滩椅中心。
+    func nudge(by worldDelta: SIMD3<Float>) {
+        guard let current = worldPosition else { return }
+        moveMover(to: current + worldDelta)
+    }
+
     /// 把世界坐标位置写到 mover 的本地坐标。锚点本身保持不动，
     /// 避免真机上 ARKit 重置 AnchorEntity 的 transform 把角色拉回起点。
     private func moveMover(to world: SIMD3<Float>) {
