@@ -2682,15 +2682,22 @@ final class ARStageController: NSObject, ObservableObject {
             } ?? .nan
             let c = self.character.worldPosition ?? .zero
             let b = self.weatherScene.containerWorldPosition ?? .zero
-            let m = self.weatherScene.chairMeshWorldPosition ?? .zero
-            self.viewDebug = String(format: "chairΔ=%.4f b(%.3f,%.3f,%.3f)y%.0f t(%.3f,%.3f,%.3f) m(%.3f,%.3f,%.3f) c(%.3f,%.3f,%.3f)",
+            self.viewDebug = String(format: "chairΔ=%.4f b(%.3f,%.3f,%.3f)y%.0f t(%.3f,%.3f,%.3f) c(%.3f,%.3f,%.3f) ry%.0f",
                                     arrived, b.x, b.y, b.z, beachYaw * 180 / .pi,
                                     chairTarget.x, chairTarget.y, chairTarget.z,
-                                    m.x, m.y, m.z, c.x, c.y, c.z)
+                                    c.x, c.y, c.z,
+                                    self.character.renderedPivotWorldYaw * 180 / .pi)
             self.character.setWorldYaw(beachYaw)
             self.character.playLieDown()
             self.isBeachLying = true
             self.hint = "已躺在沙滩椅上 · 再点可起身"
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 2_200_000_000)
+                guard let self, self.isBeachLying, let vc = self.character.visualCenterWorld else { return }
+                self.viewDebug = String(format: "chairΔ=%.4f vc(%.3f,%.3f,%.3f) ry%.0f",
+                                        arrived, vc.x, vc.y, vc.z,
+                                        self.character.renderedPivotWorldYaw * 180 / .pi)
+            }
         }
         hint = "正在走向沙滩椅…"
     }

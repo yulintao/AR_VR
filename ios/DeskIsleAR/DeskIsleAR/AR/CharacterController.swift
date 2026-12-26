@@ -203,6 +203,19 @@ final class CharacterController {
         return 2 * atan2(pivot.transform.rotation.imag.y, pivot.transform.rotation.real) + anchorYaw
     }
 
+    /// 直接从 RealityKit 场景图回读 yawPivot 的真实世界偏航角（含锚点实际渲染变换）。
+    var renderedPivotWorldYaw: Float {
+        guard let pivot = yawPivot else { return 0 }
+        let t = pivot.convert(transform: .identity, to: nil)
+        return 2 * atan2(t.rotation.imag.y, t.rotation.real)
+    }
+
+    /// 角色渲染网格的世界包围盒中心，用来核对躺下后身体实际落在何处。
+    var visualCenterWorld: SIMD3<Float>? {
+        guard let root else { return nil }
+        return root.visualBounds(relativeTo: nil).center
+    }
+
     /// 当前实际偏航角（弧度），供指令全链路自检读取。
     var currentYaw: Float { (frontYaw ?? 0) + manualYaw }
     /// 角色朝向是否已由 updateFacing 锁定（放置后下一帧才为 true）。
