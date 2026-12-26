@@ -142,7 +142,7 @@ def cushion_object(name, center, size, mat, rot_x=0.0, bevel=0.004):
 
 
 def rod_object(name, p0, p1, radius, mat, vertices=12):
-    """Rounded wooden rod between two 3D points."""
+    """Rounded wooden rod between two 3D points (cross dowels / pins)."""
     a, b = Vector(p0), Vector(p1)
     d = b - a
     bpy.ops.mesh.primitive_cylinder_add(vertices=vertices, radius=radius,
@@ -152,6 +152,97 @@ def rod_object(name, p0, p1, radius, mat, vertices=12):
     ob.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
     ob.data.materials.append(mat)
     return ob
+
+
+def rounded_rect_profile(width, thickness, seg=4):
+    """2D rounded-rectangle outline (u along X, v along path normal), CCW."""
+    hw, ht = width * 0.5, thickness * 0.5
+    r = min(hw, ht) * 0.72
+    corners = [
+        ( hw - r,  ht - r, 0.0),
+        (-hw + r,  ht - r, math.pi * 0.5),
+        (-hw + r, -ht + r, math.pi),
+        ( hw - r, -ht + r, math.pi * 1.5),
+    ]
+    pts = []
+    for cx, cy, a0 in corners:
+        for k in range(seg + 1):
+            a = a0 + math.pi * 0.5 * k / seg
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
+
+
+def sweep_object(name, path, width, thickness, mat, taper=0.45):
+    """Sweep a rounded-rectangle wooden section along a 3D path in the YZ plane.
+
+    Used for flat ergonomic armrests, curved armrest elbows and slatted folding
+    legs, replacing the plain cylindrical rods.  Ends taper smoothly into a
+    rounded nose so every joint reads as a finished piece of furniture.
+    """
+    pts = [Vector(p) for p in path]
+    n = len(pts)
+    tangents = []
+    for i in range(n):
+        if i == 0:
+            d = pts[1] - pts[0]
+        elif i == n - 1:
+            d = pts[-1] - pts[-2]
+        else:
+            d = pts[i + 1] - pts[i - 1]
+        if d.length < 1e-8:
+            d = Vector((0, 1, 0))
+        tangents.append(d.normalized())
+    # In-plane normal: +Z for a path travelling toward +Y.
+    normals = [Vector((0.0, -t.z, t.y)) for t in tangents]
+
+    verts, faces = [], []
+    for i, p in enumerate(pts):
+        s = 1.0
+        if taper > 0:
+            e = min(i, n - 1 - i)
+            if e == 0:
+                s = 1.0 - taper
+            elif e == 1:
+                s = 1.0 - taper * 0.42
+        profile = rounded_rect_profile(width * s, thickness * s)
+        m = len(profile)
+        for u, v in profile:
+            verts.append((p.x + u,
+                          p.y + normals[i].y * v,
+                          p.z + normals[i].z * v))
+    m = len(rounded_rect_profile(1.0, 1.0))
+    for i in range(n - 1):
+        for j in range(m):
+            j2 = (j + 1) % m
+            faces.append((i * m + j, i * m + j2, (i + 1) * m + j2, (i + 1) * m + j))
+    # Fan caps keep the swept solid watertight.
+    c0 = len(verts); verts.append(tuple(pts[0]))
+    c1 = len(verts); verts.append(tuple(pts[-1]))
+    for j in range(m):
+        j2 = (j + 1) % m
+        faces.append((c0, j2, j))
+        faces.append((c1, (n - 1) * m + j, (n - 1) * m + j2))
+    return mesh_object(name, verts, faces, mat, smooth=True)
+
+
+def bezier_path(p0, p1, p2, p3, steps=10):
+    """Smooth cubic Bezier samples for curved armrest elbows."""
+    a, b, c, d = Vector(p0), Vector(p1), Vector(p2), Vector(p3)
+    out = []
+    for i in range(steps):
+        t = i / (steps - 1)
+        u = 1.0 - t
+        out.append(tuple(u**3 * a + 3 * u*u*t * b + 3 * u*t*t * c + t**3 * d))
+    return out
+
+
+def bowed_path(p0, p1, bow=0.003, steps=7):
+    """Gently bowed beam between two points, giving legs a streamlined silhouette."""
+    a, b = Vector(p0), Vector(p1)
+    d = b - a
+    n = Vector((0.0, -d.z, d.y)).normalized()
+    return [tuple(a.lerp(b, i / (steps - 1)) + n * (bow * 4 * u * (1 - u)))
+            for i, u in enumerate(i / (steps - 1) for i in range(steps))]
 
 
 def shore_y(x):
@@ -264,14 +355,16 @@ def back_point(s, lift=0.0):
     return (CX, Y_HINGE + s * CA - lift * SA, SEAT_Z + s * SA + lift * CA)
 
 
-# Side seat rails + raised backrest rails (rounded teak rods)
+# Side seat rails + raised backrest rails: flat-oval teak beams, not round rods
 for side in (-1, 1):
     x = CX + side * HALF_W
-    rod_object("weather_chair_seatrail_%d" % side,
-               (x, Y_FOOT, RAIL_Z), (x, Y_HINGE, RAIL_Z), 0.0055, WOOD_MAT)
-    rod_object("weather_chair_backrail_%d" % side,
-               (x, Y_HINGE, RAIL_Z),
-               (CX + side * HALF_W, TOP_Y, TOP_Z - 0.006), 0.0055, WOOD_MAT)
+    sweep_object("weather_chair_seatrail_%d" % side,
+                 bowed_path((x, Y_FOOT, RAIL_Z), (x, Y_HINGE, RAIL_Z), bow=0.0015),
+                 0.011, 0.007, WOOD_MAT, taper=0.2)
+    sweep_object("weather_chair_backrail_%d" % side,
+                 bowed_path((x, Y_HINGE, RAIL_Z),
+                            (x, TOP_Y, TOP_Z - 0.006), bow=0.0015),
+                 0.011, 0.007, WOOD_MAT, taper=0.2)
 
 # Folding X-frame legs on each side, plus a rear prop strut for the backrest
 for side in (-1, 1):
@@ -282,19 +375,22 @@ for side in (-1, 1):
     a0, a1 = (x, Y_FOOT + 0.022, gf), (x, Y_HINGE + 0.006, RAIL_Z)
     # Diagonal B: rear ground -> front seat corner (crosses A into an X)
     b0, b1 = (x, Y_HINGE + 0.118, gr), (x, Y_FOOT + 0.032, RAIL_Z)
-    rod_object("weather_chair_xleg_a_%d" % side, a0, a1, 0.0048, WOOD_MAT)
-    rod_object("weather_chair_xleg_b_%d" % side, b0, b1, 0.0048, WOOD_MAT)
+    sweep_object("weather_chair_xleg_a_%d" % side,
+                 bowed_path(a0, a1, bow=0.003), 0.011, 0.007, WOOD_MAT, taper=0.3)
+    sweep_object("weather_chair_xleg_b_%d" % side,
+                 bowed_path(b0, b1, bow=-0.003), 0.011, 0.007, WOOD_MAT, taper=0.3)
     # Rear prop strut supporting the raised backrest
     _, py, pz = back_point(0.072, -0.007)
-    rod_object("weather_chair_prop_%d" % side,
-               (x, Y_HINGE + 0.118, gr), (x, py, pz), 0.0042, WOOD_MAT)
+    sweep_object("weather_chair_prop_%d" % side,
+                 bowed_path((x, Y_HINGE + 0.118, gr), (x, py, pz), bow=0.002),
+                 0.009, 0.006, WOOD_MAT, taper=0.3)
     # Brass pivot pin at the X crossing (solve intersection in the YZ plane)
     ay, az = a0[1], a0[2]; dy_a, dz_a = a1[1] - ay, a1[2] - az
     by, bz = b0[1], b0[2]; dy_b, dz_b = b1[1] - by, b1[2] - bz
     det = dy_a * (-dz_b) - (-dy_b) * dz_a
     ta = ((by - ay) * (-dz_b) - (-dy_b) * (bz - az)) / det
     iy, iz = ay + dy_a * ta, az + dz_a * ta
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=6, radius=0.0045,
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=6, radius=0.0042,
                                          location=(x, iy, iz))
     pin = bpy.context.object
     pin.name = "weather_chair_pin_%d" % side
@@ -314,23 +410,42 @@ rod_object("weather_chair_dowel_top",
            (CX - HALF_W, TOP_Y, TOP_Z - 0.006),
            (CX + HALF_W, TOP_Y, TOP_Z - 0.006), 0.004, WOOD_MAT)
 
-# Curved armrests: horizontal over the seat, then rising along the backrest
-ARM_H = 0.036
+# Ergonomic flat armrests: a single continuous sweeping wood rail from the
+# rounded front nose, level over the seat, curving smoothly through a Bezier
+# elbow into the 44° backrest slope — no angular cylinder joint.  Slender
+# bowed flat-oval posts carry the armrest down to the seat and backrest rails.
+ARM_H = 0.040
 for side in (-1, 1):
-    ax = CX + side * (HALF_W + 0.009)
-    arm_front = (ax, CY - 0.095, SEAT_Z + ARM_H)
-    arm_hinge = (ax, Y_HINGE, SEAT_Z + ARM_H)
-    _, ay2, az2 = back_point(0.062, ARM_H)
-    rod_object("weather_chair_arm_flat_%d" % side, arm_front, arm_hinge,
-               0.0045, WOOD_MAT)
-    rod_object("weather_chair_arm_rise_%d" % side, arm_hinge, (ax, ay2, az2),
-               0.0045, WOOD_MAT)
-    for tag, y, ztop in (("front", CY - 0.085, SEAT_Z + ARM_H),
-                         ("hinge", Y_HINGE, SEAT_Z + ARM_H)):
-        rod_object("weather_chair_armpost_%d_%s" % (side, tag),
-                   (ax, y, RAIL_Z - 0.004), (ax, y, ztop), 0.0038, WOOD_MAT)
-    rod_object("weather_chair_armpost_%d_back" % side,
-               (ax, ay2, az2 - ARM_H - 0.006), (ax, ay2, az2), 0.0038, WOOD_MAT)
+    ax = CX + side * (HALF_W + 0.011)
+    arm_path = [
+        (ax, CY - 0.108, SEAT_Z + ARM_H - 0.002),
+        (ax, CY - 0.092, SEAT_Z + ARM_H),
+        (ax, CY - 0.058, SEAT_Z + ARM_H + 0.001),
+        (ax, CY - 0.022, SEAT_Z + ARM_H + 0.001),
+        (ax, Y_HINGE - 0.012, SEAT_Z + ARM_H),
+    ]
+    arm_path += bezier_path(
+        (ax, Y_HINGE - 0.012, SEAT_Z + ARM_H),
+        (ax, Y_HINGE, SEAT_Z + ARM_H),
+        (ax, Y_HINGE + 0.002, SEAT_Z + ARM_H + 0.016),
+        (ax, *back_point(0.052, ARM_H)[1:]),
+        steps=10,
+    )[1:]
+    arm_path += [(ax, *back_point(s, ARM_H)[1:]) for s in (0.076, 0.098)]
+    sweep_object("weather_chair_arm_%d" % side, arm_path,
+                 0.014, 0.0075, WOOD_MAT, taper=0.42)
+
+    # Streamlined supports (flat-oval, gently bowed) instead of round cylinders
+    for tag, y in (("front", CY - 0.088), ("hinge", Y_HINGE - 0.012)):
+        sweep_object("weather_chair_armpost_%d_%s" % (side, tag),
+                     bowed_path((ax, y, RAIL_Z - 0.003),
+                                (ax, y, SEAT_Z + ARM_H - 0.003), bow=0.0025),
+                     0.010, 0.006, WOOD_MAT, taper=0.25)
+    _, by_, bz_ = back_point(0.080, -0.004)
+    _, ty_, tz_ = back_point(0.080, ARM_H - 0.004)
+    sweep_object("weather_chair_armpost_%d_back" % side,
+                 bowed_path((ax, by_, bz_), (ax, ty_, tz_), bow=0.002),
+                 0.010, 0.006, WOOD_MAT, taper=0.25)
 
 # Continuous striped canvas sling bent at the seat/backrest hinge
 sv, sf, suv = [], [], []
