@@ -2681,7 +2681,13 @@ final class ARStageController: NSObject, ObservableObject {
             let arrived = self.character.worldPosition.map {
                 simd_length(SIMD2<Float>($0.x - chairTarget.x, $0.z - chairTarget.z))
             } ?? .nan
-            self.viewDebug = String(format: "chairΔ=%.4f", arrived)
+            let c = self.character.worldPosition ?? .zero
+            let b = self.weatherScene.containerWorldPosition ?? .zero
+            let m = self.weatherScene.chairMeshWorldPosition ?? .zero
+            self.viewDebug = String(format: "chairΔ=%.4f b(%.3f,%.3f,%.3f)y%.0f t(%.3f,%.3f,%.3f) m(%.3f,%.3f,%.3f) c(%.3f,%.3f,%.3f)",
+                                    arrived, b.x, b.y, b.z, beachYaw * 180 / .pi,
+                                    chairTarget.x, chairTarget.y, chairTarget.z,
+                                    m.x, m.y, m.z, c.x, c.y, c.z)
             self.character.setWorldYaw(beachYaw)
             self.character.playLieDown()
             self.isBeachLying = true
