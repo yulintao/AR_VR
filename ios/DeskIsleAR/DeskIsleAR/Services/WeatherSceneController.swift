@@ -37,7 +37,8 @@ final class WeatherSceneController {
     /// 直接由海滩容器真实变换算出，避免调用方用角色偏航角推测而错位。
     var chairWorldPosition: SIMD3<Float>? {
         guard let root else { return nil }
-        return simd_act(root.transform.matrix, SIMD3<Float>(0.26, 0, 0))
+        let p = simd_mul(root.transform.matrix, SIMD4<Float>(0.26, 0, 0, 1))
+        return SIMD3<Float>(p.x, p.y, p.z)
     }
 
     /// 海滩容器当前世界偏航角（沙滩椅轴线与大海正方向）。
