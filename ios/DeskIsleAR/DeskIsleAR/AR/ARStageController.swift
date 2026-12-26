@@ -2621,7 +2621,7 @@ final class ARStageController: NSObject, ObservableObject {
             guard self.character.isPlaced else { return }
             // 先把海滩与角色一起转到便于观察椅子的视角，再让角色相对海滩多转 20°；
             // 椅子目标仍必须取自海滩容器真实变换，而不是角色偏航角。
-            let viewYaw = -90 * .pi / 180
+            let viewYaw = -90 * Float.pi / 180
             self.weatherScene.move(to: self.weatherSceneCenter(), yaw: viewYaw)
             self.character.setWorldYaw(viewYaw)
             self.character.rotate(by: 20 * .pi / 180)
