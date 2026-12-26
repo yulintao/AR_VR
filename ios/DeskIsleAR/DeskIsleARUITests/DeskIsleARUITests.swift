@@ -54,6 +54,16 @@ final class DeskIsleARUITests: XCTestCase {
         let standDebug = app.staticTexts["test.debug"].label
         XCTAssertFalse(standDebug.contains("lie=lie"), "再点一次应起身离开沙滩：\(standDebug)")
 
+        // 回归：先放海滩再放人物，沙面必须自动对齐脚下，不能从腰腿处截断人物。
+        app.buttons["test.beachAlign"].tap()
+        Thread.sleep(forTimeInterval: 3.0)
+        let alignDebug = app.staticTexts["test.debug"].label
+        XCTAssertTrue(alignDebug.contains("beachΔy=0.0000"),
+                      "先放海滩再放人物后沙面高度未对齐：\(alignDebug)")
+        XCTAssertTrue(alignDebug.contains("beachΔxz=0.0000"),
+                      "先放海滩再放人物后沙滩中心未对齐站位：\(alignDebug)")
+        capture("11b-beach-align-after-character", window)
+
         // 收起海景，避免留在后续截图里。
         menuAction("menu.weather")
 

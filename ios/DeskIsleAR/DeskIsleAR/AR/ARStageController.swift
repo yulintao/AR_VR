@@ -1256,6 +1256,18 @@ final class ARStageController: NSObject, ObservableObject {
             case .ready(let usedPlaceholder):
                 self.isUsingPlaceholder = usedPlaceholder
                 self.phase = .placed
+                // 先放海滩再放人物时，海滩此前停在原点/旧平面高度；角色一落地就
+                // 把大沙滩重新对齐到脚下，避免沙面从腰腿处截断角色、无法站在沙上。
+                if self.weatherScene.isBuilt {
+                    self.alignWeatherSceneToCharacter()
+                    let center = self.weatherSceneCenter()
+                    if let feet = self.character.worldPosition {
+                        let dy = abs(center.y - feet.y)
+                        let dxz = simd_length(SIMD2<Float>(center.x - feet.x,
+                                                           center.z - feet.z))
+                        self.viewDebug = String(format: "beachΔy=%.4f beachΔxz=%.4f", dy, dxz)
+                    }
+                }
                 self.hint = usedPlaceholder
                     ? "灰模占位：放入 yinyue.usdz 后自动替换"
                     : "点她说话 · 单指转 · 双指移 · 更多操作在菜单"
@@ -2555,6 +2567,17 @@ final class ARStageController: NSObject, ObservableObject {
         hint = "大沙滩已展开 · 再点天气卡片可隐藏"
     }
 
+    /// 把已展开的大沙滩重新对齐到角色当前脚下（含高度）与朝向。
+    /// 角色放置/重新放置后必须调用：沙面本地原点高度恒为 0，这样角色脚底永远
+    /// 与沙面齐平，不会被不同高度的平面或初始原点位置截断。
+    private func alignWeatherSceneToCharacter() {
+        guard weatherScene.isBuilt else { return }
+        let center = weatherSceneCenter()
+        let yaw = lastPlacement.map { CharacterController.yaw(from: simd_quatf($0)) }
+            ?? character.currentYaw
+        weatherScene.move(to: center, yaw: yaw)
+    }
+
     /// 大沙滩以角色当前站位为中心，并按角色朝向旋转：
     /// 沙滩椅在角色右手 0.26 m，大海在正前方，沙面高度与角色脚底齐平。
     @discardableResult
@@ -2566,6 +2589,19 @@ final class ARStageController: NSObject, ObservableObject {
         probe.beachOnPlane = planeScan.contains(center)
         refreshPlacementDiagnostics()
         return center
+    }
+
+    /// UI 测试用：复现「先放海滩、再在另一高度放人物」，验证沙滩自动对齐脚下。
+    func previewBeachThenCharacter() {
+        guard let arView else { return }
+        hideWeatherScene()
+        character.remove()
+        phase = .readyToPlace
+        showWeatherScene(.sunny)  // 角色未放置时海滩停在原点
+        var t = matrix_identity_float4x4
+        t.columns.3 = SIMD4<Float>(0.08, -0.05, 0.06, 1)
+        lastPlacement = t
+        character.place(into: arView, worldTransform: t, assetURL: customModelURL)
     }
 
     func hideWeatherScene() {

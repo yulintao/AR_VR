@@ -61,6 +61,8 @@ struct StageHUD: View {
                             .accessibilityIdentifier("test.weather3d")
                         Button("沙滩椅") { stage.lieOnBeach() }
                             .accessibilityIdentifier("test.beach")
+                        Button("先滩后人") { stage.previewBeachThenCharacter() }
+                            .accessibilityIdentifier("test.beachAlign")
                         Button("扫描") { stage.previewScanToPlace() }
                             .accessibilityIdentifier("test.planescan")
                         Button("选点") { stage.previewTargetPicking() }
