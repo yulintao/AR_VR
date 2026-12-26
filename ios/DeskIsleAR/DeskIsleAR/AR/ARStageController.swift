@@ -2694,9 +2694,10 @@ final class ARStageController: NSObject, ObservableObject {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 2_200_000_000)
                 guard let self, self.isBeachLying, let vc = self.character.visualCenterWorld else { return }
-                self.viewDebug = String(format: "chairΔ=%.4f vc(%.3f,%.3f,%.3f) ry%.0f",
+                self.viewDebug = String(format: "chairΔ=%.4f vc(%.3f,%.3f,%.3f) ry%.0f t%.2f",
                                         arrived, vc.x, vc.y, vc.z,
-                                        self.character.renderedPivotWorldYaw * 180 / .pi)
+                                        self.character.renderedPivotWorldYaw * 180 / .pi,
+                                        self.character.effectClipTime)
             }
         }
         hint = "正在走向沙滩椅…"

@@ -216,6 +216,9 @@ final class CharacterController {
         return root.visualBounds(relativeTo: nil).center
     }
 
+    /// 当前特效剪辑时间码（躺下帧段 619–676 → 20.63–22.53s），诊断是否播完定格。
+    var effectClipTime: Float { effectPlayback.map { Float($0.time) } ?? -1 }
+
     /// 当前实际偏航角（弧度），供指令全链路自检读取。
     var currentYaw: Float { (frontYaw ?? 0) + manualYaw }
     /// 角色朝向是否已由 updateFacing 锁定（放置后下一帧才为 true）。
