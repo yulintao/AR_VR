@@ -2619,7 +2619,11 @@ final class ARStageController: NSObject, ObservableObject {
             guard let self else { return }
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             guard self.character.isPlaced else { return }
-            // 模拟角色相对海滩额外旋转 20°，椅子目标仍必须取自海滩容器真实变换。
+            // 先把海滩与角色一起转到便于观察椅子的视角，再让角色相对海滩多转 20°；
+            // 椅子目标仍必须取自海滩容器真实变换，而不是角色偏航角。
+            let viewYaw = -90 * .pi / 180
+            self.weatherScene.move(to: self.weatherSceneCenter(), yaw: viewYaw)
+            self.character.setWorldYaw(viewYaw)
             self.character.rotate(by: 20 * .pi / 180)
             self.lieOnBeach()
         }

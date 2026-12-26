@@ -47,12 +47,12 @@ final class WeatherSceneController {
         return CharacterController.yaw(from: root.transform.rotation)
     }
 
-    /// 从真正加载的 USDZ 网格读椅子铰链的世界坐标，用来核对 chairWorldPosition 的推算。
+    /// 从真正加载的 USDZ 网格读沙滩椅的世界坐标，用来核对 chairWorldPosition 的推算。
     var chairMeshWorldPosition: SIMD3<Float>? {
         guard let root,
               let diorama = root.children.first(where: { $0.name == "weather.diorama.model" }),
-              let hinge = Self.findEntity(containing: "weather_chair_dowel_hinge", in: diorama) else { return nil }
-        let world = hinge.convert(transform: .identity, to: nil)
+              let chair = Self.findEntity(containing: "weather_chair", in: diorama) else { return nil }
+        let world = chair.convert(transform: .identity, to: nil)
         return world.translation
     }
 
