@@ -26,6 +26,7 @@ enum ARStageCommand: String, CaseIterable {
     case smaller = "变小"
     case greet = "打招呼"
     // 场景 / 系统
+    case beachLie = "沙滩椅躺下"
     case photo = "拍照"
     case powerSave = "省电模式"
     case reset = "重置"
@@ -71,6 +72,11 @@ enum ARStageCommand: String, CaseIterable {
                                "smaller", "小さく", "縮小", "작아지", "작게"]
         case .greet: return ["打招呼", "招手", "挥手", "嗨一下",
                              "greet", "wave", "挨拶", "手を振", "인사", "손 흔"]
+        case .beachLie: return ["沙滩椅躺下", "走到沙滩椅", "去沙滩椅", "躺到沙滩椅",
+                                "沙滩椅", "海滩躺下", "去沙滩躺下", "躺下",
+                                "beach chair", "lie on beach", "beach lounger", "lie down",
+                                "砂浜チェア", "ビーチチェア", "横になる",
+                                "해변 의자", "해변에 눕기", "눕기"]
         case .photo: return ["拍照", "拍张照", "合影",
                              "photo", "撮影", "写真", "사진"]
         case .powerSave: return ["省电", "省电模式", "低功耗",

@@ -267,6 +267,7 @@ L10N = {
     "reply.reset": {"zh-Hans": "重来一遍。", "en": "Start over.", "ja": "もう一度やり直すわ。", "ko": "처음부터 다시."},
     "reply.gesture": {"zh-Hans": "把手伸出来。", "en": "Hold out your hand.", "ja": "手を出して。", "ko": "손 내밀어."},
     "reply.scanPlace": {"zh-Hans": "先找块平地。", "en": "Find a flat surface first.", "ja": "まず平らな場所を探して。", "ko": "먼저 평평한 곳을 찾아."},
+    "reply.beachLie": {"zh-Hans": "这就去沙滩椅上躺下。", "en": "I'll head to the beach chair and lie down.", "ja": "ビーチチェアへ行って横になるわ。", "ko": "해변 의자로 가서 누울게."},
 
     "ai.keywordFallback": {"zh-Hans": "AI·关键词", "en": "AI · Keywords", "ja": "AI・キーワード", "ko": "AI · 키워드"},
     "voice.noSpeechAuth": {"zh-Hans": "语音识别未授权 · 去系统设置打开", "en": "Speech recognition not authorized · Enable in Settings", "ja": "音声認識が未許可 · 設定で有効にしてください", "ko": "음성 인식 권한 없음 · 설정에서 허용하세요"},

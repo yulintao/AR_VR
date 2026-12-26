@@ -196,6 +196,8 @@ final class CharacterController {
 
     /// 当前实际偏航角（弧度），供指令全链路自检读取。
     var currentYaw: Float { (frontYaw ?? 0) + manualYaw }
+    /// 角色朝向是否已由 updateFacing 锁定（放置后下一帧才为 true）。
+    var hasResolvedYaw: Bool { frontYaw != nil }
 
     /// 是否正在平滑转一圈（spinOnce 的计时器仍在跑）。
     var isSpinning: Bool { spinTimer != nil }

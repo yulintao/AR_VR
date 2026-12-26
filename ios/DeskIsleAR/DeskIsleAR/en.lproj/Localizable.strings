@@ -199,6 +199,7 @@
 "reply.reset" = "Start over.";
 "reply.gesture" = "Hold out your hand.";
 "reply.scanPlace" = "Find a flat surface first.";
+"reply.beachLie" = "I'll head to the beach chair and lie down.";
 "ai.keywordFallback" = "AI · Keywords";
 "voice.noSpeechAuth" = "Speech recognition not authorized · Enable in Settings";
 "voice.noMicAuth" = "Microphone not authorized · Enable in Settings";

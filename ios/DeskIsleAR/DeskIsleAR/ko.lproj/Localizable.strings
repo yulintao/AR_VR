@@ -199,6 +199,7 @@
 "reply.reset" = "처음부터 다시.";
 "reply.gesture" = "손 내밀어.";
 "reply.scanPlace" = "먼저 평평한 곳을 찾아.";
+"reply.beachLie" = "해변 의자로 가서 누울게.";
 "ai.keywordFallback" = "AI · 키워드";
 "voice.noSpeechAuth" = "음성 인식 권한 없음 · 설정에서 허용하세요";
 "voice.noMicAuth" = "마이크 권한 없음 · 설정에서 허용하세요";

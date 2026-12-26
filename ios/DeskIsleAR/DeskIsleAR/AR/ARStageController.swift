@@ -480,6 +480,8 @@ final class ARStageController: NSObject, ObservableObject {
         case .greet:
             poke()
         // 场景 / 系统
+        case .beachLie:
+            lieOnBeach()
         case .photo:
             gestureSheetRequest = "photo"
         case .powerSave:
@@ -2573,8 +2575,15 @@ final class ARStageController: NSObject, ObservableObject {
     private func alignWeatherSceneToCharacter() {
         guard weatherScene.isBuilt else { return }
         let center = weatherSceneCenter()
-        let yaw = lastPlacement.map { CharacterController.yaw(from: simd_quatf($0)) }
-            ?? character.currentYaw
+        // 用角色的真实朝向（含 3/4 展示角），而非锚点的放置偏航角；
+        // 否则角色 currentYaw 与海滩 yaw 相差 20°，走向沙滩椅会横偏约 9 cm。
+        let yaw: Float
+        if character.hasResolvedYaw {
+            yaw = character.currentYaw
+        } else {
+            let placementYaw = lastPlacement.map { CharacterController.yaw(from: simd_quatf($0)) } ?? 0
+            yaw = placementYaw + YinYueProfile.defaultThreeQuarterDegrees * .pi / 180
+        }
         weatherScene.move(to: center, yaw: yaw)
     }
 
@@ -2602,6 +2611,19 @@ final class ARStageController: NSObject, ObservableObject {
         t.columns.3 = SIMD4<Float>(0.08, -0.05, 0.06, 1)
         lastPlacement = t
         character.place(into: arView, worldTransform: t, assetURL: customModelURL)
+    }
+
+    /// UI 测试用：复现「先放海滩 → 再放人物（与海滩朝向不一致）→ 走到沙滩椅躺下」。
+    func previewBeachChairWalk() {
+        previewBeachThenCharacter()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard self.character.isPlaced else { return }
+            // 模拟角色相对海滩额外旋转 20°，椅子目标仍必须取自海滩容器真实变换。
+            self.character.rotate(by: 20 * .pi / 180)
+            self.lieOnBeach()
+        }
     }
 
     func hideWeatherScene() {
@@ -2641,17 +2663,22 @@ final class ARStageController: NSObject, ObservableObject {
             showWeatherScene(.sunny)
         }
 
-        // 沙滩椅在场景容器本地 +X 0.26 m（Blender CHAIR=(0.26,0) 经 Y-up 转换），
-        // 高度 -0.004 m 让角色躺平后的身体中轴正好贴在 0.055 m 的躺布上。
-        // 用与容器相同的偏航角旋转偏移，保证任意朝向下椅子都在右手侧且轴线一致。
-        let center = weatherSceneCenter()
-        let yaw = character.currentYaw
-        let chairOffset = simd_act(simd_quatf(angle: yaw, axis: [0, 1, 0]),
-                                   SIMD3<Float>(0.26, -0.004, 0))
-        let chairTarget = center + chairOffset
+        // 直接从海滩容器的真实世界变换读椅子站位与轴线：
+        // character.currentYaw 含 3/4 展示角，可能与海滩 yaw 相差 20°，
+        // 用角色偏航角推算会横偏约 9 cm 而错过只有 12 cm 宽的躺椅。
+        let beachYaw = weatherScene.worldYaw
+        var chairTarget = weatherScene.chairWorldPosition
+            ?? (weatherSceneCenter() + simd_act(simd_quatf(angle: beachYaw, axis: [0, 1, 0]),
+                                                SIMD3<Float>(0.26, 0, 0)))
+        // 脚底下沉 4 mm，使躺平后的身体中轴正好贴在 0.054 m 的躺布上。
+        chairTarget.y -= 0.004
         character.walkTo(chairTarget) { [weak self] in
             guard let self else { return }
-            self.character.setWorldYaw(yaw)
+            let arrived = self.character.worldPosition.map {
+                simd_length(SIMD2<Float>($0.x - chairTarget.x, $0.z - chairTarget.z))
+            } ?? .nan
+            self.viewDebug = String(format: "chairΔ=%.4f", arrived)
+            self.character.setWorldYaw(beachYaw)
             self.character.playLieDown()
             self.isBeachLying = true
             self.hint = "已躺在沙滩椅上 · 再点可起身"

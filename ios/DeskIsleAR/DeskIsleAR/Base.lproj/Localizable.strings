@@ -199,6 +199,7 @@
 "reply.reset" = "重来一遍。";
 "reply.gesture" = "把手伸出来。";
 "reply.scanPlace" = "先找块平地。";
+"reply.beachLie" = "这就去沙滩椅上躺下。";
 "ai.keywordFallback" = "AI·关键词";
 "voice.noSpeechAuth" = "语音识别未授权 · 去系统设置打开";
 "voice.noMicAuth" = "麦克风未授权 · 去系统设置打开";

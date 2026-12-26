@@ -199,6 +199,7 @@
 "reply.reset" = "もう一度やり直すわ。";
 "reply.gesture" = "手を出して。";
 "reply.scanPlace" = "まず平らな場所を探して。";
+"reply.beachLie" = "ビーチチェアへ行って横になるわ。";
 "ai.keywordFallback" = "AI・キーワード";
 "voice.noSpeechAuth" = "音声認識が未許可 · 設定で有効にしてください";
 "voice.noMicAuth" = "マイクが未許可 · 設定で有効にしてください";

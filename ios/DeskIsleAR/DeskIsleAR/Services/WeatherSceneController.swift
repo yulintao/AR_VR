@@ -33,6 +33,19 @@ final class WeatherSceneController {
     /// 场景是否已经建好。
     var isBuilt: Bool { root != nil }
 
+    /// 沙滩椅在容器本地坐标（Blender CHAIR=(0.26,0) → USD (0.26,0,0)）。
+    /// 直接由海滩容器真实变换算出，避免调用方用角色偏航角推测而错位。
+    var chairWorldPosition: SIMD3<Float>? {
+        guard let root else { return nil }
+        return simd_act(root.transform.matrix, SIMD3<Float>(0.26, 0, 0))
+    }
+
+    /// 海滩容器当前世界偏航角（沙滩椅轴线与大海正方向）。
+    var worldYaw: Float {
+        guard let root else { return 0 }
+        return CharacterController.yaw(from: root.transform.rotation)
+    }
+
     /// 把大沙滩挂到 AR 场景根节点上，以角色当前站位为中心（置身其中），
     /// 并按角色朝向旋转，使沙滩椅始终在角色右手侧、大海在正前方。
     func build(in sceneRoot: Entity, center: SIMD3<Float> = .zero, yaw: Float = 0) {

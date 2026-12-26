@@ -64,6 +64,16 @@ final class DeskIsleARUITests: XCTestCase {
                       "先放海滩再放人物后沙滩中心未对齐站位：\(alignDebug)")
         capture("11b-beach-align-after-character", window)
 
+        // 回归：先滩后人 + 角色与海滩朝向不一致时，仍须准确走到沙滩椅并躺下。
+        app.buttons["test.beachChairWalk"].tap()
+        Thread.sleep(forTimeInterval: 9.0)
+        let chairDebug = app.staticTexts["test.debug"].label
+        XCTAssertTrue(chairDebug.contains("lie=lie"),
+                      "先滩后人后无法走上沙滩椅躺下：\(chairDebug)")
+        XCTAssertTrue(chairDebug.contains("chairΔ=0.00"),
+                      "人物未准确走到沙滩椅站位：\(chairDebug)")
+        capture("11c-beach-chair-walk", window)
+
         // 收起海景，避免留在后续截图里。
         menuAction("menu.weather")
 

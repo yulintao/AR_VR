@@ -96,6 +96,7 @@ enum ARConversationService {
         case .bigger: return L10n.tr("reply.bigger")
         case .smaller: return L10n.tr("reply.smaller")
         case .greet: return L10n.tr("reply.greet")
+        case .beachLie: return L10n.tr("reply.beachLie")
         case .photo: return L10n.tr("reply.photo")
         case .powerSave: return L10n.tr("reply.powerSave")
         case .reset: return L10n.tr("reply.reset")
