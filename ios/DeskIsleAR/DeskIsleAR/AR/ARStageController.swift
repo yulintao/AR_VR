@@ -2904,7 +2904,14 @@ extension ARStageController: ARSessionDelegate {
 
         Task { @MainActor [weak self] in
             guard let self else { return }
+            let hadResolvedYaw = self.character.hasResolvedYaw
             self.character.updateFacing(cameraTransform: cameraTransform)
+            // 角色落地首帧才由 updateFacing 锁定真实朝向；先前 .ready 时只能用
+            // 放置偏航角 + 3/4 展示角推测，可能与真实朝向相差数十度。
+            // 锁定后立刻把海滩重新对齐到角色真实朝向，避免海滩与角色轴线错位。
+            if !hadResolvedYaw && self.character.hasResolvedYaw && self.weatherScene.isBuilt {
+                self.alignWeatherSceneToCharacter()
+            }
 
             // Siri 对话气泡跟着角色嘴部与相机走，角色走动/旋转时不脱离嘴边。
             if self.speechBubble.isShown, let mouth = self.character.mouthWorldPosition {

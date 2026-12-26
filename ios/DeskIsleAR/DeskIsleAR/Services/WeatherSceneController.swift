@@ -51,8 +51,8 @@ final class WeatherSceneController {
     var chairMeshWorldPosition: SIMD3<Float>? {
         guard let root,
               let diorama = root.children.first(where: { $0.name == "weather.diorama.model" }),
-              let hinge = Self.findEntity(containing: "weather_chair_dowel_hinge", in: diorama),
-              let world = hinge.convert(transform: .identity, to: nil) else { return nil }
+              let hinge = Self.findEntity(containing: "weather_chair_dowel_hinge", in: diorama) else { return nil }
+        let world = hinge.convert(transform: .identity, to: nil)
         return world.translation
     }
 
