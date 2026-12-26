@@ -2698,7 +2698,9 @@ final class ARStageController: NSObject, ObservableObject {
                 guard let self, self.isBeachLying,
                       let vc = self.character.visualCenterWorld,
                       let chair = self.weatherScene.chairWorldPosition else { return }
-                let delta = SIMD3<Float>(chair.x - vc.x, 0, chair.z - vc.z)
+                // 躺姿网格中心在坐垫/靠背上的理想高度为沙面 +0.120 m（由 11a 视觉校准）。
+                let targetY = (self.weatherScene.containerWorldPosition?.y ?? 0) + 0.120
+                let delta = SIMD3<Float>(chair.x - vc.x, targetY - vc.y, chair.z - vc.z)
                 let d = simd_length(delta)
                 if d > 0.0005 && d < 0.20 {
                     self.character.nudge(by: delta)
