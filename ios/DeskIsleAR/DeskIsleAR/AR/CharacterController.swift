@@ -318,7 +318,15 @@ final class CharacterController {
 
         // 用世界锚点而不是 ARAnchor：RealityKit 的 AnchorEntity(anchor:) 要求
         // ARAnchor & HasAnchoring，裸 ARAnchor 不满足，编译期就会报没有匹配的初始化器。
-        let anchorEntity = AnchorEntity(world: worldTransform)
+        // 锚点只保留平移，朝向全部交给 yawPivot：ARKit/RealityKit 会重解释
+        // AnchorEntity(world:) 带入的旋转（transform.rotation 与真实渲染朝向可差 90°），
+        // 一旦 applyYaw 扣掉这个虚拟 anchorYaw，角色躺下方向就会与沙滩椅错位。
+        var anchorTransform = worldTransform
+        anchorTransform.columns.0 = SIMD4<Float>(1, 0, 0, 0)
+        anchorTransform.columns.1 = SIMD4<Float>(0, 1, 0, 0)
+        anchorTransform.columns.2 = SIMD4<Float>(0, 0, 1, 0)
+        pendingPlacementYaw = Self.yaw(from: simd_quatf(worldTransform))
+        let anchorEntity = AnchorEntity(world: anchorTransform)
         anchorEntity.name = "character.anchor"
         arView.scene.addAnchor(anchorEntity)
         currentAnchor = anchorEntity
@@ -878,6 +886,8 @@ final class CharacterController {
     /// 死区：连续摆动每帧变化极小（<0.15°）时跳过写 transform，
     /// 避免反复弄脏 RealityKit 场景图导致每帧重绘、无谓发热。
     private var lastPivotYaw: Float?
+    /// place() 传入的放置偏航角，attach() 建好 yawPivot 后一次性写入。
+    private var pendingPlacementYaw: Float = 0
     private func applyYaw(_ worldYaw: Float) {
         let anchorYaw = currentAnchor.map { Self.yaw(from: $0.transform.rotation) } ?? 0
         let pivotYaw = worldYaw - anchorYaw
@@ -1493,6 +1503,7 @@ final class CharacterController {
         pivot.addChild(entity)
         yawPivot = pivot
         lastPivotYaw = nil
+        applyYaw(pendingPlacementYaw)
         root = entity
         billboardStartedAt = CACurrentMediaTime()
 
