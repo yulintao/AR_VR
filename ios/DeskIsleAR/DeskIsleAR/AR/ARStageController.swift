@@ -2611,7 +2611,7 @@ final class ARStageController: NSObject, ObservableObject {
         character.remove()
         phase = .readyToPlace
         showWeatherScene(.sunny)  // 角色未放置时海滩停在原点
-        var t = matrix_identity_float4x4
+        var t = simd_float4x4(simd_quatf(angle: 270 * .pi / 180, axis: [0, 1, 0]))
         t.columns.3 = SIMD4<Float>(0.08, -0.05, 0.06, 1)
         lastPlacement = t
         character.place(into: arView, worldTransform: t, assetURL: customModelURL)
