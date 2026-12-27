@@ -2072,7 +2072,7 @@ final class ARStageController: NSObject, ObservableObject {
                 actions = gestureMenu.currentActions
             } else {
                 switch gestureInteraction {
-                case .placement: actions = ARGestureMenu.placementActions
+                case .placement, .carrying: actions = ARGestureMenu.placementActions
                 case .characterMenu: actions = ARGestureMenu.characterActions
                 case .rotating, .moving: actions = ARGestureMenu.transformActions
                 }
