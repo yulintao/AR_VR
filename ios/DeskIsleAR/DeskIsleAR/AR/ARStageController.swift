@@ -1379,6 +1379,10 @@ final class ARStageController: NSObject, ObservableObject {
     /// MediaPipe 模型缺失或初始化失败时自动回退 Vision，并给出提示。
     func setHandBackend(_ backend: HandDetectionBackend) {
         handBackend = backend
+        // 立即回显目标后端，避免 MediaPipe 首次加载模型期间界面/测试无反馈；
+        // 若后台初始化失败，下面的 completion 会回退到 Vision 并改写调试文本。
+        viewDebug = "截图测试 · hand=\(backend.rawValue)"
+        hint = backend == .mediaPipe ? "正在准备 MediaPipe Hand Landmarker…" : "已切换 Vision 手势"
         handTracker.setBackend(backend) { [weak self] ok in
             guard let self else { return }
             self.isMediaPipeReady = (backend == .mediaPipe) && ok
