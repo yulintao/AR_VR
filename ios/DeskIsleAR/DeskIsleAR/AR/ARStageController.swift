@@ -1476,10 +1476,27 @@ final class ARStageController: NSObject, ObservableObject {
             UIColor.systemTeal.setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 320, height: 640))
         }
-        guard let arView else { return placeholder }
+        // 截图测试模式没有 ARKit 会话，ARView.snapshot 回调可能永不触发，直接用占位图。
+        guard !screenshotTestMode, let arView else { return placeholder }
         return await withCheckedContinuation { continuation in
+            let lock = NSLock()
+            var finished = false
+            let finish: (UIImage) -> Void = { image in
+                lock.lock()
+                guard !finished else {
+                    lock.unlock()
+                    return
+                }
+                finished = true
+                lock.unlock()
+                continuation.resume(returning: image)
+            }
             arView.snapshot(saveToHDR: false) { image in
-                continuation.resume(returning: image ?? placeholder)
+                finish(image ?? placeholder)
+            }
+            // 真机极端情况下快照回调丢失时兜底，不让截图聊天卡在 analyzing。
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2.0) {
+                finish(placeholder)
             }
         }
     }
