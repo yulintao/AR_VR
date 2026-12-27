@@ -1406,20 +1406,20 @@ final class ARStageController: NSObject, ObservableObject {
             return
         }
         screenshotChatState = .analyzing
-        let image = captureCurrentARImage()
-        let context = ScreenshotChatContext(
-            characterPlaced: character.isPlaced,
-            beachVisible: isWeatherSceneVisible,
-            beachLying: isBeachLying,
-            weatherMode: currentWeatherMode.rawValue,
-            gestureEnabled: isGesturePlacement,
-            handBackend: handBackend.rawValue,
-            hint: hint,
-            locale: L10n.resolved,
-            question: question
-        )
         Task { @MainActor [weak self] in
             guard let self else { return }
+            let image = await self.captureCurrentARImage()
+            let context = ScreenshotChatContext(
+                characterPlaced: self.character.isPlaced,
+                beachVisible: self.isWeatherSceneVisible,
+                beachLying: self.isBeachLying,
+                weatherMode: self.currentWeatherMode.rawValue,
+                gestureEnabled: self.isGesturePlacement,
+                handBackend: self.handBackend.rawValue,
+                hint: self.hint,
+                locale: L10n.resolved,
+                question: question
+            )
             let result = await ScreenshotChatService.shared.analyze(
                 image: image, context: context, question: question
             )
@@ -1464,9 +1464,13 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试 · chat=idle"
     }
 
-    private func captureCurrentARImage() -> UIImage {
+    private func captureCurrentARImage() async -> UIImage {
         if let arView {
-            return arView.snapshot(saveToHDR: false)
+            return await withCheckedContinuation { continuation in
+                arView.snapshot(saveToHDR: false) { image in
+                    continuation.resume(returning: image)
+                }
+            }
         }
         // 无 ARView 时给一张占位图，保证截图聊天逻辑在模拟器/单测中仍可跑通。
         return UIGraphicsImageRenderer(size: CGSize(width: 320, height: 640)).image { ctx in
