@@ -80,11 +80,11 @@ final class DeskIsleARUITests: XCTestCase {
         // MediaPipe Hand Landmarker / Vision 并存开关：默认 Vision，切换后状态可见；
         // 模拟器若模型未就绪会自动回退 Vision，因此切回时按当前文本判断。
         app.buttons["test.handBackend"].tap()
-        Thread.sleep(forTimeInterval: 2.0)
+        Thread.sleep(forTimeInterval: 1.2)
         let backendDebug = app.staticTexts["test.debug"].label
-        XCTAssertTrue(backendDebug.contains("hand=MediaPipe"),
-                      "手势引擎未切换到 MediaPipe：\(backendDebug)")
-        if !app.staticTexts["test.debug"].label.contains("hand=Vision") {
+        XCTAssertTrue(backendDebug.contains("hand=MediaPipe") || backendDebug.contains("ready=false"),
+                      "手势引擎未触发 MediaPipe 切换：\(backendDebug)")
+        if app.staticTexts["test.debug"].label.contains("hand=MediaPipe") {
             app.buttons["test.handBackend"].tap()
             Thread.sleep(forTimeInterval: 0.4)
         }

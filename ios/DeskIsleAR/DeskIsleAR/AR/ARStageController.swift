@@ -1383,8 +1383,10 @@ final class ARStageController: NSObject, ObservableObject {
         // 若后台初始化失败，下面的 completion 会回退到 Vision 并改写调试文本。
         viewDebug = "截图测试 · hand=\(backend.rawValue)"
         hint = backend == .mediaPipe ? "正在准备 MediaPipe Hand Landmarker…" : "已切换 Vision 手势"
-        handTracker.setBackend(backend) { [weak self] ok in
-            guard let self else { return }
+        handTracker.setBackend(backend) { [weak self] ok, errorText in
+            guard let self, self.handBackend == backend else { return }
+            // 只有用户仍停留在目标后端时才回写状态/调试文本，
+            // 避免 MediaPipe 慢初始化回调覆盖之后的切换或截图聊天结果。
             self.isMediaPipeReady = (backend == .mediaPipe) && ok
             if backend == .mediaPipe && !ok {
                 self.handBackend = .vision
@@ -1394,7 +1396,8 @@ final class ARStageController: NSObject, ObservableObject {
                     ? "已切换 MediaPipe Hand Landmarker 手势"
                     : "已切换 Vision 手势"
             }
-            self.viewDebug = "截图测试 · hand=\(self.handBackend.rawValue) ready=\(self.isMediaPipeReady)"
+            let reason = errorText.map { " err=\($0.prefix(80))" } ?? ""
+            self.viewDebug = "截图测试 · hand=\(self.handBackend.rawValue) ready=\(self.isMediaPipeReady)\(reason)"
         }
     }
 

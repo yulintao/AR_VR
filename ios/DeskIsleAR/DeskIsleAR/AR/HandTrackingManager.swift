@@ -60,6 +60,8 @@ final class HandTrackingManager {
     private var handLandmarker: HandLandmarker?
     private var mediaPipeTimestamp: Int = 0
     private var activeBackend: HandDetectionBackend = .vision
+    /// 最近一次 MediaPipe 初始化失败原因（诊断用，主线程可读）。
+    private(set) var mediaPipeInitError: String?
 
     /// 后台串行队列：所有可变状态只在这里读写，避免与 ARKit 回调线程竞争。
     private let visionQueue = DispatchQueue(label: "deskaisle.hand.vision", qos: .utility)
@@ -111,17 +113,20 @@ final class HandTrackingManager {
 
     /// 切换手势识别后端（默认 Vision）。MediaPipe 在后台队列懒加载，
     /// 若模型缺失或初始化失败会自动回退 Vision，并通过 completion 回报结果。
-    func setBackend(_ backend: HandDetectionBackend, completion: ((Bool) -> Void)? = nil) {
+    func setBackend(_ backend: HandDetectionBackend,
+                    completion: ((Bool, String?) -> Void)? = nil) {
         visionQueue.async { [weak self] in
             guard let self else { return }
             self.activeBackend = backend
             self.resetStateLocked()
             if backend == .mediaPipe {
                 let ok = self.ensureMediaPipe() != nil
-                DispatchQueue.main.async { completion?(ok) }
+                let err = self.mediaPipeInitError
+                DispatchQueue.main.async { completion?(ok, err) }
             } else {
+                self.mediaPipeInitError = nil
                 self.handLandmarker = nil
-                DispatchQueue.main.async { completion?(true) }
+                DispatchQueue.main.async { completion?(true, nil) }
             }
         }
     }
@@ -474,8 +479,12 @@ final class HandTrackingManager {
     // MARK: - MediaPipe Hand Landmarker（只在 visionQueue 调用）
 
     private func ensureMediaPipe() -> HandLandmarker? {
-        if let handLandmarker { return handLandmarker }
+        if let handLandmarker {
+            mediaPipeInitError = nil
+            return handLandmarker
+        }
         guard let modelPath = Bundle.main.path(forResource: "hand_landmarker", ofType: "task") else {
+            mediaPipeInitError = "缺少 hand_landmarker.task"
             return nil
         }
         var options = HandLandmarkerOptions()
@@ -487,9 +496,15 @@ final class HandTrackingManager {
         options.minHandDetectionConfidence = 0.5
         options.minHandPresenceConfidence = 0.5
         options.minTrackingConfidence = 0.5
-        guard let marker = try? HandLandmarker(options: options) else { return nil }
-        handLandmarker = marker
-        return marker
+        do {
+            let marker = try HandLandmarker(options: options)
+            mediaPipeInitError = nil
+            handLandmarker = marker
+            return marker
+        } catch {
+            mediaPipeInitError = error.localizedDescription
+            return nil
+        }
     }
 
     private func detectMediaPipeSync(
