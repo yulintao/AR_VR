@@ -97,25 +97,6 @@ final class DeskIsleARUITests: XCTestCase {
                       "截图聊天未产出结果：\(chatDebug)")
         capture("11d-screenshot-chat", window)
 
-        // 沙滩贴地：真实地面比桌面低 0.25 m 时，沙滩与角色同步下贴地面，不再悬空。
-        app.buttons["test.groundBeach"].tap()
-        Thread.sleep(forTimeInterval: 0.5)
-        let groundDebug = app.staticTexts["test.debug"].label
-        XCTAssertTrue(groundDebug.contains("groundΔ=0.250") && groundDebug.contains("charΔ=0.250"),
-                      "沙滩未贴合真实地面或角色未同步落地：\(groundDebug)")
-        capture("11e-grounded-beach", window)
-
-        // 运镜：展开海滩并启动镜头序列，核对虚拟相机确实在推拉移动。
-        app.buttons["test.cinematic"].tap()
-        Thread.sleep(forTimeInterval: 0.8)
-        let cinemaDebug = app.staticTexts["test.debug"].label
-        XCTAssertTrue(cinemaDebug.contains("运镜") && cinemaDebug.contains("cam("),
-                      "运镜未驱动虚拟相机：\(cinemaDebug)")
-        capture("11f-cinematic-beach", window)
-        // 关闭运镜并恢复默认机位，避免影响后续截图。
-        app.buttons["test.cinematicToggle"].tap()
-        Thread.sleep(forTimeInterval: 0.3)
-
         // 扫描放置：验证进入扫描模式后显示已识别平面网格与提示。
         let planeScan = app.buttons["test.planescan"]
         if planeScan.exists {
@@ -458,6 +439,25 @@ final class DeskIsleARUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.3)
         XCTAssertTrue(debug.label.contains("国际化自检通过"),
                       "国际化自检未通过：\(debug.label)")
+
+        // 以下两项会改变角色/沙滩高度或虚拟机位，放在最后，避免干扰前面的截图回归。
+        // 沙滩贴地：真实地面比桌面低 0.25 m 时，沙滩与角色同步下贴地面，不再悬空。
+        app.buttons["test.groundBeach"].tap()
+        Thread.sleep(forTimeInterval: 0.5)
+        let groundDebug = app.staticTexts["test.debug"].label
+        XCTAssertTrue(groundDebug.contains("groundΔ=0.250") && groundDebug.contains("charΔ=0.250"),
+                      "沙滩未贴合真实地面或角色未同步落地：\(groundDebug)")
+        capture("11e-grounded-beach", window)
+
+        // 运镜：展开海滩并启动镜头序列，核对虚拟相机确实在推拉移动。
+        app.buttons["test.cinematic"].tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        let cinemaDebug = app.staticTexts["test.debug"].label
+        XCTAssertTrue(cinemaDebug.contains("运镜") && cinemaDebug.contains("cam("),
+                      "运镜未驱动虚拟相机：\(cinemaDebug)")
+        capture("11f-cinematic-beach", window)
+        app.buttons["test.cinematicToggle"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
     }
 
     /// 所有操作都收进主页面唯一的菜单里：先展开菜单，点条目，再确认菜单已收起。
