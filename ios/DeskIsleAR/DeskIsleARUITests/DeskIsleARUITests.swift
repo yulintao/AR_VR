@@ -212,7 +212,9 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(debug.label.contains("菜单命中") && debug.label.contains("双手切换")
                         && debug.label.contains("捏合锁光标") && debug.label.contains("停留确认")
                         && debug.label.contains("置信度加权") && debug.label.contains("圆盘自适应")
-                        && debug.label.contains("自适应降频"),
+                        && debug.label.contains("自适应降频") && debug.label.contains("遮挡掌宽兜底")
+                        && debug.label.contains("单帧误触抑制") && debug.label.contains("越界保护")
+                        && debug.label.contains("短锁跟手"),
                       "手势自检项未覆盖完整：\(debug.label)")
 
         // 指令覆盖自检：22+ 条语音/AI 指令全部有关键词与角色回应，3D 菜单含互动动作。

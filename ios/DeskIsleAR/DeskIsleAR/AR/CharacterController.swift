@@ -216,6 +216,32 @@ final class CharacterController {
         return root.visualBounds(relativeTo: nil).center
     }
 
+    /// 角色真实渲染包围盒在屏幕上的投影矩形（含缩放、躺姿、朝向），
+    /// 供手势「捏合人物拿起」精确命中；比按固定身高估算的矩形更贴合实际画面。
+    func screenBounds(in arView: ARView, padding: CGFloat = 22) -> CGRect? {
+        guard let root else { return nil }
+        let bounds = root.visualBounds(relativeTo: nil)
+        var minX = CGFloat.greatestFiniteMagnitude
+        var minY = CGFloat.greatestFiniteMagnitude
+        var maxX = -CGFloat.greatestFiniteMagnitude
+        var maxY = -CGFloat.greatestFiniteMagnitude
+        for x in [bounds.min.x, bounds.max.x] {
+            for y in [bounds.min.y, bounds.max.y] {
+                for z in [bounds.min.z, bounds.max.z] {
+                    guard let p = arView.project(SIMD3<Float>(x, y, z)) else { continue }
+                    minX = min(minX, p.x)
+                    maxX = max(maxX, p.x)
+                    minY = min(minY, p.y)
+                    maxY = max(maxY, p.y)
+                }
+            }
+        }
+        guard minX.isFinite, minY.isFinite, maxX > minX, maxY > minY else { return nil }
+        return CGRect(x: minX - padding, y: minY - padding,
+                      width: maxX - minX + padding * 2,
+                      height: maxY - minY + padding * 2)
+    }
+
     /// 当前特效剪辑时间码（躺下帧段 619–676 → 20.63–22.53s），诊断是否播完定格。
     var effectClipTime: Float { effectPlayback.map { Float($0.time) } ?? -1 }
 

@@ -1081,13 +1081,20 @@ final class ARStageController: NSObject, ObservableObject {
         let sm = tSmooth.smoothedTip(for: CGPoint(x: 200, y: 100), hand: "右手")
         let smoothing = sm.x > 100 && sm.x < 200
 
-        // 3. 捏合迟滞：捏合触发一次后，持续捏合不再连发。
+        // 3. 捏合迟滞 + 单帧误触抑制：连续 2 帧才触发，触发后持续捏合不再连发。
         let tPinch = HandTrackingManager()
         let pinchSample = HandTrackingManager.HandSample(
             fingertip: .zero, confidence: 0.9, handName: "右手", pinchRatio: 0.10)
+        let openSample = HandTrackingManager.HandSample(
+            fingertip: .zero, confidence: 0.9, handName: "右手", pinchRatio: 0.9)
         var fired = 0
         for _ in 0..<6 { if tPinch.isPinch(pinchSample) { fired += 1 } }
         let hysteresis = fired == 1
+        let tGlitch = HandTrackingManager()
+        let g1 = tGlitch.isPinch(pinchSample)
+        let g2 = tGlitch.isPinch(openSample)
+        let g3 = tGlitch.isPinch(pinchSample)
+        let glitchOK = !g1 && !g2 && !g3
 
         // 4. 手选择：同手优先不跳手；锁定手离开后立即切换，圆盘不冻结。
         let tHand = HandTrackingManager()
@@ -1229,13 +1236,39 @@ final class ARStageController: NSObject, ObservableObject {
         let powerFormatOK = picked?.fps == 30
             && picked?.width == 1920 && picked?.height == 1440
 
-        let ok = pinchScales && smoothing && hysteresis && handFollow
+        // 18. 小指关节被遮挡时用食指长度反推掌宽：远近手捏合比例仍一致。
+        let fallbackNear = HandTrackingManager.pinchRatio(
+            indexTip: CGPoint(x: 0.50, y: 0.50), thumbTip: CGPoint(x: 0.46, y: 0.46),
+            indexMCP: CGPoint(x: 0.50, y: 0.35), littleMCP: nil,
+            imageResolution: res, orientation: ori)
+        let fallbackFar = HandTrackingManager.pinchRatio(
+            indexTip: CGPoint(x: 0.50, y: 0.50), thumbTip: CGPoint(x: 0.48, y: 0.48),
+            indexMCP: CGPoint(x: 0.50, y: 0.425), littleMCP: nil,
+            imageResolution: res, orientation: ori)
+        let palmFallbackOK = abs(fallbackNear - fallbackFar) < 0.04
+
+        // 19. 旋屏瞬间错映射保护：画面外 15% 以外的坐标直接丢弃，不甩飞圆盘。
+        let testView = CGSize(width: 390, height: 844)
+        let boundsOK = HandTrackingManager.isWithinViewBounds(CGPoint(x: 100, y: 200), viewSize: testView)
+            && !HandTrackingManager.isWithinViewBounds(CGPoint(x: -120, y: 200), viewSize: testView)
+
+        // 20. 捏合锁光标只持续 0.12s：防误触之后立刻恢复搬运跟手，不永久粘滞。
+        let tCarry = HandTrackingManager()
+        _ = tCarry.isPinch(openSample)
+        _ = tCarry.isPinch(pinchSample)
+        _ = tCarry.isPinch(pinchSample)
+        let lockImmediately = tCarry.isPinchLockActive
+        Thread.sleep(forTimeInterval: 0.14)
+        let carryFollowOK = lockImmediately && !tCarry.isPinchLockActive
+
+        let ok = pinchScales && smoothing && hysteresis && glitchOK && handFollow
             && mappingOK && screenOK && extrapolateOK && trackingOK
             && screenExtOK && menuHitOK && handSwitchOK && pinchLockOK && dwellOK
             && trustOK && reticleOK && adaptiveOK && menuAvoidOK && powerFormatOK
+            && palmFallbackOK && boundsOK && carryFollowOK
         viewDebug = ok
-            ? "截图测试 · 手势自检通过（掌宽归一化/平滑/轨迹预测/防连发/手跟随/坐标映射/指尖外推/菜单命中/菜单避让指尖/双手切换/捏合锁光标/停留确认/置信度加权/圆盘自适应/自适应降频/省电采集格式）"
-            : "截图测试 · 手势自检失败 scale=\(pinchScales) smooth=\(smoothing) track=\(trackingOK) hyst=\(hysteresis) follow=\(handFollow) map=\(mappingOK) screen=\(screenOK) ext=\(extrapolateOK) screenExt=\(screenExtOK) menu=\(menuHitOK) avoid=\(menuAvoidOK) switch=\(handSwitchOK) lock=\(pinchLockOK) dwell=\(dwellOK) trust=\(trustOK) reticle=\(reticleOK) adaptive=\(adaptiveOK) powerFormat=\(powerFormatOK)"
+            ? "截图测试 · 手势自检通过（掌宽归一化/遮挡掌宽兜底/平滑/轨迹预测/防连发/单帧误触抑制/手跟随/坐标映射/越界保护/指尖外推/菜单命中/菜单避让指尖/双手切换/捏合锁光标/短锁跟手/停留确认/置信度加权/圆盘自适应/自适应降频/省电采集格式）"
+            : "截图测试 · 手势自检失败 scale=\(pinchScales) palmFallback=\(palmFallbackOK) smooth=\(smoothing) track=\(trackingOK) hyst=\(hysteresis) glitch=\(glitchOK) follow=\(handFollow) map=\(mappingOK) bounds=\(boundsOK) screen=\(screenOK) ext=\(extrapolateOK) screenExt=\(screenExtOK) menu=\(menuHitOK) avoid=\(menuAvoidOK) switch=\(handSwitchOK) lock=\(pinchLockOK) carryFollow=\(carryFollowOK) dwell=\(dwellOK) trust=\(trustOK) reticle=\(reticleOK) adaptive=\(adaptiveOK) powerFormat=\(powerFormatOK)"
     }
 
     /// UI 测试用：给一条带高度变化的折线路线并开走，验证 3D 跟随（含 Y 方向）。
@@ -2298,16 +2331,19 @@ final class ARStageController: NSObject, ObservableObject {
         lastGesturePoint = point
     }
 
-    /// 指尖是否落在角色的屏幕投影范围内：把角色脚底与头顶投影到屏幕求矩形，加容差。
+    /// 指尖是否落在角色真实渲染包围盒的屏幕投影内（含缩放/躺姿/朝向）。
+    /// 视觉包围盒拿不到时退回按当前缩放计算的脚底-头顶矩形。
     private func isFingertipOnCharacter(_ point: CGPoint) -> Bool {
         guard let arView, let base = character.worldPosition else { return false }
-        let height = YinYueProfile.realWorldHeight
+        if let bounds = character.screenBounds(in: arView) {
+            return bounds.contains(point)
+        }
+        let height = YinYueProfile.realWorldHeight * character.currentUserScale
         let foot = SIMD3<Float>(base.x, base.y, base.z)
         let head = SIMD3<Float>(base.x, base.y + height, base.z)
         guard let pFoot = arView.project(foot), let pHead = arView.project(head) else { return false }
-        // 角色在 0.24 m 高度下屏幕宽度约为高度的 0.45 倍，左右各扩一点。
         let width = abs(pHead.y - pFoot.y) * 0.55
-        let pad: CGFloat = 18
+        let pad: CGFloat = 22
         let rect = CGRect(
             x: min(pFoot.x, pHead.x) - width / 2 - pad,
             y: min(pFoot.y, pHead.y) - pad,
@@ -3395,6 +3431,9 @@ extension ARStageController: ARSessionDelegate {
 
         Task { @MainActor [weak self] in
             guard let self else { return }
+            // 旋转设备时 UIDevice.orientationDidChangeNotification 可能滞后或漏发，
+            // 手势开启期间随帧刷新朝向缓存，避免 Vision 逆旋转错向导致指尖系统性偏移。
+            if self.gestureEnabledPlain { self.refreshHandOrientation() }
             self.character.updateFacing(cameraTransform: cameraTransform)
 
             // Siri 对话气泡跟着角色嘴部与相机走，角色走动/旋转时不脱离嘴边。

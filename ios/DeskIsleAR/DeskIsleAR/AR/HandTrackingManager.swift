@@ -78,14 +78,17 @@ final class HandTrackingManager {
     private let idleThreshold = 8
 
     // MARK: 捏合判定
-    /// 单帧即触发捏合：防连发由迟滞(releaseThreshold)+冷却保证，不再多等一帧。
-    private let pinchRequiredFrames = 1
+    /// 连续 2 帧低于阈值才触发：滤掉单帧关键点抖动造成的误捏合，20fps 下仅 100ms，仍跟手。
+    private let pinchRequiredFrames = 2
     private var pinchFrames = 0
     /// 捏合阈值稍放宽，手指不用捏得过紧就能触发；释放阈值保持更大间隔形成迟滞。
     private let pinchThreshold: Float = 0.36
     private let releaseThreshold: Float = 0.52
     private var pinchArmed = true
     private var pinchCooldownUntil: CFTimeInterval = 0
+    /// 捏合瞬间锁光标的短窗口：只锁 0.12s，避免「一直捏着搬运人物」时光标被永久降增益拖住。
+    private let pinchLockDuration: CFTimeInterval = 0.12
+    private var pinchLockUntil: CFTimeInterval = 0
 
     // MARK: 指尖跟踪（α-β 滤波：位置 + 速度，比纯 EMA 更跟手且不牺牲稳定性）
     private var smoothedTip: CGPoint?
@@ -106,6 +109,10 @@ final class HandTrackingManager {
 
     // MARK: 手选择（同手优先，永不冻结）
     private var lockedHand: String = ""
+    /// 稳定后的手名：Vision chirality 单帧在左/右/未知之间抖动时，不重置指尖滤波状态。
+    private var stableHand: String = ""
+    private var switchCandidate: String = ""
+    private var switchFrames: Int = 0
 
     init(interval: CFTimeInterval = 0.050) {
         self.interval = interval
@@ -145,11 +152,15 @@ final class HandTrackingManager {
         pinchFrames = 0
         pinchArmed = true
         pinchCooldownUntil = 0
+        pinchLockUntil = 0
         smoothedTip = nil
         tipVelocity = .zero
         lastSampleTime = 0
         smoothedHand = ""
         lockedHand = ""
+        stableHand = ""
+        switchCandidate = ""
+        switchFrames = 0
     }
 
     /// 异步检测：调用方在 ARKit 回调线程调用，只投递一个 block 就立即返回，不阻塞相机管线。
@@ -323,6 +334,9 @@ final class HandTrackingManager {
         return best
     }
 
+    /// 是否处于捏合瞬间的短锁光标窗口（仅供自检与诊断读取）。
+    var isPinchLockActive: Bool { CACurrentMediaTime() < pinchLockUntil }
+
     /// 当前样本是否构成一次"新捏合"（带迟滞、防抖与冷却）。
     func isPinch(_ sample: HandSample) -> Bool {
         let now = CACurrentMediaTime()
@@ -343,6 +357,7 @@ final class HandTrackingManager {
                 // 冷却从 1.0s 缩到 0.45s：捏合唤出菜单后能更快捏合选按钮，
                 // 连发防护仍由 pinchArmed 迟滞（必须张手超过 releaseThreshold）保证。
                 pinchCooldownUntil = now + 0.45
+                pinchLockUntil = now + pinchLockDuration
                 return true
             }
         } else {
@@ -455,8 +470,19 @@ final class HandTrackingManager {
         } else {
             palm = 0
         }
-        // 掌宽太小说明关节置信度不足，退回经验掌宽，避免除零放大噪声。
-        let scale = palm > 0.02 ? palm : 0.22
+        // 掌宽太小说明小指关节被遮挡（指向时很常见），改用食指长度反推掌宽，
+        // 比固定画幅比例更贴合手离摄像头的真实距离，捏合判定远近一致。
+        let scale: CGFloat
+        if palm > 0.02 {
+            scale = palm
+        } else if let mcp = indexMCP {
+            let fdx = indexTip.x - mcp.x
+            let fdy = (indexTip.y - mcp.y) * yScale
+            let finger = hypot(fdx, fdy)
+            scale = finger > 0.02 ? finger / 0.65 : 0.22
+        } else {
+            scale = 0.22
+        }
         return Float(pinch / scale)
     }
 
@@ -565,7 +591,7 @@ final class HandTrackingManager {
                 pinchRatio: pinch
             ))
         }
-        return finalizeSample(from: candidates)
+        return finalizeSample(from: candidates, viewSize: viewSize)
     }
 
     /// 原始 capturedImage 归一化坐标（左上原点）→ ARView 屏幕像素。
@@ -600,17 +626,49 @@ final class HandTrackingManager {
 
     // MARK: - 内部（只在 visionQueue 调用）
 
-    private func finalizeSample(from candidates: [HandSample]) -> HandSample? {
+    /// 屏幕点是否落在画面合理范围内（允许 15% 边缘余量）。
+    /// 旋转设备瞬间 orientation 缓存可能滞后一帧，错映射会导致圆盘飞到另一侧，直接丢弃该帧。
+    static func isWithinViewBounds(_ point: CGPoint, viewSize: CGSize) -> Bool {
+        let w = max(viewSize.width, 1)
+        let h = max(viewSize.height, 1)
+        return point.x >= -w * 0.15 && point.x <= w * 1.15
+            && point.y >= -h * 0.15 && point.y <= h * 1.15
+    }
+
+    private func finalizeSample(from candidates: [HandSample], viewSize: CGSize) -> HandSample? {
         guard let chosen = selectHand(from: candidates, lastTip: smoothedTip) else { return nil }
+        // chirality 单帧抖动会触发 smoothedTip 的手切换重置，导致指尖突然跳一下；
+        // 连续 2 帧稳定后才换锁定的手名，既保留换手灵敏度又滤掉抖动。
+        let name = chosen.handName
+        if stableHand.isEmpty || name == stableHand {
+            stableHand = name
+            switchCandidate = ""
+            switchFrames = 0
+        } else if name == switchCandidate {
+            switchFrames += 1
+            if switchFrames >= 2 {
+                stableHand = name
+                switchCandidate = ""
+                switchFrames = 0
+            }
+        } else {
+            switchCandidate = name
+            switchFrames = 1
+        }
         var result = chosen
-        let pinchActive = chosen.pinchRatio < pinchThreshold
+        result.handName = stableHand
+        let now = CACurrentMediaTime()
+        // 只在捏合触发后的 0.12s 内锁光标防误触；持续捏着搬运人物时恢复 α-β 跟手，
+        // 不再因 pinchRatio 一直低于阈值而把光标永久压成 0.18 增益。
+        let pinchActive = now < pinchLockUntil
         result.fingertip = smoothedTip(
             for: chosen.fingertip,
-            hand: chosen.handName,
-            now: CACurrentMediaTime(),
+            hand: stableHand,
+            now: now,
             pinchActive: pinchActive,
             confidence: chosen.confidence
         )
+        guard Self.isWithinViewBounds(result.fingertip, viewSize: viewSize) else { return nil }
         return result
     }
 
@@ -644,7 +702,7 @@ final class HandTrackingManager {
                 candidates.append(sample)
             }
         }
-        return finalizeSample(from: candidates)
+        return finalizeSample(from: candidates, viewSize: viewSize)
     }
 
     private func makeSample(
@@ -680,7 +738,7 @@ final class HandTrackingManager {
         let screen = Self.extrapolatedScreenTip(indexTip: tipScreen, indexMCP: mcpScreen)
 
         let pinch: Float
-        if let thumbTip = try? observation.recognizedPoint(.thumbTip), thumbTip.confidence > 0.2 {
+        if let thumbTip = try? observation.recognizedPoint(.thumbTip), thumbTip.confidence > 0.12 {
             pinch = Self.pinchRatio(
                 indexTip: indexNorm,
                 thumbTip: CGPoint(x: CGFloat(thumbTip.location.x), y: CGFloat(thumbTip.location.y)),
