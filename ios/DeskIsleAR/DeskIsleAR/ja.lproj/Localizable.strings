@@ -42,6 +42,9 @@
 "row.voiceAI" = "音声操作 (iPhone AI)";
 "row.aiSiri" = "AIコマンド / Siri";
 "row.photoCreate" = "写真で生成";
+"row.handBackend" = "ジェスチャーエンジン";
+"row.screenshotChat" = "スクリーンショット会話";
+"row.stopScreenshotChat" = "スクリーンショット会話を終了";
 "row.faceMocap" = "フェイスモーキャプ";
 "row.to3D" = "3D化";
 "row.closeDiagnostics" = "診断を閉じる";

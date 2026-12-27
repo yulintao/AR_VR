@@ -53,6 +53,21 @@ jobs:
           fetch "$BASE/Data/com.apple.CoreML/model.mlmodel" "$DEST/Data/com.apple.CoreML/model.mlmodel"
           fetch "$BASE/Data/com.apple.CoreML/weights/weight.bin" "$DEST/Data/com.apple.CoreML/weights/weight.bin"
 
+      - name: Fetch MediaPipe Hand Landmarker model
+        run: |
+          set -euo pipefail
+          DEST="ios/DeskIsleAR/DeskIsleAR/Content/hand_landmarker.task"
+          URL="https://huggingface.co/litert-community/MediaPipe-HandLandmarker-Full/resolve/main/hand_landmarker.task"
+          for attempt in 1 2 3 4 5; do
+            if curl -fL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 -sS "$URL" -o "$DEST"; then
+              ls -lh "$DEST"
+              exit 0
+            fi
+            echo "download failed (attempt $attempt): $URL"
+            sleep $((attempt * 5))
+          done
+          exit 1
+
       - name: Generate Xcode project
         working-directory: ios/DeskIsleAR
         run: xcodegen generate

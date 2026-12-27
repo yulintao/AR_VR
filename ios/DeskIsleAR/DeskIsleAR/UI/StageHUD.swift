@@ -149,6 +149,10 @@ struct StageHUD: View {
                             .accessibilityIdentifier("test.commandActions")
                         Button("国际化") { stage.previewLocalizationCheck() }
                             .accessibilityIdentifier("test.localization")
+                        Button("手势引擎") { stage.toggleHandBackend() }
+                            .accessibilityIdentifier("test.handBackend")
+                        Button("截图聊天") { stage.startScreenshotChat() }
+                            .accessibilityIdentifier("test.screenshotChat")
                     }
                     HStack(spacing: 10) {
                         Button("正0") { stage.previewSetYaw(0) }
@@ -492,6 +496,12 @@ struct StageHUD: View {
                             id: "gesture.toggle") {
                         stage.isGesturePlacement.toggle()
                     }
+                    menuRow(L10n.tr("row.handBackend") + " · \(stage.handBackend.rawValue)",
+                            icon: "hand.raised.fingers.spread",
+                            active: stage.handBackend == .mediaPipe,
+                            id: "gesture.backend") {
+                        stage.toggleHandBackend()
+                    }
                 }
 
                 Section(L10n.tr("section.scene")) {
@@ -547,6 +557,12 @@ struct StageHUD: View {
                         }
                         menuRow(L10n.tr("row.photoCreate"), icon: "camera.badge.ellipsis", id: "menu.photo") {
                             openMenuChild { showsPhoto = true }
+                        }
+                        menuRow(L10n.tr(stage.screenshotChatState == .idle ? "row.screenshotChat" : "row.stopScreenshotChat"),
+                                icon: "camera.badge.text",
+                                active: stage.screenshotChatState != .idle,
+                                id: "menu.screenshotChat") {
+                            stage.startScreenshotChat()
                         }
                         menuRow(L10n.tr("row.faceMocap"), icon: "waveform.path.ecg", id: "menu.mocap") {
                             openMenuChild { showsMocap = true }

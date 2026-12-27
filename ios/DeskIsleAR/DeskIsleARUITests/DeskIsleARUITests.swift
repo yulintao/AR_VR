@@ -77,6 +77,26 @@ final class DeskIsleARUITests: XCTestCase {
         // 收起海景，避免留在后续截图里。
         menuAction("menu.weather")
 
+        // MediaPipe Hand Landmarker / Vision 并存开关：默认 Vision，切换后状态可见；
+        // 模拟器若模型未就绪会自动回退 Vision，因此切回时按当前文本判断。
+        app.buttons["test.handBackend"].tap()
+        Thread.sleep(forTimeInterval: 0.5)
+        let backendDebug = app.staticTexts["test.debug"].label
+        XCTAssertTrue(backendDebug.contains("hand=MediaPipe"),
+                      "手势引擎未切换到 MediaPipe：\(backendDebug)")
+        if !app.staticTexts["test.debug"].label.contains("hand=Vision") {
+            app.buttons["test.handBackend"].tap()
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+
+        // 截图聊天：AR 截图 → 多模态分析/本地场景理解 → Vidu S3 或本地播报。
+        app.buttons["test.screenshotChat"].tap()
+        Thread.sleep(forTimeInterval: 1.2)
+        let chatDebug = app.staticTexts["test.debug"].label
+        XCTAssertTrue(chatDebug.contains("chat="),
+                      "截图聊天未产出结果：\(chatDebug)")
+        capture("11d-screenshot-chat", window)
+
         // 扫描放置：验证进入扫描模式后显示已识别平面网格与提示。
         let planeScan = app.buttons["test.planescan"]
         if planeScan.exists {

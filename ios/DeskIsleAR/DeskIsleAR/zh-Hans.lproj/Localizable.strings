@@ -42,6 +42,9 @@
 "row.voiceAI" = "语音操控 iPhone AI";
 "row.aiSiri" = "AI 口令 / Siri";
 "row.photoCreate" = "拍照造";
+"row.handBackend" = "手势引擎";
+"row.screenshotChat" = "截图聊天";
+"row.stopScreenshotChat" = "结束截图聊天";
 "row.faceMocap" = "面部动捕";
 "row.to3D" = "转3D";
 "row.closeDiagnostics" = "关诊断";

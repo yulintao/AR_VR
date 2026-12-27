@@ -5,6 +5,11 @@ options:
     iOS: "17.0"
   createIntermediateGroups: true
 
+packages:
+  MediaPipe:
+    url: https://github.com/google-ai-edge/mediapipe
+    from: 1.5.0
+
 targets:
   DeskIsleAR:
     type: application
@@ -15,6 +20,13 @@ targets:
       - path: Models/DepthAnythingV2SmallF16.mlpackage
         type: file
         buildPhase: sources
+      # MediaPipe Hand Landmarker 模型由 CI/本地脚本拉取（不入库），随 App 资源打包
+      - path: DeskIsleAR/Content/hand_landmarker.task
+        type: file
+        buildPhase: resources
+    dependencies:
+      - package: MediaPipe
+        product: MediaPipeTasksVision
     info:
       path: DeskIsleAR/Info.plist
       properties:

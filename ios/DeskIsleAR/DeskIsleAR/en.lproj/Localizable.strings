@@ -42,6 +42,9 @@
 "row.voiceAI" = "Voice Control (iPhone AI)";
 "row.aiSiri" = "AI Commands / Siri";
 "row.photoCreate" = "Photo to Character";
+"row.handBackend" = "Hand Engine";
+"row.screenshotChat" = "Screenshot Chat";
+"row.stopScreenshotChat" = "End Screenshot Chat";
 "row.faceMocap" = "Face Mocap";
 "row.to3D" = "Make 3D";
 "row.closeDiagnostics" = "Hide Diagnostics";

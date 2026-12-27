@@ -133,8 +133,25 @@ final class ARStageController: NSObject, ObservableObject {
         .reset, .planes, .diagnostics, .imageTracking,
         .ai, .voice, .powerSave, .photo, .mocap, .studio, .done,
     ]
-    /// 手势检测。内部把 Vision 放到后台队列异步跑，只把结果抛回主线程。
+    /// 手势检测。默认 Vision，可切换 MediaPipe Hand Landmarker；
+    /// 内部把推理放到后台队列异步跑，只把结果抛回主线程。
     nonisolated(unsafe) private let handTracker = HandTrackingManager()
+    /// 当前手势后端（默认 Vision；MediaPipe 可一键切换对比灵敏度/发热）。
+    @Published private(set) var handBackend: HandDetectionBackend = .vision
+    @Published private(set) var isMediaPipeReady: Bool = false
+    /// 截图聊天状态：AR 截图 → 多模态分析 → Vidu S3 数字人回复（未配 Key 时本地 TTS 兜底）。
+    enum ScreenshotChatState: Equatable {
+        case idle
+        case analyzing
+        case chatting
+        case done(String)
+        case failed(String)
+    }
+    @Published private(set) var screenshotChatState: ScreenshotChatState = .idle
+    @Published private(set) var screenshotChatObservation: String = ""
+    @Published private(set) var screenshotChatReply: String = ""
+    /// 最近一次应用的天气模式，供截图聊天上下文读取。
+    private var currentWeatherMode: WeatherService.WeatherMode = .sunny
     /// 回调线程轻量节流：约 20 fps 投递一次检测任务，跟手且不积压 block。
     /// 真正节流以 HandTrackingManager 队列内单调时钟为准，两者不再串联叠加延迟。
     nonisolated(unsafe) private var lastHandDispatch: TimeInterval = 0
@@ -1358,6 +1375,106 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试 · \(on ? "省电模式开" : "高画质遮挡开")"
     }
 
+    /// 手势识别后端切换：Vision ↔ MediaPipe Hand Landmarker（默认 Vision）。
+    /// MediaPipe 模型缺失或初始化失败时自动回退 Vision，并给出提示。
+    func setHandBackend(_ backend: HandDetectionBackend) {
+        handBackend = backend
+        handTracker.setBackend(backend) { [weak self] ok in
+            guard let self else { return }
+            self.isMediaPipeReady = (backend == .mediaPipe) && ok
+            if backend == .mediaPipe && !ok {
+                self.handBackend = .vision
+                self.hint = "MediaPipe 模型未就绪，已回退 Vision 手势"
+            } else {
+                self.hint = backend == .mediaPipe
+                    ? "已切换 MediaPipe Hand Landmarker 手势"
+                    : "已切换 Vision 手势"
+            }
+            self.viewDebug = "截图测试 · hand=\(self.handBackend.rawValue) ready=\(self.isMediaPipeReady)"
+        }
+    }
+
+    func toggleHandBackend() {
+        setHandBackend(handBackend == .vision ? .mediaPipe : .vision)
+    }
+
+    /// 截图聊天：截下当前 AR 画面 → 多模态分析 → Vidu S3 数字人播报/对话。
+    /// 未配置 Vidu 代理时用本地场景理解 + 系统 TTS 兜底，保证离线也能跑通。
+    func startScreenshotChat(question: String? = nil) {
+        if screenshotChatState == .analyzing || screenshotChatState == .chatting {
+            stopScreenshotChat()
+            return
+        }
+        screenshotChatState = .analyzing
+        let image = captureCurrentARImage()
+        let context = ScreenshotChatContext(
+            characterPlaced: character.isPlaced,
+            beachVisible: isWeatherSceneVisible,
+            beachLying: isBeachLying,
+            weatherMode: currentWeatherMode.rawValue,
+            gestureEnabled: isGesturePlacement,
+            handBackend: handBackend.rawValue,
+            hint: hint,
+            locale: L10n.resolved,
+            question: question
+        )
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let result = await ScreenshotChatService.shared.analyze(
+                image: image, context: context, question: question
+            )
+            self.screenshotChatObservation = result.observation
+            self.screenshotChatReply = result.reply
+            self.screenshotChatState = .chatting
+
+            let vidu = ViduS3AvatarService.shared
+            var channel = result.source
+            if vidu.isConfigured {
+                do {
+                    let persona = "你是 AR 小岛里的公主角色，结合用户拍下的画面自然、温柔地回应，回答不超过两句。"
+                    _ = try await vidu.startSession(persona: persona)
+                    try await vidu.sendText(
+                        "用户拍下了此刻的 AR 画面：\(result.observation)\n请这样回应：\(result.reply)",
+                        kind: .textMsg
+                    )
+                    channel = "Vidu S3 · \(result.source)"
+                } catch {
+                    // 会话失败时降级为本地播报，不让截图聊天中断。
+                    vidu.speakLocally(result.reply)
+                    channel = "\(result.source) · 本地播报"
+                }
+            } else {
+                vidu.speakLocally(result.reply)
+            }
+            self.screenshotChatState = .done(channel)
+            self.showDialogue(
+                utterance: question ?? "拍下此刻的小岛",
+                reply: result.reply,
+                source: "截图聊天"
+            )
+            self.hint = "截图聊天：\(result.reply)"
+            self.viewDebug = "截图测试 · chat=\(channel) | \(result.reply)"
+        }
+    }
+
+    func stopScreenshotChat() {
+        ViduS3AvatarService.shared.hangup()
+        screenshotChatState = .idle
+        hint = "已结束截图聊天"
+        viewDebug = "截图测试 · chat=idle"
+    }
+
+    private func captureCurrentARImage() -> UIImage {
+        if let arView {
+            return arView.snapshot(saveToHDR: false)
+        }
+        // 无 ARView 时给一张占位图，保证截图聊天逻辑在模拟器/单测中仍可跑通。
+        return UIGraphicsImageRenderer(size: CGSize(width: 320, height: 640)).image { ctx in
+            UIColor.systemTeal.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 320, height: 640))
+        }
+    }
+
     func resetScene() {
         bubbleTask?.cancel()
         voiceInput.stop()
@@ -2562,6 +2679,7 @@ final class ARStageController: NSObject, ObservableObject {
     /// 沙滩以角色当前站位为中心铺开约 6.4 m，用户可置身其中，角色全程保持原尺寸。
     func showWeatherScene(_ mode: WeatherService.WeatherMode) {
         guard let worldRoot else { return }
+        currentWeatherMode = mode
         let center = weatherSceneCenter()
         let yaw = character.hasResolvedYaw ? character.currentYaw : character.renderedPivotWorldYaw
         if weatherScene.isBuilt {

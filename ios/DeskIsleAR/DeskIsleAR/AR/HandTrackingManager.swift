@@ -5,6 +5,16 @@ import Vision
 import ImageIO
 import CoreVideo
 import QuartzCore
+import MediaPipeTasksVision
+
+/// 手势识别后端：默认 Vision（系统自带、发热低），可切换 Google MediaPipe
+/// Hand Landmarker（21 个 3D 关键点，近距/复杂手势更稳），两者共用同一套
+/// 指尖映射、α-β 平滑、捏合迟滞与手选择逻辑，不影响 3D 菜单/放置链路。
+enum HandDetectionBackend: String, CaseIterable, Identifiable {
+    case vision = "Vision"
+    case mediaPipe = "MediaPipe"
+    var id: String { rawValue }
+}
 
 /// 用手势指向桌面/地面放置人物。
 ///
@@ -45,6 +55,11 @@ final class HandTrackingManager {
         r.maximumHandCount = 2
         return r
     }()
+
+    /// MediaPipe Hand Landmarker（仅在 visionQueue 内延迟创建/读写）。
+    private var handLandmarker: HandLandmarker?
+    private var mediaPipeTimestamp: Int = 0
+    private var activeBackend: HandDetectionBackend = .vision
 
     /// 后台串行队列：所有可变状态只在这里读写，避免与 ARKit 回调线程竞争。
     private let visionQueue = DispatchQueue(label: "deskaisle.hand.vision", qos: .utility)
@@ -94,21 +109,42 @@ final class HandTrackingManager {
         self.interval = interval
     }
 
+    /// 切换手势识别后端（默认 Vision）。MediaPipe 在后台队列懒加载，
+    /// 若模型缺失或初始化失败会自动回退 Vision，并通过 completion 回报结果。
+    func setBackend(_ backend: HandDetectionBackend, completion: ((Bool) -> Void)? = nil) {
+        visionQueue.async { [weak self] in
+            guard let self else { return }
+            self.activeBackend = backend
+            self.resetStateLocked()
+            if backend == .mediaPipe {
+                let ok = self.ensureMediaPipe() != nil
+                DispatchQueue.main.async { completion?(ok) }
+            } else {
+                self.handLandmarker = nil
+                DispatchQueue.main.async { completion?(true) }
+            }
+        }
+    }
+
     /// 开关关闭时重置，避免下次开启残留旧捏合、节流、平滑和手锁定状态。
     func reset() {
         visionQueue.async { [weak self] in
             guard let self else { return }
-            self.lastDetect = 0
-            self.consecutiveEmpty = 0
-            self.pinchFrames = 0
-            self.pinchArmed = true
-            self.pinchCooldownUntil = 0
-            self.smoothedTip = nil
-            self.tipVelocity = .zero
-            self.lastSampleTime = 0
-            self.smoothedHand = ""
-            self.lockedHand = ""
+            self.resetStateLocked()
         }
+    }
+
+    private func resetStateLocked() {
+        lastDetect = 0
+        consecutiveEmpty = 0
+        pinchFrames = 0
+        pinchArmed = true
+        pinchCooldownUntil = 0
+        smoothedTip = nil
+        tipVelocity = .zero
+        lastSampleTime = 0
+        smoothedHand = ""
+        lockedHand = ""
     }
 
     /// 异步检测：调用方在 ARKit 回调线程调用，只投递一个 block 就立即返回，不阻塞相机管线。
@@ -138,12 +174,23 @@ final class HandTrackingManager {
             defer { self.busy = false }
             self.lastDetect = now
 
-            let sample = self.detectSync(
-                pixelBuffer: pixelBuffer,
-                display: display,
-                viewSize: viewSize,
-                orientation: orientation
-            )
+            let sample: HandSample?
+            if self.activeBackend == .mediaPipe,
+               let mp = self.detectMediaPipeSync(
+                   pixelBuffer: pixelBuffer,
+                   display: display,
+                   viewSize: viewSize
+               ) {
+                sample = mp
+            } else {
+                // MediaPipe 模型缺失/格式不支持时自动回退 Vision，手势交互不中断。
+                sample = self.detectSync(
+                    pixelBuffer: pixelBuffer,
+                    display: display,
+                    viewSize: viewSize,
+                    orientation: orientation
+                )
+            }
             self.consecutiveEmpty = sample == nil ? self.consecutiveEmpty + 1 : 0
             // 捏合判定带迟滞/冷却状态，必须留在 visionQueue 内执行，避免跨线程竞争。
             let pinch = sample.map { self.isPinch($0) } ?? false
@@ -424,7 +471,133 @@ final class HandTrackingManager {
         return isPortrait(orientation) ? h / w : w / h
     }
 
+    // MARK: - MediaPipe Hand Landmarker（只在 visionQueue 调用）
+
+    private func ensureMediaPipe() -> HandLandmarker? {
+        if let handLandmarker { return handLandmarker }
+        guard let modelPath = Bundle.main.path(forResource: "hand_landmarker", ofType: "task") else {
+            return nil
+        }
+        var options = HandLandmarkerOptions()
+        options.baseOptions.modelAssetPath = modelPath
+        // 本类已有独立串行队列与 20fps 节流，用同步 .video 模式保证时间戳单调递增、
+        // 不引入异步回调重入，且忙碌时直接丢帧不积压。
+        options.runningMode = .video
+        options.numHands = 2
+        options.minHandDetectionConfidence = 0.5
+        options.minHandPresenceConfidence = 0.5
+        options.minTrackingConfidence = 0.5
+        guard let marker = try? HandLandmarker(options: options) else { return nil }
+        handLandmarker = marker
+        return marker
+    }
+
+    private func detectMediaPipeSync(
+        pixelBuffer: CVPixelBuffer,
+        display: CGAffineTransform,
+        viewSize: CGSize
+    ) -> HandSample? {
+        guard let marker = ensureMediaPipe(),
+              let mpImage = try? MPImage(pixelBuffer: pixelBuffer) else { return nil }
+        mediaPipeTimestamp += 1
+        guard let result = try? marker.detect(
+            videoFrame: mpImage,
+            timestampInMilliseconds: mediaPipeTimestamp
+        ) else { return nil }
+
+        let imageResolution = CGSize(
+            width: CGFloat(CVPixelBufferGetWidth(pixelBuffer)),
+            height: CGFloat(CVPixelBufferGetHeight(pixelBuffer))
+        )
+        var candidates: [HandSample] = []
+        for (hands, landmarks) in zip(result.handedness, result.landmarks) {
+            guard landmarks.count > 17 else { continue }
+            let indexTip = landmarks[8]
+            let thumbTip = landmarks[4]
+            let indexMCP = landmarks[5]
+            let littleMCP = landmarks[17]
+            // MediaPipe 关键点已是原始 capturedImage 的「左上原点」归一化坐标，
+            // 不再经过 Vision 的逆旋转，直接用 ARFrame.displayTransform 即可。
+            let tipScreen = Self.rawScreenPoint(
+                from: CGPoint(x: CGFloat(indexTip.x), y: CGFloat(indexTip.y)),
+                display: display, viewSize: viewSize
+            )
+            let mcpScreen = Self.rawScreenPoint(
+                from: CGPoint(x: CGFloat(indexMCP.x), y: CGFloat(indexMCP.y)),
+                display: display, viewSize: viewSize
+            )
+            let screen = Self.extrapolatedScreenTip(indexTip: tipScreen, indexMCP: mcpScreen)
+            let pinch = Self.rawPinchRatio(
+                indexTip: CGPoint(x: CGFloat(indexTip.x), y: CGFloat(indexTip.y)),
+                thumbTip: CGPoint(x: CGFloat(thumbTip.x), y: CGFloat(thumbTip.y)),
+                indexMCP: CGPoint(x: CGFloat(indexMCP.x), y: CGFloat(indexMCP.y)),
+                littleMCP: CGPoint(x: CGFloat(littleMCP.x), y: CGFloat(littleMCP.y)),
+                imageResolution: imageResolution
+            )
+            let label = hands.first?.categoryName ?? ""
+            let handName: String
+            if label.lowercased().contains("left") {
+                handName = L10n.tr("hand.left")
+            } else if label.lowercased().contains("right") {
+                handName = L10n.tr("hand.right")
+            } else {
+                handName = L10n.tr("hand.any")
+            }
+            candidates.append(HandSample(
+                fingertip: screen,
+                confidence: Float(hands.first?.score ?? 0.9),
+                handName: handName,
+                pinchRatio: pinch
+            ))
+        }
+        return finalizeSample(from: candidates)
+    }
+
+    /// 原始 capturedImage 归一化坐标（左上原点）→ ARView 屏幕像素。
+    static func rawScreenPoint(
+        from raw: CGPoint,
+        display: CGAffineTransform,
+        viewSize: CGSize
+    ) -> CGPoint {
+        let viewNorm = raw.applying(display)
+        return CGPoint(
+            x: viewNorm.x * max(viewSize.width, 1),
+            y: viewNorm.y * max(viewSize.height, 1)
+        )
+    }
+
+    /// MediaPipe 原始画幅归一化坐标下的掌宽归一化捏合比例。
+    static func rawPinchRatio(
+        indexTip: CGPoint,
+        thumbTip: CGPoint,
+        indexMCP: CGPoint,
+        littleMCP: CGPoint,
+        imageResolution: CGSize
+    ) -> Float {
+        let yScale = max(imageResolution.height, 1) / max(imageResolution.width, 1)
+        let dx = indexTip.x - thumbTip.x
+        let dy = (indexTip.y - thumbTip.y) * yScale
+        let pinch = hypot(dx, dy)
+        let palm = hypot((indexMCP.x - littleMCP.x), (indexMCP.y - littleMCP.y) * yScale)
+        let scale = palm > 0.02 ? palm : 0.22
+        return Float(pinch / scale)
+    }
+
     // MARK: - 内部（只在 visionQueue 调用）
+
+    private func finalizeSample(from candidates: [HandSample]) -> HandSample? {
+        guard let chosen = selectHand(from: candidates, lastTip: smoothedTip) else { return nil }
+        var result = chosen
+        let pinchActive = chosen.pinchRatio < pinchThreshold
+        result.fingertip = smoothedTip(
+            for: chosen.fingertip,
+            hand: chosen.handName,
+            now: CACurrentMediaTime(),
+            pinchActive: pinchActive,
+            confidence: chosen.confidence
+        )
+        return result
+    }
 
     private func detectSync(
         pixelBuffer: CVPixelBuffer,
@@ -456,18 +629,7 @@ final class HandTrackingManager {
                 candidates.append(sample)
             }
         }
-        guard let chosen = selectHand(from: candidates, lastTip: smoothedTip) else { return nil }
-        var result = chosen
-        // 捏合期间锁定光标，防止拇指靠拢带偏指尖导致误触相邻按钮。
-        let pinchActive = chosen.pinchRatio < pinchThreshold
-        result.fingertip = smoothedTip(
-            for: chosen.fingertip,
-            hand: chosen.handName,
-            now: CACurrentMediaTime(),
-            pinchActive: pinchActive,
-            confidence: chosen.confidence
-        )
-        return result
+        return finalizeSample(from: candidates)
     }
 
     private func makeSample(

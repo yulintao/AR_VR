@@ -42,6 +42,9 @@
 "row.voiceAI" = "음성 제어 (iPhone AI)";
 "row.aiSiri" = "AI 명령 / Siri";
 "row.photoCreate" = "사진으로 생성";
+"row.handBackend" = "손 제스처 엔진";
+"row.screenshotChat" = "스크린샷 채팅";
+"row.stopScreenshotChat" = "스크린샷 채팅 종료";
 "row.faceMocap" = "얼굴 모션캡처";
 "row.to3D" = "3D 변환";
 "row.closeDiagnostics" = "진단 닫기";
