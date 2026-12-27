@@ -224,8 +224,15 @@
 "gesture.status.menuOpen" = "%@已唤出 3D 菜单 · 悬停按钮捏合选择，空白处捏合收起";
 "gesture.status.menuClose" = "%@收起 3D 菜单 · 再捏合可唤出";
 "gesture.status.hitMiss" = "菜单命中测试偏移";
-"gesture.status.enabled" = "手势已开 · 捏合唤出菜单，指向放人，触碰人物";
-"gesture.status.touchChar" = "%@触碰人物 · 捏合唤出旋转/移动/跳舞/走动菜单";
+"gesture.status.enabled" = "手势已开 · 捏合人物拿起搬运，捏合空处唤出菜单";
+"gesture.status.touchChar" = "%@触碰人物 · 捏合直接拿起搬运，菜单可选人物动作";
+"gesture.status.pickUp" = "%@捏合拿起人物 · 移动指尖搬运，再捏合放下";
+"gesture.status.carrying" = "%@搬运人物中 · 指尖对准落点，捏合放下（置信度 %@）";
+"gesture.status.drop" = "%@已放下人物 · 可再捏合人物换个位置";
+"gesture.status.handLeftCarry" = "手已离开 · 人物悬停定格，捏合放下或退出手势放回原位";
+"gesture.status.charActions" = "%@已唤出人物动作菜单 · 可拿起/旋转/移动/跳舞";
+"gesture.pickUp" = "拿起";
+"gesture.actions" = "人物动作";
 "gesture.status.rotating" = "%@旋转人物中 · 捏合完成";
 "gesture.status.moving" = "%@移动人物中 · 捏合完成";
 "gesture.status.doneRotate" = "%@已完成旋转人物 · 悬停动作捏合选择";
@@ -246,7 +253,7 @@
 "gesture.status.addedRoute" = "已加入路线（%@ 点）· 继续指向或捏合「取消」";
 "gesture.status.placed" = "%@确认放置 · 已放到指尖位置";
 "gesture.status.hintPlace" = "手势放置：食指指向落点，悬停 3D 菜单捏合确认";
-"gesture.status.modeHint" = "手势：捏合唤出/收起 3D 菜单 · 指向落点放人 · 触碰人物选动作";
+"gesture.status.modeHint" = "手势：捏合人物拿起→指尖搬运→捏合放下 · 捏合空处唤出 3D 菜单";
 "gesture.status.placedHint" = "已用手势放好 · 再开手势可换个位置";
 "service.mocapIdle" = "录一段正脸视频（5–10 秒）";
 "service.uploadingVideo" = "正在上传视频";

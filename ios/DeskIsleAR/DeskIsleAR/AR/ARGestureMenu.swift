@@ -18,7 +18,9 @@ final class ARGestureMenu {
         // 放置情境
         case place = "确认放置"
         case route = "加入路线"
+        case actions = "人物动作"
         // 角色交互情境
+        case pickUp = "拿起"
         case rotate = "旋转"
         case move = "移动"
         case dance = "跳舞"
@@ -60,7 +62,7 @@ final class ARGestureMenu {
 
         var accent: UIColor {
             switch self {
-            case .place, .done, .reset:
+            case .place, .done, .reset, .pickUp, .actions:
                 return UIColor(red: 0.36, green: 0.95, blue: 0.78, alpha: 1) // 银月青
             case .route, .routeWalk, .weather, .beach, .next:
                 return UIColor(red: 0.55, green: 0.80, blue: 1.00, alpha: 1)
@@ -81,8 +83,8 @@ final class ARGestureMenu {
     }
 
     /// 三组情境按钮 + 全局操作分页。
-    static let placementActions: [Action] = [.place, .route, .more, .cancel]
-    static let characterActions: [Action] = [.rotate, .move, .dance, .walk, .more]
+    static let placementActions: [Action] = [.place, .route, .actions, .more, .cancel]
+    static let characterActions: [Action] = [.pickUp, .rotate, .move, .dance, .more]
     static let transformActions: [Action] = [.done, .cancel]
     /// 每页最多 5 个按钮，竖屏 3D 菜单能完整显示；捏合「下一页/上一页」翻页。
     static let browserPages: [[Action]] = [
@@ -93,7 +95,8 @@ final class ARGestureMenu {
         [.back, .weather, .reset, .planes, .next],
         [.back, .beach, .diagnostics, .imageTracking, .next],
         [.back, .ai, .photo, .mocap, .next],
-        [.back, .studio, .voice, .powerSave, .cancel],
+        [.back, .studio, .voice, .powerSave, .next],
+        [.back, .pickUp, .actions, .cancel],
     ]
 
     private struct Button {

@@ -257,6 +257,19 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(status.label.contains("已完成移动人物"), "手势移动人物失败：\(status.label)")
         capture("18-gesture-character-moved", window)
 
+        // 手势拿起 → 指尖搬运 → 再捏合放下：捏合人物直接进入搬运，再捏合落到新位置。
+        app.buttons["test.gestureCarry"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(status.label.contains("搬运人物中"), "捏合拿起人物后未进入搬运状态：\(status.label)")
+        XCTAssertTrue(debug.label.contains("搬运人物"), "捏合拿起人物调试文本不对：\(debug.label)")
+        capture("18a-gesture-carry", window)
+
+        app.buttons["test.gestureDrop"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(debug.label.contains("放下人物"), "再捏合未放下人物：\(debug.label)")
+        XCTAssertTrue(status.label.contains("已放下人物"), "放下人物后状态不对：\(status.label)")
+        capture("18b-gesture-drop", window)
+
         // AI / Siri 指令链路：中文关键词本地解析 → 指令总线 → 角色跳舞。
         app.buttons["test.aiCommand"].tap()
         Thread.sleep(forTimeInterval: 0.6)

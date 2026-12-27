@@ -67,6 +67,8 @@
 "pick.addRoute" = "경로에 추가";
 "gesture.place" = "배치 확인";
 "gesture.route" = "경로 추가";
+"gesture.pickUp" = "집기";
+"gesture.actions" = "캐릭터 동작";
 "gesture.rotate" = "회전";
 "gesture.move" = "이동";
 "gesture.dance" = "춤";
@@ -231,8 +233,13 @@
 "gesture.status.menuOpen" = "%@이(가) 3D 메뉴 열기 · 올려 선택, 빈 곳에서 닫기";
 "gesture.status.menuClose" = "%@이(가) 3D 메뉴 닫기 · 다시 집어 열기";
 "gesture.status.hitMiss" = "메뉴 히트 테스트 오프셋";
-"gesture.status.enabled" = "제스처 켜짐 · 집어 메뉴, 가리켜 배치, 캐릭터 터치";
-"gesture.status.touchChar" = "%@ 캐릭터 터치 · 집아 회전/이동/춤/걷기 메뉴";
+"gesture.status.enabled" = "제스처 켜짐 · 캐릭터를 집어 들어 옮기기, 허공에서 메뉴";
+"gesture.status.touchChar" = "%@ 캐릭터 터치 · 집어 들어 옮기기, 메뉴에서 동작 선택";
+"gesture.status.pickUp" = "%@ 캐릭터 집어 올림 · 손가락으로 옮기고 다시 집어 내려놓기";
+"gesture.status.carrying" = "%@ 캐릭터 운반 중 · 위치를 가리키고 집어 놓기 (신뢰도 %@)";
+"gesture.status.drop" = "%@ 캐릭터 내려놓음 · 다시 집어 위치 변경 가능";
+"gesture.status.handLeftCarry" = "손이 사라짐 · 캐릭터 유지, 집어 놓거나 종료 시 원위치";
+"gesture.status.charActions" = "%@ 캐릭터 동작 메뉴 · 집기/회전/이동/춤";
 "gesture.status.rotating" = "%@ 캐릭터 회전 중 · 집아 완료";
 "gesture.status.moving" = "%@ 캐릭터 이동 중 · 집아 완료";
 "gesture.status.doneRotate" = "%@ 회전 완료 · 동작에 올려 선택";
@@ -253,7 +260,7 @@
 "gesture.status.addedRoute" = "경로에 추가 (%@점) · 계속 가리키거나 \"취소\" 집기";
 "gesture.status.placed" = "%@ 배치 확인 · 손끝 위치에 배치됨";
 "gesture.status.hintPlace" = "제스처 배치: 검지로 지점을 가리키고 3D 메뉴에서 확인";
-"gesture.status.modeHint" = "제스처: 집어 3D 메뉴 열기/닫기 · 가리켜 배치 · 터치로 동작";
+"gesture.status.modeHint" = "제스처: 캐릭터 집어 올림→손가락으로 이동→집어 놓기 · 허공에서 3D 메뉴";
 "gesture.status.placedHint" = "제스처로 배치됨 · 다시 켜서 위치 변경";
 "service.mocapIdle" = "5~10초 정면 영상 촬영";
 "service.uploadingVideo" = "동영상 업로드 중";

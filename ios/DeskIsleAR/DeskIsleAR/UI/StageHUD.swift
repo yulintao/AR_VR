@@ -133,6 +133,10 @@ struct StageHUD: View {
                             .accessibilityIdentifier("test.voiceAI")
                         Button("省电") { stage.toggleLowPowerMode() }
                             .accessibilityIdentifier("test.lowPower")
+                        Button("捏拿") { stage.previewGesturePickUpAndCarry() }
+                            .accessibilityIdentifier("test.gestureCarry")
+                        Button("捏放") { stage.previewGestureDrop() }
+                            .accessibilityIdentifier("test.gestureDrop")
                     }
                     HStack(spacing: 6) {
                         Button("指令覆盖") { stage.previewCommandCoverage() }

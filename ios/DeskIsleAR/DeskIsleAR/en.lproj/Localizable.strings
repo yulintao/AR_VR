@@ -67,6 +67,8 @@
 "pick.addRoute" = "Add to Route";
 "gesture.place" = "Confirm";
 "gesture.route" = "Add Route";
+"gesture.pickUp" = "Pick Up";
+"gesture.actions" = "Character";
 "gesture.rotate" = "Rotate";
 "gesture.move" = "Move";
 "gesture.dance" = "Dance";
@@ -231,8 +233,13 @@
 "gesture.status.menuOpen" = "%@ opened 3D menu · Hover and pinch, or pinch empty space to close";
 "gesture.status.menuClose" = "%@ closed 3D menu · Pinch again to reopen";
 "gesture.status.hitMiss" = "Menu hit test offset";
-"gesture.status.enabled" = "Gesture on · Pinch for menu, point to place, touch character";
-"gesture.status.touchChar" = "%@ touching character · Pinch for rotate/move/dance/walk menu";
+"gesture.status.enabled" = "Gesture on · Pinch character to lift & move, pinch air for menu";
+"gesture.status.touchChar" = "%@ touching character · Pinch to lift & carry, menu for actions";
+"gesture.status.pickUp" = "%@ lifted character · Move finger to carry, pinch again to drop";
+"gesture.status.carrying" = "%@ carrying character · Aim at spot, pinch to drop (confidence %@)";
+"gesture.status.drop" = "%@ dropped character · Pinch character again to move";
+"gesture.status.handLeftCarry" = "Hand left · Character held in place, pinch to drop or exit to restore";
+"gesture.status.charActions" = "%@ character actions · Pick up / rotate / move / dance";
 "gesture.status.rotating" = "%@ rotating character · Pinch to finish";
 "gesture.status.moving" = "%@ moving character · Pinch to finish";
 "gesture.status.doneRotate" = "%@ finished rotating · Hover an action and pinch";
@@ -253,7 +260,7 @@
 "gesture.status.addedRoute" = "Added to route (%@ pts) · Keep pointing or pinch \"Cancel\"";
 "gesture.status.placed" = "%@ confirmed placement · Placed at fingertip";
 "gesture.status.hintPlace" = "Gesture placement: Point with index finger, hover 3D menu and pinch";
-"gesture.status.modeHint" = "Gesture: Pinch to toggle 3D menu · Point to place · Touch character for actions";
+"gesture.status.modeHint" = "Gesture: Pinch character to lift → move finger → pinch to drop · Pinch air for menu";
 "gesture.status.placedHint" = "Placed by gesture · Enable gesture again to move";
 "service.mocapIdle" = "Record a 5–10 s front-facing video";
 "service.uploadingVideo" = "Uploading video";

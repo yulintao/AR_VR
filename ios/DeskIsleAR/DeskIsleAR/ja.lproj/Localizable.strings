@@ -67,6 +67,8 @@
 "pick.addRoute" = "ルートに追加";
 "gesture.place" = "配置確定";
 "gesture.route" = "ルート追加";
+"gesture.pickUp" = "つかむ";
+"gesture.actions" = "キャラ操作";
 "gesture.rotate" = "回転";
 "gesture.move" = "移動";
 "gesture.dance" = "ダンス";
@@ -231,8 +233,13 @@
 "gesture.status.menuOpen" = "%@が3Dメニューを表示 · ホバーして選択、空白で閉じる";
 "gesture.status.menuClose" = "%@が3Dメニューを閉じた · もう一度つまんで表示";
 "gesture.status.hitMiss" = "メニュー命中テストのズレ";
-"gesture.status.enabled" = "ジェスチャー有効 · つまんでメニュー、指さしで配置、タッチで操作";
-"gesture.status.touchChar" = "%@がキャラにタッチ · つまんで回転/移動/ダンス/歩行メニュー";
+"gesture.status.enabled" = "ジェスチャー有効 · キャラをつまんで持ち運び、空間でメニュー";
+"gesture.status.touchChar" = "%@がキャラにタッチ · つまんで持ち運び、メニューで動作";
+"gesture.status.pickUp" = "%@がキャラを持ち上げ · 指を動かして運び、もう一度つまんで置く";
+"gesture.status.carrying" = "%@が運搬中 · 置く場所を指し、つまんで配置（信頼度 %@）";
+"gesture.status.drop" = "%@がキャラを配置 · 再びつまんで移動可能";
+"gesture.status.handLeftCarry" = "手が消えた · キャラは保持、つまんで配置または終了で復元";
+"gesture.status.charActions" = "%@キャラ操作メニュー · つかむ/回転/移動/ダンス";
 "gesture.status.rotating" = "%@がキャラを回転中 · つまんで完了";
 "gesture.status.moving" = "%@がキャラを移動中 · つまんで完了";
 "gesture.status.doneRotate" = "%@が回転を完了 · 動作にホバーして選択";
@@ -253,7 +260,7 @@
 "gesture.status.addedRoute" = "ルートに追加（%@ 点）· 指さしを続けるか「キャンセル」";
 "gesture.status.placed" = "%@が配置を確定 · 指先の位置に配置しました";
 "gesture.status.hintPlace" = "ジェスチャー配置：人差し指で位置を指し、3Dメニューで確定";
-"gesture.status.modeHint" = "ジェスチャー：つまんで3Dメニュー開閉 · 指さしで配置 · タッチで動作";
+"gesture.status.modeHint" = "ジェスチャー：キャラをつまんで持ち上げ→運ぶ→置く · 空間で3Dメニュー";
 "gesture.status.placedHint" = "ジェスチャーで配置済み · 再度有効化で位置変更";
 "service.mocapIdle" = "5〜10秒の正面動画を撮影";
 "service.uploadingVideo" = "動画をアップロード中";

@@ -84,14 +84,21 @@ final class ARStageController: NSObject, ObservableObject {
     @Published private(set) var gestureCandidate: SIMD3<Float>?
     /// 指尖当前悬停的 3D 菜单按钮（nil 表示不在菜单上，圆盘继续跟随指尖）。
     @Published private(set) var gestureHoverAction: ARGestureMenu.Action?
-    /// 手势与角色的交互情境：指向落点 / 触碰角色（弹动作菜单）/ 旋转中 / 移动中。
+    /// 手势与角色的交互情境：指向落点 / 触碰角色（弹动作菜单）/ 旋转中 / 移动中 / 拿起搬运中。
     private enum GestureInteractionMode {
         case placement
         case characterMenu
         case rotating
         case moving
+        case carrying
     }
     private var gestureInteraction: GestureInteractionMode = .placement
+    /// 拿起前的世界位置：取消手势或退出手势模式时把人物放回原位，避免悬空丢失。
+    private var carryOrigin: SIMD3<Float>?
+    /// 搬运中的目标地面落点（不含拿起抬起高度），松开捏合时人物落到这里。
+    private var carryTarget: SIMD3<Float>?
+    /// 拿起时的离地高度：给出「拿在手里」的视觉反馈，也避开指尖圆盘穿透脚底。
+    private let carryLift: Float = 0.045
     /// 上一帧指尖屏幕点，用于旋转/移动的增量计算。
     private var lastGesturePoint: CGPoint?
     /// 世界落点也做平滑：Vision 2D 抖动经相机射线放大后会让圆盘跳，这里压掉小幅跳动。
@@ -131,7 +138,7 @@ final class ARStageController: NSObject, ObservableObject {
     @Published private(set) var dialogueReply: String = ""
     /// 选完就收起菜单的动作；「加入路线/旋转/移动/翻页/更多」保留菜单，便于连续操作。
     private let gestureActionsThatHideMenu: Set<ARGestureMenu.Action> = [
-        .place, .cancel, .dance, .walk, .routeWalk, .clearRoute,
+        .place, .cancel, .pickUp, .dance, .walk, .routeWalk, .clearRoute,
         .weather, .beach, .stopDance, .turnAround, .lookAtMe, .greet, .bigger, .smaller,
         .reset, .planes, .diagnostics, .imageTracking,
         .ai, .voice, .powerSave, .photo, .mocap, .studio, .done,
@@ -650,7 +657,7 @@ final class ARStageController: NSObject, ObservableObject {
         let browserActions = Set(ARGestureMenu.browserPages.flatMap { $0 })
         let requiredMenu: Set<ARGestureMenu.Action> = [
             .greet, .turnAround, .lookAtMe, .stopDance, .bigger, .smaller,
-            .routeWalk, .clearRoute, .powerSave, .photo,
+            .routeWalk, .clearRoute, .powerSave, .photo, .pickUp, .actions,
         ]
         let menuOK = requiredMenu.isSubset(of: browserActions)
         let ok = commands.count >= 22 && missingKeywords == 0 && missingReply == 0 && menuOK
@@ -1018,6 +1025,33 @@ final class ARStageController: NSObject, ObservableObject {
         startGestureMove()
         previewGestureTransformCharacter(dx: 40, dy: -20, hand: hand)
         finishGestureTransform(hand: hand)
+    }
+
+    /// UI 测试用：模拟「捏合人物拿起 → 指尖搬到新落点」，人物保持悬停待放下。
+    func previewGesturePickUpAndCarry(hand: String = "右手") {
+        guard isGesturePlacement, character.isPlaced, let origin = character.worldPosition else { return }
+        gestureHandName = hand
+        startGestureCarry(hand: hand)
+        let target = SIMD3<Float>(origin.x + 0.06, origin.y, origin.z + 0.04)
+        carryTarget = target
+        smoothedReticle = target
+        gestureCandidate = target
+        if let current = character.worldPosition {
+            character.nudge(by: SIMD3<Float>(target.x - current.x,
+                                             target.y + carryLift - current.y,
+                                             target.z - current.z))
+        }
+        if let worldRoot {
+            planeScan.updateReticle(to: target, valid: true, in: worldRoot)
+        }
+        gestureStatus = statusText("gesture.status.carrying", hand, "92%")
+        viewDebug = "截图测试 · \(hand)搬运人物"
+    }
+
+    /// UI 测试用：模拟再捏合一次放下人物。
+    func previewGestureDrop(hand: String = "右手") {
+        guard isGesturePlacement, gestureInteraction == .carrying else { return }
+        finishGestureCarry(hand: hand)
     }
 
     /// UI 测试用：驱动手势核心算法（掌宽归一化/平滑/防连发/手锁定）自检。
@@ -2062,6 +2096,7 @@ final class ARStageController: NSObject, ObservableObject {
 
     /// 菜单开关：开手势放置时，与触摸选点/扫描/画路线互斥；关时清掉圆盘与状态。
     private func applyGestureMode() {
+        if !isGesturePlacement { restoreCarryOrigin() }
         gestureEnabledPlain = isGesturePlacement
         consecutiveNoHand = 0
         gestureHoverAction = nil
@@ -2076,6 +2111,8 @@ final class ARStageController: NSObject, ObservableObject {
             pickedTarget = nil
             gestureCandidate = nil
             smoothedReticle = nil
+            carryOrigin = nil
+            carryTarget = nil
             gestureInteraction = .placement
             lastGesturePoint = nil
             gestureStatus = L10n.tr("gesture.status.enabled")
@@ -2144,7 +2181,9 @@ final class ARStageController: NSObject, ObservableObject {
                     guard self.consecutiveNoHand >= self.noHandGraceFrames else { return }
                     self.gestureHoverAction = nil
                     self.gestureMenu.setHighlighted(nil)
-                    let text = L10n.tr("gesture.status.handLeft")
+                    let text = L10n.tr(self.gestureInteraction == .carrying
+                                       ? "gesture.status.handLeftCarry"
+                                       : "gesture.status.handLeft")
                     if self.gestureStatus != text { self.gestureStatus = text }
                     return
                 }
@@ -2204,21 +2243,40 @@ final class ARStageController: NSObject, ObservableObject {
             return
         }
 
-        // 2) 菜单隐藏时，捏合就是「点击空气唤出菜单」，不误放人/误选路点。
+        // 2) 搬运中：指尖实时带着人物走，再捏合一次落到指尖对准的桌面/地面。
+        //    手离开时 carryTarget 定格，人物保持悬停，不丢位置。
+        if gestureInteraction == .carrying {
+            if pinch {
+                finishGestureCarry(hand: hand)
+            } else {
+                updateGestureCarry(at: point, hand: hand, confidence: confidence)
+            }
+            lastGesturePoint = point
+            return
+        }
+
+        // 3) 指尖捏合人物：直接「拿起」，进入搬运模式（无需先进菜单）。
+        if character.isPlaced, isFingertipOnCharacter(point), pinch {
+            startGestureCarry(hand: hand)
+            lastGesturePoint = point
+            return
+        }
+
+        // 4) 菜单隐藏时，捏合空处就是「唤出菜单」，不误放人/误选路点。
         if pinch {
             showGestureMenu(hand: hand)
             lastGesturePoint = point
             return
         }
 
-        // 3) 旋转 / 移动进行中：指尖增量驱动角色；捏合会先唤出「完成/取消」菜单。
+        // 5) 旋转 / 移动进行中：指尖增量驱动角色；捏合会先唤出「完成/取消」菜单。
         if gestureInteraction == .rotating || gestureInteraction == .moving {
             applyGestureTransform(at: point, hand: hand)
             lastGesturePoint = point
             return
         }
 
-        // 4) 指尖触碰人物：只切换情境，不自动弹菜单；捏合才唤出动作菜单。
+        // 6) 指尖触碰人物：只切换情境，不自动弹菜单；捏合人物拿起，捏合空处唤动作菜单。
         if character.isPlaced, isFingertipOnCharacter(point) {
             if gestureInteraction != .characterMenu {
                 gestureInteraction = .characterMenu
@@ -2231,7 +2289,7 @@ final class ARStageController: NSObject, ObservableObject {
             return
         }
 
-        // 5) 指向桌面/地面：恢复放置情境 + 圆盘跟随指尖，菜单仍保持隐藏。
+        // 7) 指向桌面/地面：恢复放置情境 + 圆盘跟随指尖，菜单仍保持隐藏。
         if gestureInteraction != .placement {
             gestureInteraction = .placement
             gestureMenu.setActions(ARGestureMenu.placementActions, in: arView)
@@ -2295,6 +2353,103 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试 · \(hand)手势完成\(action)人物"
     }
 
+    // MARK: - 手势拿起 / 搬运 / 放下
+
+    /// 捏合人物 → 拿起：记录原位、停掉行走与舞蹈，人物离地一点点给出「拿在手里」的反馈。
+    private func startGestureCarry(hand: String) {
+        guard character.isPlaced, let origin = character.worldPosition else { return }
+        carryOrigin = origin
+        carryTarget = SIMD3<Float>(origin.x, origin.y, origin.z)
+        smoothedReticle = carryTarget
+        gestureCandidate = carryTarget
+        gestureHandName = hand
+        gestureInteraction = .carrying
+        gestureMenu.setVisible(false)
+        gestureHoverAction = nil
+        isPatrolling = false
+        if character.isDancing { character.stopDance() }
+        planeScan.showsReticle = true
+        if let worldRoot {
+            planeScan.updateReticle(to: carryTarget, valid: true, in: worldRoot)
+        }
+        let lifted = SIMD3<Float>(origin.x, origin.y + carryLift, origin.z)
+        character.nudge(by: lifted - origin)
+        gestureStatus = statusText("gesture.status.pickUp", hand)
+        viewDebug = "截图测试 · \(hand)拿起人物"
+    }
+
+    /// 搬运中：指尖命中的桌面/地面就是目标落点；沙滩可见时贴到沙面高度，
+    /// 避免人物穿过沙面被截断。落点做自适应平滑，人物与圆盘同步移动。
+    private func updateGestureCarry(at point: CGPoint, hand: String, confidence: Float) {
+        guard let worldRoot, var hit = placement.gestureHit(at: point, in: arView) else { return }
+        if isWeatherSceneVisible, let sand = weatherScene.containerWorldPosition {
+            hit.y = sand.y
+        }
+        let stable: SIMD3<Float>
+        if let prev = smoothedReticle, simd_distance(prev, hit) < 0.14 {
+            let factor = Self.reticleBlendFactor(step: simd_distance(prev, hit))
+            stable = simd_mix(prev, hit, SIMD3<Float>(repeating: factor))
+        } else {
+            stable = hit
+        }
+        smoothedReticle = stable
+        carryTarget = stable
+        gestureCandidate = stable
+        gestureHandName = hand
+        planeScan.updateReticle(to: stable, valid: true, in: worldRoot)
+        if let current = character.worldPosition {
+            let desired = SIMD3<Float>(stable.x, stable.y + carryLift, stable.z)
+            let delta = desired - current
+            if simd_length(delta) > 0.0005 {
+                character.nudge(by: delta)
+            }
+        }
+        gestureStatus = statusText("gesture.status.carrying", hand, "\(Int(confidence * 100))%")
+    }
+
+    /// 再捏合 → 放下：把抬起高度扣掉，人物精确落在指尖对准的平面/沙面上。
+    private func finishGestureCarry(hand: String) {
+        guard let target = carryTarget ?? gestureCandidate else { return }
+        if let current = character.worldPosition {
+            let desired = SIMD3<Float>(target.x, target.y, target.z)
+            character.nudge(by: desired - current)
+        }
+        lastPlacement = character.worldTransform
+        if let worldRoot {
+            planeScan.updateReticle(to: target, valid: true, in: worldRoot)
+        }
+        carryOrigin = nil
+        carryTarget = nil
+        gestureInteraction = .placement
+        gestureMenu.setActions(ARGestureMenu.placementActions, in: arView)
+        gestureStatus = statusText("gesture.status.drop", hand)
+        viewDebug = "截图测试 · \(hand)放下人物 · x=\(String(format: "%.3f", target.x)) z=\(String(format: "%.3f", target.z))"
+        if isWeatherSceneVisible { groundCharacterToSand() }
+    }
+
+    /// 取消/退出手势时把悬空的人物放回拿起前的位置，避免留在半空。
+    private func restoreCarryOrigin() {
+        guard gestureInteraction == .carrying, let origin = carryOrigin,
+              let current = character.worldPosition else { return }
+        character.nudge(by: origin - current)
+        lastPlacement = character.worldTransform
+        carryOrigin = nil
+        carryTarget = nil
+        gestureInteraction = .placement
+    }
+
+    /// 从放置菜单进入人物动作菜单：直接捏合人物已改为「拿起」，
+    /// 跳舞/旋转/移动等动作从这里（或「更多」浏览器）进入。
+    private func openCharacterActionsMenu() {
+        guard character.isPlaced else { return }
+        gestureInteraction = .characterMenu
+        gestureMenu.setActions(ARGestureMenu.characterActions, in: arView)
+        gestureMenu.setVisible(true)
+        gestureMenuPinchCooldownUntil = CACurrentMediaTime() + 0.18
+        gestureStatus = statusText("gesture.status.charActions", gestureHandName)
+        viewDebug = "截图测试 · \(gestureHandName)唤出人物动作菜单"
+    }
+
     /// 圆盘世界落点的自适应平滑增益：微抖时压住（0.68），快移时紧跟（0.96）。
     /// 抬高下限让慢移时圆盘也跟手，不再是 0.55 的粘滞拖尾。
     static func reticleBlendFactor(step: Float) -> Float {
@@ -2336,6 +2491,8 @@ final class ARStageController: NSObject, ObservableObject {
         case .place: confirmGesturePlacementByButton()
         case .route: addGestureCandidateToRoute()
         case .cancel: cancelGesturePlacement()
+        case .pickUp: startGestureCarry(hand: gestureHandName)
+        case .actions: openCharacterActionsMenu()
         case .rotate: startGestureRotate()
         case .move: startGestureMove()
         case .dance: performGestureDance()
@@ -2369,7 +2526,7 @@ final class ARStageController: NSObject, ObservableObject {
         }
 
         switch action {
-        case .place, .route, .cancel, .rotate, .move, .dance, .walk, .done,
+        case .place, .route, .cancel, .pickUp, .actions, .rotate, .move, .dance, .walk, .done,
              .stopDance, .turnAround, .lookAtMe, .greet, .bigger, .smaller, .beach:
             // 这些动作自己写了更具体的状态/调试文本，不覆盖。
             break
@@ -2494,8 +2651,9 @@ final class ARStageController: NSObject, ObservableObject {
         smoothedReticle = nil
     }
 
-    /// 3D 菜单「取消」：直接退出手势模式，无需进菜单。
+    /// 3D 菜单「取消」：直接退出手势模式，无需进菜单；若正拿着人物则放回原位。
     func cancelGesturePlacement() {
+        restoreCarryOrigin()
         isGesturePlacement = false
     }
 
