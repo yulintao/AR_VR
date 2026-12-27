@@ -113,6 +113,9 @@ final class ARStageController: NSObject, ObservableObject {
     private let character = CharacterController()
     private let weatherScene = WeatherSceneController()
     private let planeScan = PlaneScanManager()
+    /// 镜头语言/运镜编排：预览模式驱动虚拟相机，AR 模式输出手持运镜指引。
+    private let cinema = CinematicCameraDirector()
+    private weak var previewCamera: PerspectiveCamera?
     /// AR 场景内 3D 悬浮确认菜单：指尖悬停高亮 + 捏合选择，全程在摄像头画面里完成。
     private let gestureMenu = ARGestureMenu()
     /// Siri / AI 对话气泡：贴在角色嘴边，随角色和相机移动。
@@ -150,6 +153,11 @@ final class ARStageController: NSObject, ObservableObject {
     @Published private(set) var screenshotChatState: ScreenshotChatState = .idle
     @Published private(set) var screenshotChatObservation: String = ""
     @Published private(set) var screenshotChatReply: String = ""
+    /// 运镜状态：镜头语言名称、AR 手持指引、播放进度（HUD 与截图测试核对用）。
+    @Published private(set) var isCinematicMode: Bool = false
+    @Published private(set) var cinemaShotLabel: String = ""
+    @Published private(set) var cameraGuidance: String = ""
+    @Published private(set) var cinemaProgress: Float = 0
     /// 最近一次应用的天气模式，供截图聊天上下文读取。
     private var currentWeatherMode: WeatherService.WeatherMode = .sunny
     /// 回调线程轻量节流：约 20 fps 投递一次检测任务，跟手且不积压 block。
@@ -341,6 +349,7 @@ final class ARStageController: NSObject, ObservableObject {
         anchor.name = "preview.cameraAnchor"
         anchor.addChild(camera)
         view.scene.addAnchor(anchor)
+        previewCamera = camera
     }
 
     /// UI 测试入口：放好角色并暴露稳定的状态文案。
@@ -433,6 +442,10 @@ final class ARStageController: NSObject, ObservableObject {
     /// 供「看向我 / 左移右移 / 前后」按镜头方向换算，不写死世界轴。
     private var stageCameraTransform: simd_float4x4 {
         if screenshotTestMode {
+            // 运镜期间按虚拟相机的真实机位换算「看向我 / 前后左右」，避免仍按静态机位算。
+            if cinema.isPlaying, let previewCamera {
+                return previewCamera.transform.matrix
+            }
             var m = matrix_identity_float4x4
             m.columns.3 = SIMD4<Float>(0, 0.22, 0.85, 1)
             return m
@@ -509,6 +522,15 @@ final class ARStageController: NSObject, ObservableObject {
             isGesturePlacement.toggle()
         case .scanPlace:
             isScanningToPlace.toggle()
+        case .cinematic:
+            if !isCinematicMode { playCinematicSequence() }
+            speak("看好了，镜头慢慢推过去。")
+        case .stopCinematic:
+            if isCinematicMode {
+                isCinematicMode = false
+                stopCinematicSequence()
+                speak("不拍了。")
+            }
         }
         let text = "\(source)指令「\(command.rawValue)」"
         hint = text
@@ -783,7 +805,12 @@ final class ARStageController: NSObject, ObservableObject {
         run(.beachLie)
         check(.beachLie, weatherScene.isBuilt && character.isWalking)
         hideWeatherScene()
-        // 15. 重置（最后执行，随后恢复现场）
+        // 15. 运镜开关
+        run(.cinematic)
+        check(.cinematic, isCinematicMode)
+        run(.stopCinematic)
+        check(.stopCinematic, !isCinematicMode)
+        // 16. 重置（最后执行，随后恢复现场）
         run(.reset)
         check(.reset, !character.isPlaced)
 
@@ -1326,6 +1353,8 @@ final class ARStageController: NSObject, ObservableObject {
         pausedForBackground = false
         arView?.session.pause()
         weatherScene.stopDisplayLink()
+        cinema.stop()
+        isCinematicMode = false
         occlusion.removeAll()
         character.remove()
     }
@@ -1340,6 +1369,7 @@ final class ARStageController: NSObject, ObservableObject {
         pausedForBackground = true
         arView?.session.pause()
         weatherScene.stopDisplayLink()
+        cinema.pauseDisplayLink()
         character.pauseAnimations()
     }
 
@@ -1351,6 +1381,7 @@ final class ARStageController: NSObject, ObservableObject {
         if character.isPlaced {
             weatherScene.startDisplayLinkIfBuilt()
         }
+        cinema.resumeDisplayLinkIfPlaying()
         character.resumeAnimations()
     }
 
@@ -1515,6 +1546,8 @@ final class ARStageController: NSObject, ObservableObject {
         isPatrolling = false
         clearRoute()
         hideWeatherScene()
+        isCinematicMode = false
+        stopCinematicSequence()
         isScanningToPlace = false
         planeScan.removeAll()
         detectedPlaneCount = 0
@@ -2713,8 +2746,11 @@ final class ARStageController: NSObject, ObservableObject {
         } else {
             weatherScene.build(in: worldRoot, center: center, yaw: yaw)
         }
+        // 沙滩贴到真实地面后，把角色一并落到沙面，避免她悬在桌面上方。
+        groundCharacterToSand()
         weatherScene.apply(mode: mode)
-        hint = "大沙滩已展开 · 再点天气卡片可隐藏"
+        hint = "大沙滩已铺到地面 · 再点天气卡片可隐藏"
+        if isCinematicMode { playCinematicSequence() }
     }
 
     /// 把已展开的大沙滩重新对齐到角色当前脚下（含高度）与朝向。
@@ -2728,19 +2764,141 @@ final class ARStageController: NSObject, ObservableObject {
         // 差 20°~70°，导致海滩轴线与角色躺下方向错位、椅子目标横偏。
         let yaw = character.hasResolvedYaw ? character.currentYaw : character.renderedPivotWorldYaw
         weatherScene.move(to: center, yaw: yaw)
+        groundCharacterToSand()
     }
 
-    /// 大沙滩以角色当前站位为中心，并按角色朝向旋转：
-    /// 沙滩椅在角色右手 0.26 m，大海在正前方，沙面高度与角色脚底齐平。
+    /// 沙滩高度取真实地面，而不是角色当前脚底高度：
+    /// 真机上角色常放在桌面（比地面高 0.6~0.8 m），若直接用角色脚底当沙面高度，
+    /// 6.4 m 大沙滩会整块悬在半空，用户感觉「海滩放置位置太高」。
+    /// 只在确实识别到比脚底更低的水平面时才下贴，没扫到平面时保持原高度。
+    private func groundedBeachY(for base: SIMD3<Float>) -> Float {
+        let feetY = character.worldPosition?.y ?? base.y
+        if let groundY = planeScan.groundPlaneHeight(near: SIMD2<Float>(base.x, base.z)),
+           groundY < feetY - 0.02 {
+            return groundY
+        }
+        return base.y
+    }
+
+    /// 把角色脚底同步下到沙面高度，并更新 lastPlacement（省电重启/换模型用）。
+    private func groundCharacterToSand() {
+        guard character.isPlaced,
+              let feet = character.worldPosition,
+              let sandY = weatherScene.containerWorldPosition?.y else { return }
+        let dy = sandY - feet.y
+        guard dy < -0.02, dy > -2.5 else { return }
+        character.nudge(by: SIMD3<Float>(0, dy, 0))
+        if var saved = lastPlacement {
+            let c = saved.columns.3
+            saved.columns.3 = SIMD4<Float>(c.x, c.y + dy, c.z, c.w)
+            lastPlacement = saved
+        }
+    }
+
+    /// 大沙滩以角色当前站位为中心，X/Z 随角色移动，Y 贴真实地面：
+    /// 沙滩椅在角色右手 0.26 m，大海在正前方，沙面与角色脚底齐平。
     @discardableResult
     private func weatherSceneCenter() -> SIMD3<Float> {
-        let base = character.worldPosition ?? .zero
+        let base = character.worldPosition ?? lastPlacement?.translation ?? .zero
         var center = base
-        center.y = base.y
+        center.y = groundedBeachY(for: base)
         probe.beachCenter = center
         probe.beachOnPlane = planeScan.contains(center)
         refreshPlacementDiagnostics()
         return center
+    }
+
+    // MARK: - 镜头语言 / 运镜
+
+    /// 开关运镜模式：开启后展开海滩、走上躺椅时自动按镜头序列编排分镜。
+    func toggleCinematicMode() {
+        if isCinematicMode {
+            isCinematicMode = false
+            stopCinematicSequence()
+            hint = "已关闭运镜"
+            viewDebug = "截图测试 · 运镜关闭"
+        } else {
+            playCinematicSequence()
+        }
+    }
+
+    /// 播放「全景建立 → 缓推 → 环绕摇移 → 特写 → 拉远收尾」镜头序列。
+    /// nonAR 预览驱动虚拟相机真实运镜；AR 模式输出手持运镜指引，不抢 ARKit 相机。
+    func playCinematicSequence() {
+        isCinematicMode = true
+        let focus: CinematicCameraDirector.FocusProvider = { [weak self] in
+            guard let self else { return (.zero, .zero, .zero) }
+            let char = self.character.worldPosition ?? .zero
+            let chair = self.weatherScene.chairWorldPosition ?? char
+            let beach = self.weatherScene.containerWorldPosition ?? char
+            // 焦点抬到上半身/躺姿躯干，而不是脚底，构图才有人物主体。
+            return (char + SIMD3<Float>(0, 0.10, 0),
+                    chair + SIMD3<Float>(0, 0.10, 0),
+                    beach + SIMD3<Float>(0, 0.08, 0))
+        }
+        cinema.play(camera: screenshotTestMode ? previewCamera : nil,
+                    focus: focus,
+                    onUpdate: { [weak self] kind, guidance, progress in
+                        guard let self else { return }
+                        self.cinemaShotLabel = kind.label
+                        self.cameraGuidance = guidance
+                        self.cinemaProgress = progress
+                        self.hint = "运镜 · \(kind.label) · \(guidance)"
+                        if let cam = self.previewCamera {
+                            self.viewDebug = String(format: "截图测试 · 运镜 %@ %.0f%% cam(%.2f,%.2f,%.2f)",
+                                                    kind.label, progress * 100,
+                                                    cam.position.x, cam.position.y, cam.position.z)
+                        } else {
+                            self.viewDebug = "运镜 · \(kind.label) \(Int(progress * 100))% · \(guidance)"
+                        }
+                    },
+                    onFinish: { [weak self] in
+                        guard let self, self.isCinematicMode else { return }
+                        // 序列播完恢复默认机位，避免后续截图被定格特写影响。
+                        self.resetPreviewCamera()
+                        self.cinemaShotLabel = ""
+                        self.cameraGuidance = ""
+                        self.hint = "运镜完成 · 再点可重播"
+                    })
+    }
+
+    func stopCinematicSequence() {
+        cinema.stop()
+        resetPreviewCamera()
+        cinemaShotLabel = ""
+        cameraGuidance = ""
+        cinemaProgress = 0
+    }
+
+    private func resetPreviewCamera() {
+        guard screenshotTestMode, let previewCamera else { return }
+        previewCamera.position = SIMD3<Float>(0, 0.22, 0.85)
+        previewCamera.orientation = simd_quatf(angle: -0.11, axis: [1, 0, 0])
+    }
+
+    /// UI 测试用：展开大沙滩并启动运镜序列，核对虚拟相机确实移动、镜头标签生效。
+    func previewCinematicBeach() {
+        if !isWeatherSceneVisible {
+            showWeatherScene(.sunny)
+        }
+        playCinematicSequence()
+    }
+
+    /// UI 测试用：模拟「角色在桌面、真实地面低 0.25 m」，核对沙滩贴地且角色同步落到沙面。
+    func previewGroundedBeach() {
+        guard let worldRoot else { return }
+        planeScan.removeAll()
+        let feetBefore = character.worldPosition?.y ?? 0
+        let groundY = feetBefore - 0.25
+        planeScan.addSimulatedPlane(in: worldRoot,
+                                     center: SIMD3<Float>(0, groundY, 0),
+                                     size: SIMD2<Float>(3.0, 3.0))
+        showWeatherScene(.sunny)
+        let feetAfter = character.worldPosition?.y ?? 0
+        let sandY = weatherScene.containerWorldPosition?.y ?? 0
+        planeScan.removeAll()
+        viewDebug = String(format: "截图测试 · 沙滩贴地 groundΔ=%.3f charΔ=%.3f sandY=%.3f",
+                           feetBefore - sandY, feetBefore - feetAfter, sandY)
     }
 
     /// UI 测试用：复现「先放海滩、再在另一高度放人物」，验证沙滩自动对齐脚下。
@@ -2775,6 +2933,10 @@ final class ARStageController: NSObject, ObservableObject {
 
     func hideWeatherScene() {
         weatherScene.remove()
+        if isCinematicMode {
+            isCinematicMode = false
+            stopCinematicSequence()
+        }
         // 隐藏海滩或重扫时，若角色还在沙滩椅躺下流程中，起身并走回原站位。
         if let back = beachReturnPoint {
             character.stopLieDown()
@@ -2840,6 +3002,7 @@ final class ARStageController: NSObject, ObservableObject {
             self.character.playLieDown()
             self.isBeachLying = true
             self.hint = "已躺在沙滩椅上 · 再点可起身"
+            if self.isCinematicMode { self.playCinematicSequence() }
             // 躺姿定格后做有界闭环微调：用渲染网格包围盒中心与椅子中心的
             // 三维差校正 mover，消除根骨位移/锚点栈残余导致的身体偏离躺布。
             // 真机 ARKit 重定位后残余可能超过模拟器，放宽上限并做两轮收敛。

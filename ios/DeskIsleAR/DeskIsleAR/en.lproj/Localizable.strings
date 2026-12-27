@@ -45,6 +45,8 @@
 "row.handBackend" = "Hand Engine";
 "row.screenshotChat" = "Screenshot Chat";
 "row.stopScreenshotChat" = "End Screenshot Chat";
+"row.cinematic" = "Cinematic Camera";
+"row.stopCinematic" = "Stop Cinematic Camera";
 "row.faceMocap" = "Face Mocap";
 "row.to3D" = "Make 3D";
 "row.closeDiagnostics" = "Hide Diagnostics";
@@ -202,6 +204,8 @@
 "reply.reset" = "Start over.";
 "reply.gesture" = "Hold out your hand.";
 "reply.scanPlace" = "Find a flat surface first.";
+"reply.cinematic" = "Sure, let's roll the camera.";
+"reply.stopCinematic" = "Wrap it up.";
 "reply.beachLie" = "I'll head to the beach chair and lie down.";
 "ai.keywordFallback" = "AI · Keywords";
 "voice.noSpeechAuth" = "Speech recognition not authorized · Enable in Settings";

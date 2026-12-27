@@ -45,6 +45,8 @@
 "row.handBackend" = "ジェスチャーエンジン";
 "row.screenshotChat" = "スクリーンショット会話";
 "row.stopScreenshotChat" = "スクリーンショット会話を終了";
+"row.cinematic" = "シネマティック撮影";
+"row.stopCinematic" = "シネマティック撮影を停止";
 "row.faceMocap" = "フェイスモーキャプ";
 "row.to3D" = "3D化";
 "row.closeDiagnostics" = "診断を閉じる";
@@ -202,6 +204,8 @@
 "reply.reset" = "もう一度やり直すわ。";
 "reply.gesture" = "手を出して。";
 "reply.scanPlace" = "まず平らな場所を探して。";
+"reply.cinematic" = "いいわ、カメラを回して。";
+"reply.stopCinematic" = "撮影はここまで。";
 "reply.beachLie" = "ビーチチェアへ行って横になるわ。";
 "ai.keywordFallback" = "AI・キーワード";
 "voice.noSpeechAuth" = "音声認識が未許可 · 設定で有効にしてください";

@@ -95,6 +95,8 @@ L10N = {
     "row.handBackend": {"zh-Hans": "手势引擎", "en": "Hand Engine", "ja": "ジェスチャーエンジン", "ko": "손 제스처 엔진"},
     "row.screenshotChat": {"zh-Hans": "截图聊天", "en": "Screenshot Chat", "ja": "スクリーンショット会話", "ko": "스크린샷 채팅"},
     "row.stopScreenshotChat": {"zh-Hans": "结束截图聊天", "en": "End Screenshot Chat", "ja": "スクリーンショット会話を終了", "ko": "스크린샷 채팅 종료"},
+    "row.cinematic": {"zh-Hans": "开启运镜", "en": "Cinematic Camera", "ja": "シネマティック撮影", "ko": "시네마틱 카메라"},
+    "row.stopCinematic": {"zh-Hans": "关闭运镜", "en": "Stop Cinematic Camera", "ja": "シネマティック撮影を停止", "ko": "시네마틱 카메라 정지"},
     "row.faceMocap": {"zh-Hans": "面部动捕", "en": "Face Mocap", "ja": "フェイスモーキャプ", "ko": "얼굴 모션캡처"},
     "row.to3D": {"zh-Hans": "转3D", "en": "Make 3D", "ja": "3D化", "ko": "3D 변환"},
     "row.closeDiagnostics": {"zh-Hans": "关诊断", "en": "Hide Diagnostics", "ja": "診断を閉じる", "ko": "진단 닫기"},
@@ -270,6 +272,8 @@ L10N = {
     "reply.reset": {"zh-Hans": "重来一遍。", "en": "Start over.", "ja": "もう一度やり直すわ。", "ko": "처음부터 다시."},
     "reply.gesture": {"zh-Hans": "把手伸出来。", "en": "Hold out your hand.", "ja": "手を出して。", "ko": "손 내밀어."},
     "reply.scanPlace": {"zh-Hans": "先找块平地。", "en": "Find a flat surface first.", "ja": "まず平らな場所を探して。", "ko": "먼저 평평한 곳을 찾아."},
+    "reply.cinematic": {"zh-Hans": "好，来一段运镜。", "en": "Sure, let's roll the camera.", "ja": "いいわ、カメラを回して。", "ko": "좋아, 카메라를 돌려볼게."},
+    "reply.stopCinematic": {"zh-Hans": "收工，不拍了。", "en": "Wrap it up.", "ja": "撮影はここまで。", "ko": "촬영 끝이야."},
     "reply.beachLie": {"zh-Hans": "这就去沙滩椅上躺下。", "en": "I'll head to the beach chair and lie down.", "ja": "ビーチチェアへ行って横になるわ。", "ko": "해변 의자로 가서 누울게."},
 
     "ai.keywordFallback": {"zh-Hans": "AI·关键词", "en": "AI · Keywords", "ja": "AI・キーワード", "ko": "AI · 키워드"},

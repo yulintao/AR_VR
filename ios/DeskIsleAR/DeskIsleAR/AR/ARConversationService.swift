@@ -102,6 +102,8 @@ enum ARConversationService {
         case .reset: return L10n.tr("reply.reset")
         case .gesture: return L10n.tr("reply.gesture")
         case .scanPlace: return L10n.tr("reply.scanPlace")
+        case .cinematic: return L10n.tr("reply.cinematic")
+        case .stopCinematic: return L10n.tr("reply.stopCinematic")
         }
     }
 }

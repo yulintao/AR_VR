@@ -45,6 +45,8 @@
 "row.handBackend" = "手势引擎";
 "row.screenshotChat" = "截图聊天";
 "row.stopScreenshotChat" = "结束截图聊天";
+"row.cinematic" = "开启运镜";
+"row.stopCinematic" = "关闭运镜";
 "row.faceMocap" = "面部动捕";
 "row.to3D" = "转3D";
 "row.closeDiagnostics" = "关诊断";
@@ -202,6 +204,8 @@
 "reply.reset" = "重来一遍。";
 "reply.gesture" = "把手伸出来。";
 "reply.scanPlace" = "先找块平地。";
+"reply.cinematic" = "好，来一段运镜。";
+"reply.stopCinematic" = "收工，不拍了。";
 "reply.beachLie" = "这就去沙滩椅上躺下。";
 "ai.keywordFallback" = "AI·关键词";
 "voice.noSpeechAuth" = "语音识别未授权 · 去系统设置打开";

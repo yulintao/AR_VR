@@ -32,6 +32,8 @@ enum ARStageCommand: String, CaseIterable {
     case reset = "重置"
     case gesture = "手势放置"
     case scanPlace = "扫描放置"
+    case cinematic = "开始运镜"
+    case stopCinematic = "停止运镜"
 
     /// 中 / 英 / 日 / 韩口语关键词，供无 Apple Intelligence 的设备做本地兜底解析。
     /// 长串优先匹配（见 `parseKeywords`），所以「停止跳舞」不会被「跳舞」吃掉，
@@ -87,6 +89,10 @@ enum ARStageCommand: String, CaseIterable {
                                "gesture", "ジェスチャー", "제스처"]
         case .scanPlace: return ["扫描放置", "扫描", "扫平面",
                                  "scan", "スキャン", "스캔"]
+        case .cinematic: return ["开始运镜", "运镜", "镜头", "电影感", "推镜", "环绕拍摄",
+                                 "cinematic", "camera move", "シネマティック", "운경", "카메라 무빙"]
+        case .stopCinematic: return ["停止运镜", "关闭运镜", "别运镜", "不要运镜",
+                                     "stop cinematic", "シネマティック停止", "시네마틱 정지"]
         }
     }
 }

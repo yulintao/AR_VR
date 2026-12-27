@@ -48,6 +48,29 @@ final class PlaneScanManager {
     /// 已识别的水平面数量（供 HUD 提示）。
     var horizontalPlaneCount: Int { entries.count }
 
+    /// 已识别水平面中最接近地面的高度（世界 Y），用于把大沙滩贴到真实地面，
+    /// 而不是悬在桌面/角色当前高度上。
+    /// - 过滤太小的平面，避免手掌/小物件误检被当成地面；
+    /// - 取最低高度 4 cm 内的平面簇，在簇内优先选离参考点最近的地面，
+    ///   避免同一地面被 ARKit 拆成多块时选到远处那块的高度。
+    /// - 完全没扫到平面时返回 nil，调用方保持原高度，不做无依据的下移。
+    func groundPlaneHeight(near horizontal: SIMD2<Float>? = nil) -> Float? {
+        let usable = entries.values.filter { max($0.extent.x, $0.extent.y) >= 0.25 }
+        let source = usable.isEmpty ? Array(entries.values) : usable
+        guard let lowest = source.map(\.center.y).min() else { return nil }
+        let floorCluster = source.filter { $0.center.y <= lowest + 0.04 }
+        if let horizontal, floorCluster.count > 1 {
+            return floorCluster.min { a, b in
+                let ax = a.center.x - horizontal.x, az = a.center.z - horizontal.y
+                let bx = b.center.x - horizontal.x, bz = b.center.z - horizontal.y
+                let da = ax * ax + az * az
+                let db = bx * bx + bz * bz
+                return da < db
+            }?.center.y
+        }
+        return floorCluster.min { $0.center.y < $1.center.y }?.center.y
+    }
+
     /// 世界坐标点是否落在任一已识别水平面的范围内（按平面自身坐标判定）。
     func contains(_ point: SIMD3<Float>, tolerance: Float = 0.04) -> Bool {
         entries.values.contains { entry in

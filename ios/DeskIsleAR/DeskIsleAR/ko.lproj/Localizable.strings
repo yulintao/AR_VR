@@ -45,6 +45,8 @@
 "row.handBackend" = "손 제스처 엔진";
 "row.screenshotChat" = "스크린샷 채팅";
 "row.stopScreenshotChat" = "스크린샷 채팅 종료";
+"row.cinematic" = "시네마틱 카메라";
+"row.stopCinematic" = "시네마틱 카메라 정지";
 "row.faceMocap" = "얼굴 모션캡처";
 "row.to3D" = "3D 변환";
 "row.closeDiagnostics" = "진단 닫기";
@@ -202,6 +204,8 @@
 "reply.reset" = "처음부터 다시.";
 "reply.gesture" = "손 내밀어.";
 "reply.scanPlace" = "먼저 평평한 곳을 찾아.";
+"reply.cinematic" = "좋아, 카메라를 돌려볼게.";
+"reply.stopCinematic" = "촬영 끝이야.";
 "reply.beachLie" = "해변 의자로 가서 누울게.";
 "ai.keywordFallback" = "AI · 키워드";
 "voice.noSpeechAuth" = "음성 인식 권한 없음 · 설정에서 허용하세요";

@@ -169,9 +169,11 @@ final class WeatherSceneController {
     private func buildSun(into parent: Entity) {
         let sunEntity = Entity()
         sunEntity.name = "weather.sun"
-        sunEntity.position = SIMD3<Float>(0.05, 0.085, -0.05)
+        // 6.4 m 真实尺度沙滩：太阳放在海平面上方 2.2 m 的天空里，不再像微缩场景
+        // 那样贴着沙滩椅悬浮。
+        sunEntity.position = SIMD3<Float>(0.90, 2.20, -1.60)
         let disc = ModelEntity(
-            mesh: .generateSphere(radius: 0.011),
+            mesh: .generateSphere(radius: 0.10),
             materials: [UnlitMaterial(color: UIColor(red: 1.0, green: 0.85, blue: 0.35, alpha: 1))]
         )
         sunEntity.addChild(disc)
@@ -185,12 +187,12 @@ final class WeatherSceneController {
     private func buildClouds(into parent: Entity) {
         let group = Entity()
         group.name = "weather.clouds"
-        group.position = SIMD3<Float>(0.03, 0.075, -0.04)
+        group.position = SIMD3<Float>(0.60, 1.90, -1.20)
         let cloudMat = SimpleMaterial(color: UIColor(red: 0.78, green: 0.80, blue: 0.84, alpha: 1),
                                       roughness: 1.0, isMetallic: false)
         for i in 0..<4 {
-            let puff = ModelEntity(mesh: .generateSphere(radius: 0.010), materials: [cloudMat])
-            puff.position = SIMD3<Float>(Float(i) * 0.012 - 0.018, Float(i % 2) * 0.004, 0)
+            let puff = ModelEntity(mesh: .generateSphere(radius: 0.14), materials: [cloudMat])
+            puff.position = SIMD3<Float>(Float(i) * 0.22 - 0.33, Float(i % 2) * 0.06, 0)
             puff.scale = SIMD3<Float>(1.2, 0.8, 1.0)
             group.addChild(puff)
         }
@@ -202,12 +204,12 @@ final class WeatherSceneController {
         let mat = UnlitMaterial(color: UIColor(red: 0.60, green: 0.78, blue: 0.95, alpha: 0.85))
         for i in 0..<26 {
             let drop = ModelEntity(
-                mesh: .generateBox(width: 0.0007, height: 0.012, depth: 0.0007),
+                mesh: .generateBox(width: 0.004, height: 0.12, depth: 0.004),
                 materials: [mat]
             )
-            let x = Float(i % 9) * 0.018 - 0.072
-            let z = Float(i / 9) * 0.018 - 0.054
-            drop.position = SIMD3<Float>(x, Float(i % 5) * 0.012, z)
+            let x = Float(i % 9) * 0.28 - 1.12
+            let z = Float(i / 9) * 0.28 - 0.84
+            drop.position = SIMD3<Float>(x, Float(i % 5) * 0.28 + 0.10, z)
             drop.name = "weather.rain"
             parent.addChild(drop)
             rainDrops.append(drop)
@@ -218,12 +220,12 @@ final class WeatherSceneController {
         let mat = UnlitMaterial(color: UIColor.white)
         for i in 0..<24 {
             let flake = ModelEntity(
-                mesh: .generateSphere(radius: 0.0016),
+                mesh: .generateSphere(radius: 0.009),
                 materials: [mat]
             )
-            let x = Float(i % 8) * 0.020 - 0.070
-            let z = Float(i / 8) * 0.020 - 0.050
-            flake.position = SIMD3<Float>(x, Float(i % 6) * 0.010, z)
+            let x = Float(i % 8) * 0.30 - 1.05
+            let z = Float(i / 8) * 0.30 - 0.75
+            flake.position = SIMD3<Float>(x, Float(i % 6) * 0.26 + 0.08, z)
             flake.name = "weather.snow"
             parent.addChild(flake)
             snowFlakes.append(flake)
@@ -274,8 +276,8 @@ final class WeatherSceneController {
 
         // 太阳缓慢上下浮动（Unlit 发光球体，无实时光源开销）。
         if let sun, sun.isEnabled {
-            let newY = 0.085 + sin(time * 0.6) * 0.003
-            if abs(newY - sun.position.y) > 0.00003 {
+            let newY = 2.20 + sin(time * 0.6) * 0.04
+            if abs(newY - sun.position.y) > 0.0005 {
                 sun.position.y = newY
             }
         }
@@ -283,17 +285,17 @@ final class WeatherSceneController {
         if mode == .rain {
             for (i, drop) in rainDrops.enumerated() {
                 var p = drop.position
-                p.y -= dt * 0.11
-                if p.y < 0.006 { p.y = 0.075 + Float(i % 4) * 0.006 }
+                p.y -= dt * 1.20
+                if p.y < 0.02 { p.y = 1.40 + Float(i % 4) * 0.12 }
                 drop.position = p
             }
         }
         if mode == .snow {
             for (i, flake) in snowFlakes.enumerated() {
                 var p = flake.position
-                p.y -= dt * 0.018
-                p.x += sin(time * 0.8 + Float(i)) * dt * 0.004
-                if p.y < 0.006 { p.y = 0.070 }
+                p.y -= dt * 0.18
+                p.x += sin(time * 0.8 + Float(i)) * dt * 0.04
+                if p.y < 0.02 { p.y = 1.55 }
                 flake.position = p
             }
         }

@@ -154,6 +154,14 @@ struct StageHUD: View {
                         Button("截图聊天") { stage.startScreenshotChat() }
                             .accessibilityIdentifier("test.screenshotChat")
                     }
+                    HStack(spacing: 6) {
+                        Button("运镜") { stage.previewCinematicBeach() }
+                            .accessibilityIdentifier("test.cinematic")
+                        Button("运镜开关") { stage.toggleCinematicMode() }
+                            .accessibilityIdentifier("test.cinematicToggle")
+                        Button("沙滩贴地") { stage.previewGroundedBeach() }
+                            .accessibilityIdentifier("test.groundBeach")
+                    }
                     HStack(spacing: 10) {
                         Button("正0") { stage.previewSetYaw(0) }
                             .accessibilityIdentifier("test.yaw0")
@@ -539,6 +547,12 @@ struct StageHUD: View {
                                 active: stage.isBeachLying,
                                 id: "menu.beach") {
                             stage.lieOnBeach()
+                        }
+                        menuRow(L10n.tr(stage.isCinematicMode ? "row.stopCinematic" : "row.cinematic"),
+                                icon: "camera.aperture",
+                                active: stage.isCinematicMode,
+                                id: "menu.cinematic") {
+                            stage.toggleCinematicMode()
                         }
                     }
 
