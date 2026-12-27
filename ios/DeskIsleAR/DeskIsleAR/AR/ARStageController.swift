@@ -1465,17 +1465,15 @@ final class ARStageController: NSObject, ObservableObject {
     }
 
     private func captureCurrentARImage() async -> UIImage {
-        if let arView {
-            return await withCheckedContinuation { continuation in
-                arView.snapshot(saveToHDR: false) { image in
-                    continuation.resume(returning: image)
-                }
-            }
-        }
-        // 无 ARView 时给一张占位图，保证截图聊天逻辑在模拟器/单测中仍可跑通。
-        return UIGraphicsImageRenderer(size: CGSize(width: 320, height: 640)).image { ctx in
+        let placeholder = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 640)).image { ctx in
             UIColor.systemTeal.setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 320, height: 640))
+        }
+        guard let arView else { return placeholder }
+        return await withCheckedContinuation { continuation in
+            arView.snapshot(saveToHDR: false) { image in
+                continuation.resume(returning: image ?? placeholder)
+            }
         }
     }
 

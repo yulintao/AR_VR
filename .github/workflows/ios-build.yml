@@ -77,11 +77,22 @@ jobs:
           xcodegen generate
           ls -la
 
+      - name: Pick iOS Simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          PICKED=$(xcrun simctl list devices available -j \
+            | jq -r '.devices | to_entries | map(select(.key | startswith("com.apple.CoreSimulator.SimRuntime.iOS"))) | sort_by(.key) | reverse | .[0] as $rt | $rt.value[] | select(.isAvailable) | "\($rt.key)\t\(.name)"' \
+            | head -1)
+          NAME="${PICKED#*$'\t'}"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Using simulator: $NAME"
+
       - name: Build for iOS Simulator
         working-directory: ios/DeskIsleAR
         run: |
           set -o pipefail
-          xcodebuild -project DeskIsleAR.xcodeproj -scheme DeskIsleAR -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build-simulator.log
+          xcodebuild -project DeskIsleAR.xcodeproj -scheme DeskIsleAR -configuration Debug -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build-simulator.log
 
       - name: Build for iOS Device (unsigned)
         working-directory: ios/DeskIsleAR
