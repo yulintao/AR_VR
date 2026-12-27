@@ -2700,7 +2700,7 @@ final class ARStageController: NSObject, ObservableObject {
             // 三维差校正 mover，消除根骨位移/锚点栈残余导致的身体偏离躺布。
             // 真机 ARKit 重定位后残余可能超过模拟器，放宽上限并做两轮收敛。
             Task { @MainActor [weak self] in
-                for delay in (1_800_000_000, 1_400_000_000) {
+                for delay in [1_800_000_000, 1_400_000_000] {
                     try? await Task.sleep(nanoseconds: UInt64(delay))
                     guard let self, self.isBeachLying,
                           let vc = self.character.visualCenterWorld,
