@@ -2563,7 +2563,7 @@ final class ARStageController: NSObject, ObservableObject {
     func showWeatherScene(_ mode: WeatherService.WeatherMode) {
         guard let worldRoot else { return }
         let center = weatherSceneCenter()
-        let yaw = character.hasResolvedYaw ? character.currentYaw : character.renderedWorldYaw
+        let yaw = character.hasResolvedYaw ? character.currentYaw : character.renderedPivotWorldYaw
         if weatherScene.isBuilt {
             weatherScene.move(to: center, yaw: yaw)
         } else {
@@ -2582,7 +2582,7 @@ final class ARStageController: NSObject, ObservableObject {
         // 直接回读 yawPivot 的真实世界偏航角，不用放置偏航角 + 3/4 展示角推测：
         // 3D 骨骼模型的 frontYaw 不会由 updateFacing 锁定，推测值可能与真实渲染朝向
         // 差 20°~70°，导致海滩轴线与角色躺下方向错位、椅子目标横偏。
-        let yaw = character.hasResolvedYaw ? character.currentYaw : character.renderedWorldYaw
+        let yaw = character.hasResolvedYaw ? character.currentYaw : character.renderedPivotWorldYaw
         weatherScene.move(to: center, yaw: yaw)
     }
 
@@ -2664,6 +2664,11 @@ final class ARStageController: NSObject, ObservableObject {
         }
         if !isWeatherSceneVisible {
             showWeatherScene(.sunny)
+        } else {
+            // 真机上用户可能先放海滩再移动/旋转人物，或 ARKit 会话重置重锚了
+            // stage.anchor；每次躺椅前先把大沙滩重新对齐到角色当前脚下与真实朝向，
+            // 保证椅子永远在角色右手 0.26 m，而不是让她走向已经漂移的旧椅子坐标。
+            alignWeatherSceneToCharacter()
         }
 
         // 直接从海滩容器的真实世界变换读椅子站位与轴线：
@@ -2691,23 +2696,27 @@ final class ARStageController: NSObject, ObservableObject {
             self.character.playLieDown()
             self.isBeachLying = true
             self.hint = "已躺在沙滩椅上 · 再点可起身"
-            // 躺姿定格后做一次有界闭环微调：用渲染网格包围盒中心与椅子中心的
-            // 水平差校正 mover，消除根骨位移/锚点栈残余导致的身体偏离躺布。
+            // 躺姿定格后做有界闭环微调：用渲染网格包围盒中心与椅子中心的
+            // 三维差校正 mover，消除根骨位移/锚点栈残余导致的身体偏离躺布。
+            // 真机 ARKit 重定位后残余可能超过模拟器，放宽上限并做两轮收敛。
             Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 2_200_000_000)
-                guard let self, self.isBeachLying,
-                      let vc = self.character.visualCenterWorld,
-                      let chair = self.weatherScene.chairWorldPosition else { return }
-                // 躺姿网格中心在坐垫/靠背上的理想高度为沙面 +0.120 m（由 11a 视觉校准）。
-                let targetY = (self.weatherScene.containerWorldPosition?.y ?? 0) + 0.120
-                let delta = SIMD3<Float>(chair.x - vc.x, targetY - vc.y, chair.z - vc.z)
-                let d = simd_length(delta)
-                if d > 0.0005 && d < 0.20 {
-                    self.character.nudge(by: delta)
+                for delay in (1_800_000_000, 1_400_000_000) {
+                    try? await Task.sleep(nanoseconds: UInt64(delay))
+                    guard let self, self.isBeachLying,
+                          let vc = self.character.visualCenterWorld,
+                          let chair = self.weatherScene.chairWorldPosition,
+                          let sandY = self.weatherScene.containerWorldPosition?.y else { return }
+                    // 躺姿网格中心在坐垫/靠背上的理想高度为沙面 +0.120 m（由 11a 视觉校准）。
+                    let targetY = sandY + 0.120
+                    let delta = SIMD3<Float>(chair.x - vc.x, targetY - vc.y, chair.z - vc.z)
+                    let d = simd_length(delta)
+                    if d > 0.0005 && d < 0.60 {
+                        self.character.nudge(by: delta)
+                    }
+                    self.viewDebug = String(format: "chairΔ=%.4f vcΔ=%.3f ry%.0f",
+                                            arrived, d,
+                                            self.character.renderedPivotWorldYaw * 180 / .pi)
                 }
-                self.viewDebug = String(format: "chairΔ=%.4f vcΔ=%.3f ry%.0f",
-                                        arrived, d,
-                                        self.character.renderedPivotWorldYaw * 180 / .pi)
             }
         }
         hint = "正在走向沙滩椅…"

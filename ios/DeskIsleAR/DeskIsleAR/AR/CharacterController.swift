@@ -629,9 +629,12 @@ final class CharacterController {
     private var walkToTarget: SIMD3<Float> = .zero
     private var onWalkToArrive: (() -> Void)?
     private var walkToElapsed: Float = 0
+    private var walkToInitialDistance: Float = 0
 
     func walkTo(_ target: SIMD3<Float>, onArrive: (() -> Void)? = nil) {
-        guard let root, !isWalkingToTarget else { return }
+        guard let root else { return }
+        // 新的走向目标优先于上一段未完成的 walkTo（例如连续点沙滩椅/起身）。
+        onWalkToArrive = nil
         stopLieDown()
         if isDancing { stopDance() }
         animator.setPatrolling(false)
@@ -643,6 +646,10 @@ final class CharacterController {
         walkPlayback?.stop()
         walkPlayback = nil
 
+        let current = worldPosition
+        walkToInitialDistance = current.map {
+            simd_length(SIMD2<Float>(target.x - $0.x, target.z - $0.z))
+        } ?? 0
         isWalkingToTarget = true
         walkToTarget = target
         onWalkToArrive = onArrive
@@ -661,8 +668,10 @@ final class CharacterController {
         guard let current = worldPosition else { return }
         let toTarget = SIMD3<Float>(walkToTarget.x - current.x, 0, walkToTarget.z - current.z)
         let dist = simd_length(toTarget)
-        // 到达阈值 6mm，或 4 秒兜底（避免 AR 追踪抖动导致永远到不了）。
-        if dist < 0.006 || walkToElapsed > 4.0 {
+        // 到达阈值 6mm；兜底时长按实际距离计算，避免真机上距离稍远就
+        // 提前触发 4 秒超时、在半路直接躺下（真机丢帧也会让 dt 偏大）。
+        let timeout = max(4.0, walkToInitialDistance / routeSpeed * 1.6 + 1.0)
+        if dist < 0.006 || walkToElapsed > timeout {
             finishWalkToTarget()
             return
         }

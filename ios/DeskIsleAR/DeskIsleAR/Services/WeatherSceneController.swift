@@ -34,17 +34,21 @@ final class WeatherSceneController {
     var isBuilt: Bool { root != nil }
 
     /// 沙滩椅在容器本地坐标（Blender CHAIR=(0.26,0) → USD (0.26,0,0)）。
-    /// 直接由海滩容器真实变换算出，避免调用方用角色偏航角推测而错位。
+    /// 必须从 root.convert(to: nil) 取真实世界变换：容器挂在 stage.anchor 下，
+    /// ARKit 会话重置/重定位后 stage.anchor 不再恒等于单位矩阵，直接用
+    /// root.transform.matrix 会把「相对 stage.anchor 的局部坐标」当成世界坐标，
+    /// 导致真机上椅子目标与角色错位、角色走不到椅子就躺下。
     var chairWorldPosition: SIMD3<Float>? {
         guard let root else { return nil }
-        let p = simd_mul(root.transform.matrix, SIMD4<Float>(0.26, 0, 0, 1))
-        return SIMD3<Float>(p.x, p.y, p.z)
+        let world = root.convert(transform: .identity, to: nil)
+        return world.translation + simd_act(world.rotation, SIMD3<Float>(0.26, 0, 0))
     }
 
-    /// 海滩容器当前世界偏航角（沙滩椅轴线与大海正方向）。
+    /// 海滩容器当前真实世界偏航角（沙滩椅轴线与大海正方向）。
     var worldYaw: Float {
         guard let root else { return 0 }
-        return CharacterController.yaw(from: root.transform.rotation)
+        let world = root.convert(transform: .identity, to: nil)
+        return CharacterController.yaw(from: world.rotation)
     }
 
     /// 从真正加载的 USDZ 网格读沙滩椅的世界坐标，用来核对 chairWorldPosition 的推算。
@@ -52,12 +56,13 @@ final class WeatherSceneController {
         guard let root,
               let diorama = root.children.first(where: { $0.name == "weather.diorama.model" }),
               let chair = Self.findEntity(containing: "weather_chair", in: diorama) else { return nil }
-        let world = chair.convert(transform: .identity, to: nil)
-        return world.translation
+        return chair.convert(transform: .identity, to: nil).translation
     }
 
-    /// 海滩容器世界坐标（诊断用）。
-    var containerWorldPosition: SIMD3<Float>? { root?.position }
+    /// 海滩容器真实世界坐标（诊断与躺姿高度校准用）。
+    var containerWorldPosition: SIMD3<Float>? {
+        root?.convert(transform: .identity, to: nil).translation
+    }
 
     /// 把大沙滩挂到 AR 场景根节点上，以角色当前站位为中心（置身其中），
     /// 并按角色朝向旋转，使沙滩椅始终在角色右手侧、大海在正前方。
@@ -66,10 +71,10 @@ final class WeatherSceneController {
 
         let container = Entity()
         container.name = "weather.diorama"
-        container.position = center
-        container.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])
         sceneRoot.addChild(container)
         root = container
+        // center / yaw 均为世界坐标，按父节点真实世界变换换算为局部变换。
+        move(to: center, yaw: yaw)
 
         // Blender 导出的圆形海景：平滑海面 + 沙滩环 + 礁石 + 棕榈树。
         // 加载失败时不让整个天气功能崩掉，太阳/粒子仍可显示。
@@ -91,11 +96,16 @@ final class WeatherSceneController {
         start()
     }
 
-    /// 角色移动或相机换角度后，把已建好的大沙滩挪到角色当前站位并同步朝向。
+    /// 角色移动或相机换角度后，把已建好的大沙滩挪到角色当前世界站位并同步世界朝向。
+    /// 父节点（stage.root → stage.anchor）经 ARKit 重定位后可能有非零平移/旋转，
+    /// 因此必须把目标世界坐标反算回父节点局部坐标，不能把 center 直接写进 root.position。
     func move(to center: SIMD3<Float>, yaw: Float = 0) {
-        guard let root else { return }
-        root.position = center
-        root.transform.rotation = simd_quatf(angle: yaw, axis: [0, 1, 0])
+        guard let root, let parent = root.parent else { return }
+        let parentWorld = parent.convert(transform: .identity, to: nil)
+        let local = simd_act(parentWorld.rotation.inverse, center - parentWorld.translation)
+        root.position = local
+        let parentYaw = CharacterController.yaw(from: parentWorld.rotation)
+        root.transform.rotation = simd_quatf(angle: yaw - parentYaw, axis: [0, 1, 0])
     }
 
     func remove() {
