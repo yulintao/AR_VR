@@ -2983,27 +2983,41 @@ final class ARStageController: NSObject, ObservableObject {
         groundCharacterToSand()
     }
 
-    /// 沙滩高度取真实地面，而不是角色当前脚底高度：
+    /// 沙滩落点取真实地面，而不是角色当前脚底高度：
     /// 真机上角色常放在桌面（比地面高 0.6~0.8 m），若直接用角色脚底当沙面高度，
     /// 6.4 m 大沙滩会整块悬在半空，用户感觉「海滩放置位置太高」。
     /// 优先级：ARKit .floor 语义分类 > 已识别的最低水平面 > 相机向下估算的真机地面。
-    private func groundedBeachY(for base: SIMD3<Float>) -> Float {
-        let feetY = character.worldPosition?.y ?? base.y
+    /// 走估算地面时还会把落点前移到相机前方的地面，避开桌面遮挡，并让角色一起站到沙面。
+    private func groundedBeachPlacement() -> (center: SIMD3<Float>, estimated: Bool) {
+        let base = character.worldPosition ?? lastPlacement?.translation ?? .zero
+        let feetY = base.y
         let minDrop: Float = 0.02
         if let floorY = planeScan.floorPlaneHeight, floorY < feetY - minDrop {
-            return floorY
+            return (SIMD3<Float>(base.x, floorY, base.z), false)
         }
         if let groundY = planeScan.groundPlaneHeight(near: SIMD2<Float>(base.x, base.z)),
            groundY < feetY - minDrop {
-            return groundY
+            return (SIMD3<Float>(base.x, groundY, base.z), false)
         }
         // 手机只照桌面时 ARKit 常还没识别到 .floor（地面在画面外），
-        // 这时用相机离地高度向下估算真机地面，避免沙滩停在桌面上方。
-        if !screenshotTestMode, let estimated = estimatedFloorY(),
+        // 用相机离地高度向下估算真机地面，并把沙滩/角色一起挪到相机前方地面，
+        // 否则沙滩会停在桌面上方，或降到桌面正下方被桌子挡住看不见。
+        if !screenshotTestMode, let arView, let estimated = estimatedFloorY(),
            estimated < feetY - 0.12 {
-            return estimated
+            let cam = arView.cameraTransform
+            let forward = -SIMD3<Float>(cam.columns.2.x, 0, cam.columns.2.z)
+            let len = simd_length(forward)
+            let dir = len > 0.001 ? forward / len : SIMD3<Float>(0, 0, -1)
+            let center = SIMD3<Float>(cam.translation.x + dir.x * 0.85,
+                                      estimated,
+                                      cam.translation.z + dir.z * 0.85)
+            return (center, true)
         }
-        return base.y
+        return (base, false)
+    }
+
+    private func groundedBeachY(for base: SIMD3<Float>) -> Float {
+        groundedBeachPlacement().center.y
     }
 
     /// 真机地面高度估算：先从相机竖直向下打一条 ARKit 估算水平面射线；
@@ -3011,15 +3025,18 @@ final class ARStageController: NSObject, ObservableObject {
     private func estimatedFloorY() -> Float? {
         guard let arView else { return nil }
         let cam = arView.cameraTransform.translation
+        let handheldFloor = cam.y - 1.35
         let query = ARRaycastQuery(origin: cam,
                                    direction: SIMD3<Float>(0, -1, 0),
                                    allowing: .estimatedPlane,
                                    alignment: .horizontal)
+        // 只接受与手持离地高度接近的估算面；桌面（离相机约 0.5 m）不能当成地面，
+        // 否则沙滩依旧会被放到桌面上。
         if let hit = arView.session.raycast(query).first?.worldTransform.translation.y,
-           hit < cam.y - 0.20 {
+           abs(hit - handheldFloor) < 0.30 {
             return hit
         }
-        return cam.y - 1.35
+        return handheldFloor
     }
 
     /// 菜单「把沙滩贴到地面」：把已展开的大沙滩重新落到真实地面高度，
@@ -3058,9 +3075,20 @@ final class ARStageController: NSObject, ObservableObject {
     /// 沙滩椅在角色右手 0.26 m，大海在正前方，沙面与角色脚底齐平。
     @discardableResult
     private func weatherSceneCenter() -> SIMD3<Float> {
-        let base = character.worldPosition ?? lastPlacement?.translation ?? .zero
-        var center = base
-        center.y = groundedBeachY(for: base)
+        let placement = groundedBeachPlacement()
+        let center = placement.center
+        // 估算地面时落点前移到相机前方，角色也要一并站过去，
+        // 不能留在原桌面高度上，否则沙滩与人物再次错位。
+        if placement.estimated, character.isPlaced, let feet = character.worldPosition {
+            let delta = center - feet
+            if simd_length(delta) > 0.001 {
+                character.nudge(by: delta)
+                if var saved = lastPlacement {
+                    saved.columns.3 = SIMD4<Float>(center.x, center.y, center.z, 1)
+                    lastPlacement = saved
+                }
+            }
+        }
         probe.beachCenter = center
         probe.beachOnPlane = planeScan.contains(center)
         refreshPlacementDiagnostics()
