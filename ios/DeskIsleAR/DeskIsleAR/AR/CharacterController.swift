@@ -78,8 +78,6 @@ final class CharacterController {
     /// RealityKit 的播放控制器。不显式停掉 Idle 再播 Dance，两个剪辑会互相抢骨架。
     private var idlePlayback: AnimationPlaybackController?
     private var effectPlayback: AnimationPlaybackController?
-    /// 截图诊断：躺平/挥手剪辑当前播放时间（秒），用于核对定格帧是否一致。
-    var effectClipTime: TimeInterval? { effectPlayback?.time }
     private var dancePlayback: AnimationPlaybackController?
     /// 走路剪辑的播放控制器。walk 与 idle 同时播会互相抢骨架，必须显式停掉。
     private var walkPlayback: AnimationPlaybackController?
