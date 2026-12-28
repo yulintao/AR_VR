@@ -14,9 +14,9 @@ final class PlaneScanManager {
         var extent: SIMD2<Float>
         /// 平面自身的世界变换。水平面也可能绕 Y 旋转，不能只按世界 X/Z 判定。
         var transform: simd_float4x4
-        /// ARKit 语义分类（.floor / .table 等）：真机上先认出桌面、还没认出地面时，
+        /// ARKit 是否把该水平面分类为地面（.floor）：真机上先认出桌面、还没认出地面时，
         /// 仅靠「最低水平面」会把沙滩放在桌面上，必须优先使用 .floor 分类。
-        var classification: ARPlaneAnchor.Classification = []
+        var isFloor: Bool = false
     }
 
     /// 是否显示已识别平面的大青色圆盘（只在扫描放置模式下显示）。
@@ -62,13 +62,13 @@ final class PlaneScanManager {
     /// 此时最低水平面是桌面高度，直接拿来放沙滩就会「悬在桌上/太高」。
     /// 有明确 .floor 分类时优先用它的高度，其余情况返回 nil 交给估算地面兜底。
     var floorPlaneHeight: Float? {
-        let floors = entries.values.filter { $0.classification.contains(.floor) }
+        let floors = entries.values.filter { $0.isFloor }
         return floors.min { $0.center.y < $1.center.y }?.center.y
     }
 
     /// 是否已经由 ARKit 明确识别出地面平面。
     var hasFloorPlane: Bool {
-        entries.values.contains { $0.classification.contains(.floor) }
+        entries.values.contains { $0.isFloor }
     }
 
     func groundPlaneHeight(near horizontal: SIMD2<Float>? = nil) -> Float? {
@@ -180,7 +180,7 @@ final class PlaneScanManager {
             entry.center = center
             entry.extent = extent
             entry.transform = anchor.transform
-            entry.classification = anchor.classification
+            entry.isFloor = anchor.classification == .floor
             entries[anchor.identifier] = entry
             return
         }
@@ -195,7 +195,7 @@ final class PlaneScanManager {
         root.addChild(entity)
         entries[anchor.identifier] = Entry(entity: entity, center: center, extent: extent,
                                            transform: anchor.transform,
-                                           classification: anchor.classification)
+                                           isFloor: anchor.classification == .floor)
     }
 
     func remove(_ anchor: ARPlaneAnchor) {
