@@ -3221,11 +3221,11 @@ final class ARStageController: NSObject, ObservableObject {
             self.isBeachLying = true
             self.hint = "已躺在沙滩椅上 · 再点可起身"
             if self.isCinematicMode { self.playCinematicSequence() }
-            // 躺姿定格后只允许 ≤3 cm 的平滑微调（分 10 帧），
-            // 绝不再一次性 nudge 0.6 m 把「没走到」的距离硬拽上椅子。
+            // 躺姿定格后只允许 ≤9 cm 的平滑微调（分 30 帧 ≈ 0.5 s），
+            // 用来吸收骨骼姿势与椅子中心的残差，绝不再一次性 nudge 0.6 m 硬拽上椅子。
             Task { @MainActor [weak self] in
                 // 躺平剪辑 619–676 共 1.9 s，必须等骨骼姿势定格后再读 visualBounds；
-                // 过早（1.2 s）读到的是过渡姿势，会误判 12 cm 偏移并只做 3 cm 微调。
+                // 过早（1.2 s）读到的是过渡姿势，会误判偏移。
                 try? await Task.sleep(nanoseconds: 2_200_000_000)
                 guard let self, self.isBeachLying,
                       let vc = self.character.visualCenterWorld,
@@ -3235,10 +3235,10 @@ final class ARStageController: NSObject, ObservableObject {
                 let targetY = sandY + 0.120
                 let delta = SIMD3<Float>(chair.x - vc.x, targetY - vc.y, chair.z - vc.z)
                 let d = simd_length(delta)
-                let capped = min(d, 0.03)
+                let capped = min(d, 0.09)
                 if d > 0.001 && capped > 0.0005 {
-                    let perFrame = (delta / d) * (capped / 10)
-                    for _ in 0..<10 {
+                    let perFrame = (delta / d) * (capped / 30)
+                    for _ in 0..<30 {
                         self.character.nudge(by: perFrame)
                         try? await Task.sleep(nanoseconds: 16_000_000)
                     }
