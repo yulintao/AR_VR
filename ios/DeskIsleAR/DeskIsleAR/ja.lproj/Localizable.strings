@@ -35,6 +35,7 @@
 "row.scanPlace" = "スキャンして配置";
 "row.weather" = "3D海景";
 "row.hideWeather" = "3D海景を隠す";
+"row.groundBeach" = "砂浜を地面に置く";
 "row.beach" = "砂浜のチェアに横になる";
 "row.standUp" = "チェアから起き上がる";
 "row.highQuality" = "高画質オクルージョン（消費電力大）";

@@ -14,6 +14,9 @@ final class PlaneScanManager {
         var extent: SIMD2<Float>
         /// 平面自身的世界变换。水平面也可能绕 Y 旋转，不能只按世界 X/Z 判定。
         var transform: simd_float4x4
+        /// ARKit 语义分类（.floor / .table 等）：真机上先认出桌面、还没认出地面时，
+        /// 仅靠「最低水平面」会把沙滩放在桌面上，必须优先使用 .floor 分类。
+        var classification: ARPlaneAnchor.Classification = []
     }
 
     /// 是否显示已识别平面的大青色圆盘（只在扫描放置模式下显示）。
@@ -54,6 +57,20 @@ final class PlaneScanManager {
     /// - 取最低高度 4 cm 内的平面簇，在簇内优先选离参考点最近的地面，
     ///   避免同一地面被 ARKit 拆成多块时选到远处那块的高度。
     /// - 完全没扫到平面时返回 nil，调用方保持原高度，不做无依据的下移。
+    /// ARKit 明确分类为地面的水平面高度（世界 Y）。
+    /// 真机对着桌面时，ARKit 往往先给 .table 平面而尚未给出 .floor；
+    /// 此时最低水平面是桌面高度，直接拿来放沙滩就会「悬在桌上/太高」。
+    /// 有明确 .floor 分类时优先用它的高度，其余情况返回 nil 交给估算地面兜底。
+    var floorPlaneHeight: Float? {
+        let floors = entries.values.filter { $0.classification.contains(.floor) }
+        return floors.min { $0.center.y < $1.center.y }?.center.y
+    }
+
+    /// 是否已经由 ARKit 明确识别出地面平面。
+    var hasFloorPlane: Bool {
+        entries.values.contains { $0.classification.contains(.floor) }
+    }
+
     func groundPlaneHeight(near horizontal: SIMD2<Float>? = nil) -> Float? {
         let usable = entries.values.filter { max($0.extent.x, $0.extent.y) >= 0.25 }
         let source = usable.isEmpty ? Array(entries.values) : usable
@@ -163,6 +180,7 @@ final class PlaneScanManager {
             entry.center = center
             entry.extent = extent
             entry.transform = anchor.transform
+            entry.classification = anchor.classification
             entries[anchor.identifier] = entry
             return
         }
@@ -176,7 +194,8 @@ final class PlaneScanManager {
         entity.isEnabled = showsPlanes
         root.addChild(entity)
         entries[anchor.identifier] = Entry(entity: entity, center: center, extent: extent,
-                                           transform: anchor.transform)
+                                           transform: anchor.transform,
+                                           classification: anchor.classification)
     }
 
     func remove(_ anchor: ARPlaneAnchor) {

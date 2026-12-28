@@ -85,6 +85,7 @@ L10N = {
     "row.scanPlace": {"zh-Hans": "扫描放置", "en": "Scan to Place", "ja": "スキャンして配置", "ko": "스캔하여 배치"},
     "row.weather": {"zh-Hans": "3D 海景", "en": "3D Beach", "ja": "3D海景", "ko": "3D 해변"},
     "row.hideWeather": {"zh-Hans": "隐藏 3D 海景", "en": "Hide 3D Beach", "ja": "3D海景を隠す", "ko": "3D 해변 숨기기"},
+    "row.groundBeach": {"zh-Hans": "把沙滩贴到地面", "en": "Place Beach on Ground", "ja": "砂浜を地面に置く", "ko": "해변을 바닥에 배치"},
     "row.beach": {"zh-Hans": "走上沙滩椅躺下", "en": "Lie on Beach Lounger", "ja": "砂浜のチェアに横になる", "ko": "해변 의자에 눕기"},
     "row.standUp": {"zh-Hans": "起身离开沙滩椅", "en": "Get Up from Lounger", "ja": "チェアから起き上がる", "ko": "해변 의자에서 일어나기"},
     "row.highQuality": {"zh-Hans": "高画质遮挡（较耗电）", "en": "High Quality Occlusion (more power)", "ja": "高画質オクルージョン（消費電力大）", "ko": "고화질 가림 (전력 소모 큼)"},

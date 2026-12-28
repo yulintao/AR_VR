@@ -35,6 +35,7 @@
 "row.scanPlace" = "Scan to Place";
 "row.weather" = "3D Beach";
 "row.hideWeather" = "Hide 3D Beach";
+"row.groundBeach" = "Place Beach on Ground";
 "row.beach" = "Lie on Beach Lounger";
 "row.standUp" = "Get Up from Lounger";
 "row.highQuality" = "High Quality Occlusion (more power)";

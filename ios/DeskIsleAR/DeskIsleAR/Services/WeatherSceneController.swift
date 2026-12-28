@@ -40,15 +40,29 @@ final class WeatherSceneController {
     /// root.transform.matrix 会把「相对 stage.anchor 的局部坐标」当成世界坐标。
     private static let chairLocalOffset = SIMD3<Float>(0.36, 0, 0.42)
 
-    /// 从真正加载的 weather_chair_* 网格世界包围盒中心识别椅子落点（取 X/Z）；
-    /// 高度沿用沙面原点，保持躺姿高度校准。网格不可用时退回本地偏移推算。
-    var chairWorldPosition: SIMD3<Float>? {
+    /// 由海滩容器真实世界变换 + Blender 导出的椅子地标 (0.36, 0, 0.42) 推算椅子落点。
+    /// 不依赖 RealityKit 是否保留了 USDZ 节点名，作为真机上最稳定的兜底。
+    var chairLandmarkWorldPosition: SIMD3<Float>? {
         guard let root else { return nil }
         let world = root.convert(transform: .identity, to: nil)
-        if let meshCenter = chairMeshWorldPosition {
-            return SIMD3<Float>(meshCenter.x, world.translation.y, meshCenter.z)
-        }
         return world.translation + simd_act(world.rotation, Self.chairLocalOffset)
+    }
+
+    /// 从真正加载的 weather_chair_* 网格世界包围盒中心识别椅子落点（取 X/Z）；
+    /// 高度沿用沙面原点，保持躺姿高度校准。
+    /// 真机上若节点名被改写或包围盒返回了容器局部坐标，与地标偏差超过 25 cm 时
+    /// 一律以地标为准，避免角色走向错误落点、躺在椅子旁边。
+    var chairWorldPosition: SIMD3<Float>? {
+        guard let root, let landmark = chairLandmarkWorldPosition else { return nil }
+        let world = root.convert(transform: .identity, to: nil)
+        if let meshCenter = chairMeshWorldPosition {
+            let err = simd_length(SIMD2<Float>(meshCenter.x - landmark.x,
+                                               meshCenter.z - landmark.z))
+            if err < 0.25 {
+                return SIMD3<Float>(meshCenter.x, world.translation.y, meshCenter.z)
+            }
+        }
+        return landmark
     }
 
     /// 海滩容器当前真实世界偏航角（沙滩椅轴线与大海正方向）。

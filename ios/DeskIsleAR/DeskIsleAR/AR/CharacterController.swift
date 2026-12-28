@@ -696,9 +696,9 @@ final class CharacterController {
         guard let current = worldPosition else { return }
         let toTarget = SIMD3<Float>(walkToTarget.x - current.x, 0, walkToTarget.z - current.z)
         let dist = simd_length(toTarget)
-        // 到达阈值 3mm；兜底时长按实际距离留足余量，避免真机丢帧时半路
-        // 提前触发超时、还没走到椅子就直接躺下。
-        let timeout = max(6.0, walkToInitialDistance / routeSpeed * 2.2 + 2.0)
+        // 到达阈值 3mm；兜底时长按实际距离留足余量，避免真机丢帧/省电降频时
+        // 半路提前触发超时、还没走到椅子就直接躺下。
+        let timeout = max(10.0, walkToInitialDistance / routeSpeed * 3.5 + 3.0)
         if dist < 0.003 || walkToElapsed > timeout {
             finishWalkToTarget()
             return

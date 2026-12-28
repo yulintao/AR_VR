@@ -546,6 +546,11 @@ struct StageHUD: View {
                                 stage.showWeatherScene(weather.mode)
                             }
                         }
+                        menuRow(L10n.tr("row.groundBeach"),
+                                icon: "arrow.down.to.line",
+                                id: "menu.groundBeach") {
+                            stage.groundBeachToFloor()
+                        }
                         menuRow(L10n.tr(stage.isBeachLying ? "row.standUp" : "row.beach"),
                                 icon: "figure.wave",
                                 active: stage.isBeachLying,

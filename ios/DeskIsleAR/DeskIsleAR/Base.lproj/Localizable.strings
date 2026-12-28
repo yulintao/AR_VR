@@ -35,6 +35,7 @@
 "row.scanPlace" = "扫描放置";
 "row.weather" = "3D 海景";
 "row.hideWeather" = "隐藏 3D 海景";
+"row.groundBeach" = "把沙滩贴到地面";
 "row.beach" = "走上沙滩椅躺下";
 "row.standUp" = "起身离开沙滩椅";
 "status.weather" = "3D 海景";
