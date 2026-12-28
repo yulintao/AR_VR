@@ -3243,8 +3243,10 @@ final class ARStageController: NSObject, ObservableObject {
                         try? await Task.sleep(nanoseconds: 16_000_000)
                     }
                 }
-                self.viewDebug = String(format: "chairΔ=%.4f walkΔ=%.4f walkDist=%.3f nudge=%.3f vcΔ=%.3f ry%.0f",
+                self.viewDebug = String(format: "chairΔ=%.4f walkΔ=%.4f walkDist=%.3f nudge=%.3f vcΔ=%.3f vc(%.3f,%.3f,%.3f) chair(%.3f,%.3f,%.3f) t=%.2f ry%.0f",
                                         arrived, arrived, walkDist, capped, d,
+                                        vc.x, vc.y, vc.z, chair.x, chair.y, chair.z,
+                                        self.character.effectClipTime ?? -1,
                                         self.character.renderedPivotWorldYaw * 180 / .pi)
             }
         }
