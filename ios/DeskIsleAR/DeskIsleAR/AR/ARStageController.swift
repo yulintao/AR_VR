@@ -3224,7 +3224,9 @@ final class ARStageController: NSObject, ObservableObject {
             // 躺姿定格后只允许 ≤3 cm 的平滑微调（分 10 帧），
             // 绝不再一次性 nudge 0.6 m 把「没走到」的距离硬拽上椅子。
             Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                // 躺平剪辑 619–676 共 1.9 s，必须等骨骼姿势定格后再读 visualBounds；
+                // 过早（1.2 s）读到的是过渡姿势，会误判 12 cm 偏移并只做 3 cm 微调。
+                try? await Task.sleep(nanoseconds: 2_200_000_000)
                 guard let self, self.isBeachLying,
                       let vc = self.character.visualCenterWorld,
                       let chair = self.weatherScene.chairWorldPosition,
