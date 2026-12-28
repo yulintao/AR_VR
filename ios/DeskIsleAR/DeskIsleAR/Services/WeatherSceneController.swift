@@ -67,8 +67,8 @@ final class WeatherSceneController {
         var found = false
         func visit(_ entity: Entity) {
             if entity.name.contains("weather_chair"), let bounds = entity.visualBounds(relativeTo: nil) {
-                lo = min(lo, bounds.center - bounds.extents * 0.5)
-                hi = max(hi, bounds.center + bounds.extents * 0.5)
+                lo = simd_min(lo, bounds.center - bounds.extents * 0.5)
+                hi = simd_max(hi, bounds.center + bounds.extents * 0.5)
                 found = true
             }
             for child in entity.children { visit(child) }

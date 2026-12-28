@@ -710,12 +710,12 @@ final class CharacterController {
                                    current.z + dir.z * step))
         // 最后 0.20 m 逐步把朝向从行进方向过渡到椅子轴线，躺下时不再瞬间硬转 90°。
         var targetYaw = atan2(dir.x, dir.z)
-        if let arrivalYaw, dist < 0.20 {
-            let t = min(1, max(0, (0.20 - dist) / 0.18))
+        if let arrivalYaw = walkToArrivalYaw, dist < 0.20 {
+            let t: Float = min(1, max(0, (0.20 - dist) / 0.18))
             let blend = t * t * (3 - 2 * t)
-            var d = arrivalYaw - targetYaw
-            while d > .pi { d -= 2 * .pi }
-            while d < -.pi { d += 2 * .pi }
+            var d: Float = arrivalYaw - targetYaw
+            while d > Float.pi { d -= 2 * Float.pi }
+            while d < -Float.pi { d += 2 * Float.pi }
             targetYaw += d * blend
         }
         face(targetYaw, dt: dt)
