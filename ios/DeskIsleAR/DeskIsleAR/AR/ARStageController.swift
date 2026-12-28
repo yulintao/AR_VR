@@ -2943,8 +2943,30 @@ final class ARStageController: NSObject, ObservableObject {
         // 沙滩贴到真实地面后，把角色一并落到沙面，避免她悬在桌面上方。
         groundCharacterToSand()
         weatherScene.apply(mode: mode)
+        frameBeachChairCamera()
         hint = "大沙滩已铺到地面 · 再点天气卡片可隐藏"
         if isCinematicMode { playCinematicSequence() }
+    }
+
+    /// 截图测试专用：把固定预览机位拉到「角色与沙滩椅」后上方，
+    /// 让自主走向椅子、躺下的全过程在同一画面里可见；AR 模式不调用，绝不抢真实相机。
+    private func frameBeachChairCamera() {
+        guard screenshotTestMode, let previewCamera, weatherScene.isBuilt else { return }
+        let feet = character.worldPosition ?? .zero
+        let chair = weatherScene.chairWorldPosition ?? feet
+        let target = (feet + chair) * 0.5
+        let seaDir = simd_act(simd_quatf(angle: weatherScene.worldYaw, axis: [0, 1, 0]),
+                              SIMD3<Float>(0, 0, 1))
+        let inland = -SIMD3<Float>(seaDir.x, 0, seaDir.z)
+        let inlandUnit = simd_length(inland) > 0.001 ? simd_normalize(inland) : SIMD3<Float>(0, 0, 1)
+        let camPos = target + inlandUnit * 1.05 + SIMD3<Float>(0, 0.36, 0)
+        let horizontal = SIMD2<Float>(target.x - camPos.x, target.z - camPos.z)
+        let yaw = atan2(-horizontal.x, -horizontal.y)
+        let pitch = atan2(target.y + 0.06 - camPos.y, simd_length(horizontal))
+        previewCamera.position = camPos
+        previewCamera.orientation =
+            simd_quatf(angle: yaw, axis: [0, 1, 0]) *
+            simd_quatf(angle: pitch, axis: [1, 0, 0])
     }
 
     /// 把已展开的大沙滩重新对齐到角色当前脚下（含高度）与朝向。
@@ -3121,12 +3143,14 @@ final class ARStageController: NSObject, ObservableObject {
             self.weatherScene.move(to: self.weatherSceneCenter(), yaw: viewYaw)
             self.character.setWorldYaw(viewYaw)
             self.character.rotate(by: 20 * .pi / 180)
+            self.frameBeachChairCamera()
             self.lieOnBeach()
         }
     }
 
     func hideWeatherScene() {
         weatherScene.remove()
+        if screenshotTestMode { resetPreviewCamera() }
         if isCinematicMode {
             isCinematicMode = false
             stopCinematicSequence()
