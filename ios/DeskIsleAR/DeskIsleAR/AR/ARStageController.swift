@@ -3005,9 +3005,9 @@ final class ARStageController: NSObject, ObservableObject {
         if !screenshotTestMode, let arView, let estimated = estimatedFloorY(),
            estimated < feetY - 0.12 {
             let cam = arView.cameraTransform
-            let forward = -SIMD3<Float>(cam.columns.2.x, 0, cam.columns.2.z)
+            let forward = -SIMD3<Float>(cam.matrix.columns.2.x, 0, cam.matrix.columns.2.z)
             let len = simd_length(forward)
-            let dir = len > 0.001 ? forward / len : SIMD3<Float>(0, 0, -1)
+            let dir: SIMD3<Float> = len > 0.001 ? forward / len : SIMD3<Float>(0, 0, -1)
             let center = SIMD3<Float>(cam.translation.x + dir.x * 0.85,
                                       estimated,
                                       cam.translation.z + dir.z * 0.85)
