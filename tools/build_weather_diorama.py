@@ -9,7 +9,9 @@ Blender (x, y, z) -> USD world (x, z, -y).  The character's lying segment
 (frames 619-676 of yinyue_animated.usdz) has a flat lower body along Blender
 +Y (feet at -Y) and an upper torso raised ~45° onto the backrest.  A folding
 teak deck chair with a flat seat and 44° raised backrest is centred at
-CHAIR = (0.26, 0.0), no extra pitch is applied by CharacterController.
+CHAIR = (0.36, -0.42) (front-right ~0.55 m from the character's feet, so she
+visibly walks to the chair instead of it sliding under her), no extra pitch is
+applied by CharacterController.
 
 All gradients are baked into UV textures by tools/gen_weather_textures.py
 (RealityKit ignores UsdPrimvarReader(displayColor) material graphs).
@@ -43,7 +45,7 @@ scene.unit_settings.scale_length = 1.0
 EXTENT = 3.2
 SEA_FAR = 3.2
 SEA_LEVEL = -0.012
-CHAIR = (0.26, 0.0)
+CHAIR = (0.36, -0.42)
 # Folding teak deck chair: flat seat + 44° raised backrest, matching the
 # character's baked reclined pose (flat legs, raised upper torso).  Character
 # height is 0.24 m, so a ~0.30 m lounger and 0.34 m umbrella keep human scale.
@@ -338,6 +340,11 @@ mesh_object("weather_foam", fverts, ffaces, FOAM_MAT, smooth=False)
 # the backrest, so no extra pivot pitch is needed in CharacterController.
 CX, CY = CHAIR
 cz = sand_height(CX, CY)
+# Explicit world landmark exported as a USD Xform so RealityKit reads the real
+# chair centre instead of guessing a hardcoded offset from the beach container.
+anchor = bpy.data.objects.new("weather_chair_anchor", None)
+anchor.location = (CX, CY, cz)
+bpy.context.collection.objects.link(anchor)
 HALF_W = 0.060
 SEAT_Z = cz + CHAIR_SEAT_Z
 Y_FOOT = CY - 0.142

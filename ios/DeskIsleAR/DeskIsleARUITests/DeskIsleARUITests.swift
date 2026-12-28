@@ -43,11 +43,14 @@ final class DeskIsleARUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.8)
         capture("11-weather-3d-scene", window)
 
-        // 沙滩椅躺下：走到右手侧沙滩椅后播躺平帧段，诊断字段应出现 lie=lie；再点一次起身恢复。
+        // 沙滩椅躺下：从固定椅子（角色右前方约 0.55 m）自主走过去后播躺平帧段，
+        // 诊断字段应出现 lie=lie 与 chairΔ=0.00 / walkΔ=0.00；再点一次起身恢复。
         menuAction("menu.beach")
-        Thread.sleep(forTimeInterval: 5.5)
+        Thread.sleep(forTimeInterval: 9.5)
         let lieDebug = app.staticTexts["test.debug"].label
         XCTAssertTrue(lieDebug.contains("lie=lie"), "走上沙滩后没有进入躺平状态：\(lieDebug)")
+        XCTAssertTrue(lieDebug.contains("walkDist=0.55") && lieDebug.contains("walkΔ=0.00"),
+                      "角色未自主走到固定沙滩椅：\(lieDebug)")
         capture("11a-beach-lie-down", window)
         menuAction("menu.beach")
         Thread.sleep(forTimeInterval: 0.6)
@@ -64,14 +67,22 @@ final class DeskIsleARUITests: XCTestCase {
                       "先放海滩再放人物后沙滩中心未对齐站位：\(alignDebug)")
         capture("11b-beach-align-after-character", window)
 
-        // 回归：先滩后人 + 角色与海滩朝向不一致时，仍须准确走到沙滩椅并躺下。
+        // 回归：先滩后人 + 角色与海滩朝向不一致时，沙滩椅仍是固定地标，
+        // 角色必须真实走过去（中途可见走路中，椅子坐标前后不变，不能瞬移拽上椅子）。
         app.buttons["test.beachChairWalk"].tap()
-        Thread.sleep(forTimeInterval: 9.0)
+        Thread.sleep(forTimeInterval: 5.5)
+        let walkingDebug = app.staticTexts["test.debug"].label
+        XCTAssertTrue(walkingDebug.contains("走向椅子 walkDist=0.5"),
+                      "角色未开始自主走向沙滩椅：\(walkingDebug)")
+        capture("11c0-beach-chair-walking", window)
+        Thread.sleep(forTimeInterval: 8.5)
         let chairDebug = app.staticTexts["test.debug"].label
         XCTAssertTrue(chairDebug.contains("lie=lie"),
                       "先滩后人后无法走上沙滩椅躺下：\(chairDebug)")
-        XCTAssertTrue(chairDebug.contains("chairΔ=0.00"),
+        XCTAssertTrue(chairDebug.contains("chairΔ=0.00") && chairDebug.contains("walkΔ=0.00"),
                       "人物未准确走到沙滩椅站位：\(chairDebug)")
+        XCTAssertTrue(chairDebug.contains("nudge=0.0"),
+                      "躺下后发生了大瞬移校正，说明没有靠走路到达：\(chairDebug)")
         capture("11c-beach-chair-walk", window)
 
         // 收起海景，避免留在后续截图里。

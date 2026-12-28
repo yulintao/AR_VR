@@ -33,15 +33,22 @@ final class WeatherSceneController {
     /// 场景是否已经建好。
     var isBuilt: Bool { root != nil }
 
-    /// 沙滩椅在容器本地坐标（Blender CHAIR=(0.26,0) → USD (0.26,0,0)）。
+    /// 沙滩椅在容器本地坐标（Blender CHAIR=(0.36,-0.42) → USD (0.36,0,0.42)），
+    /// 仅当真实椅子网格尚未识别到时兜底。
     /// 必须从 root.convert(to: nil) 取真实世界变换：容器挂在 stage.anchor 下，
     /// ARKit 会话重置/重定位后 stage.anchor 不再恒等于单位矩阵，直接用
-    /// root.transform.matrix 会把「相对 stage.anchor 的局部坐标」当成世界坐标，
-    /// 导致真机上椅子目标与角色错位、角色走不到椅子就躺下。
+    /// root.transform.matrix 会把「相对 stage.anchor 的局部坐标」当成世界坐标。
+    private static let chairLocalOffset = SIMD3<Float>(0.36, 0, 0.42)
+
+    /// 从真正加载的 weather_chair_* 网格世界包围盒中心识别椅子落点（取 X/Z）；
+    /// 高度沿用沙面原点，保持躺姿高度校准。网格不可用时退回本地偏移推算。
     var chairWorldPosition: SIMD3<Float>? {
         guard let root else { return nil }
         let world = root.convert(transform: .identity, to: nil)
-        return world.translation + simd_act(world.rotation, SIMD3<Float>(0.26, 0, 0))
+        if let meshCenter = chairMeshWorldPosition {
+            return SIMD3<Float>(meshCenter.x, world.translation.y, meshCenter.z)
+        }
+        return world.translation + simd_act(world.rotation, Self.chairLocalOffset)
     }
 
     /// 海滩容器当前真实世界偏航角（沙滩椅轴线与大海正方向）。
@@ -51,12 +58,23 @@ final class WeatherSceneController {
         return CharacterController.yaw(from: world.rotation)
     }
 
-    /// 从真正加载的 USDZ 网格读沙滩椅的世界坐标，用来核对 chairWorldPosition 的推算。
+    /// 从真正加载的 USDZ 椅子网格集合求世界包围盒中心，而不是猜一个固定偏移。
     var chairMeshWorldPosition: SIMD3<Float>? {
         guard let root,
-              let diorama = root.children.first(where: { $0.name == "weather.diorama.model" }),
-              let chair = Self.findEntity(containing: "weather_chair", in: diorama) else { return nil }
-        return chair.convert(transform: .identity, to: nil).translation
+              let diorama = root.children.first(where: { $0.name == "weather.diorama.model" }) else { return nil }
+        var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
+        var hi = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
+        var found = false
+        func visit(_ entity: Entity) {
+            if entity.name.contains("weather_chair"), let bounds = entity.visualBounds(relativeTo: nil) {
+                lo = min(lo, bounds.center - bounds.extents * 0.5)
+                hi = max(hi, bounds.center + bounds.extents * 0.5)
+                found = true
+            }
+            for child in entity.children { visit(child) }
+        }
+        visit(diorama)
+        return found ? (lo + hi) * 0.5 : nil
     }
 
     /// 海滩容器真实世界坐标（诊断与躺姿高度校准用）。
@@ -65,7 +83,7 @@ final class WeatherSceneController {
     }
 
     /// 把大沙滩挂到 AR 场景根节点上，以角色当前站位为中心（置身其中），
-    /// 并按角色朝向旋转，使沙滩椅始终在角色右手侧、大海在正前方。
+    /// 并按角色朝向旋转：沙滩椅固定在角色右前方约 0.55 m，成为可走过去的世界地标。
     func build(in sceneRoot: Entity, center: SIMD3<Float> = .zero, yaw: Float = 0) {
         if root != nil { return }
 

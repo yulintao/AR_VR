@@ -653,11 +653,12 @@ final class CharacterController {
     /// 是否正在走向指定站位（供指令动作自检读取）。
     var isWalking: Bool { isWalkingToTarget }
     private var walkToTarget: SIMD3<Float> = .zero
+    private var walkToArrivalYaw: Float?
     private var onWalkToArrive: (() -> Void)?
     private var walkToElapsed: Float = 0
     private var walkToInitialDistance: Float = 0
 
-    func walkTo(_ target: SIMD3<Float>, onArrive: (() -> Void)? = nil) {
+    func walkTo(_ target: SIMD3<Float>, arrivalYaw: Float? = nil, onArrive: (() -> Void)? = nil) {
         guard let root else { return }
         // 新的走向目标优先于上一段未完成的 walkTo（例如连续点沙滩椅/起身）。
         onWalkToArrive = nil
@@ -678,6 +679,7 @@ final class CharacterController {
         } ?? 0
         isWalkingToTarget = true
         walkToTarget = target
+        walkToArrivalYaw = arrivalYaw
         onWalkToArrive = onArrive
         walkToElapsed = 0
         lastClipTick = CACurrentMediaTime()
@@ -694,10 +696,10 @@ final class CharacterController {
         guard let current = worldPosition else { return }
         let toTarget = SIMD3<Float>(walkToTarget.x - current.x, 0, walkToTarget.z - current.z)
         let dist = simd_length(toTarget)
-        // 到达阈值 6mm；兜底时长按实际距离计算，避免真机上距离稍远就
-        // 提前触发 4 秒超时、在半路直接躺下（真机丢帧也会让 dt 偏大）。
-        let timeout = max(4.0, walkToInitialDistance / routeSpeed * 1.6 + 1.0)
-        if dist < 0.006 || walkToElapsed > timeout {
+        // 到达阈值 3mm；兜底时长按实际距离留足余量，避免真机丢帧时半路
+        // 提前触发超时、还没走到椅子就直接躺下。
+        let timeout = max(6.0, walkToInitialDistance / routeSpeed * 2.2 + 2.0)
+        if dist < 0.003 || walkToElapsed > timeout {
             finishWalkToTarget()
             return
         }
@@ -706,7 +708,17 @@ final class CharacterController {
         moveMover(to: SIMD3<Float>(current.x + dir.x * step,
                                    walkToTarget.y,
                                    current.z + dir.z * step))
-        face(atan2(dir.x, dir.z), dt: dt)
+        // 最后 0.20 m 逐步把朝向从行进方向过渡到椅子轴线，躺下时不再瞬间硬转 90°。
+        var targetYaw = atan2(dir.x, dir.z)
+        if let arrivalYaw, dist < 0.20 {
+            let t = min(1, max(0, (0.20 - dist) / 0.18))
+            let blend = t * t * (3 - 2 * t)
+            var d = arrivalYaw - targetYaw
+            while d > .pi { d -= 2 * .pi }
+            while d < -.pi { d += 2 * .pi }
+            targetYaw += d * blend
+        }
+        face(targetYaw, dt: dt)
         if let playback = walkPlayback, playback.time >= walkEnd {
             playback.time = walkStart
         }
@@ -714,6 +726,7 @@ final class CharacterController {
 
     private func finishWalkToTarget() {
         isWalkingToTarget = false
+        walkToArrivalYaw = nil
         walkPlayback?.stop()
         walkPlayback = nil
         let done = onWalkToArrive
