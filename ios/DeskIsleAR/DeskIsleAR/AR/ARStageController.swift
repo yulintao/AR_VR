@@ -5,7 +5,6 @@ import ARKit
 import RealityKit
 import QuartzCore
 
-/// AR 会话的大脑：建场景、跑配置、收网格、管放置与交互。
 /// 仅驱动指尖小光标的高频状态，避免 20fps 指尖坐标变化触发整个 HUD 重绘。
 @MainActor
 final class GestureCursorState: ObservableObject {
@@ -13,6 +12,7 @@ final class GestureCursorState: ObservableObject {
     @Published var pinching: Bool = false
 }
 
+/// AR 会话的大脑：建场景、跑配置、收网格、管放置与交互。
 @MainActor
 final class ARStageController: NSObject, ObservableObject {
 
