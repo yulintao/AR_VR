@@ -6,6 +6,13 @@ import RealityKit
 import QuartzCore
 
 /// AR 会话的大脑：建场景、跑配置、收网格、管放置与交互。
+/// 仅驱动指尖小光标的高频状态，避免 20fps 指尖坐标变化触发整个 HUD 重绘。
+@MainActor
+final class GestureCursorState: ObservableObject {
+    @Published var point: CGPoint?
+    @Published var pinching: Bool = false
+}
+
 @MainActor
 final class ARStageController: NSObject, ObservableObject {
 
@@ -75,11 +82,8 @@ final class ARStageController: NSObject, ObservableObject {
     }
     /// 手势检测状态，给 HUD 显示，便于真机调试坐标映射。
     @Published private(set) var gestureStatus: String = ""
-    /// 检测到的指尖在 ARView 屏幕坐标（左上原点）。HUD 在最上层画一个细小光标，
-    /// 让 3D 菜单浮在手部前方时也能看清指尖位置，不会因为「看不见手指」而觉得识别不准。
-    @Published private(set) var gestureFingertip: CGPoint?
-    /// 当前是否处于捏合瞬间（光标颜色反馈，便于确认捏合已被识别）。
-    @Published private(set) var gesturePinchActive: Bool = false
+    /// 指尖光标独立状态：20fps 更新只重绘小光标，不让整个 StageHUD 跟着重排（省电/控温）。
+    let gestureCursor = GestureCursorState()
     var isScreenshotTestMode: Bool { screenshotTestMode }
 
     /// 本地化状态文案：统一用 %@ 占位符，避免 CVarArg 数字格式差异。
@@ -2145,8 +2149,8 @@ final class ARStageController: NSObject, ObservableObject {
         gestureEnabledPlain = isGesturePlacement
         consecutiveNoHand = 0
         gestureHoverAction = nil
-        gestureFingertip = nil
-        gesturePinchActive = false
+        gestureCursor.point = nil
+        gestureCursor.pinching = false
         menuAutoHideTask?.cancel()
         menuAutoHideTask = nil
         if isGesturePlacement {
@@ -2229,8 +2233,8 @@ final class ARStageController: NSObject, ObservableObject {
                     // 手离开时圆盘定格在最后的落点，方便抬手去捏合 3D 菜单。
                     guard self.consecutiveNoHand >= self.noHandGraceFrames else { return }
                     self.gestureHoverAction = nil
-                    self.gestureFingertip = nil
-                    self.gesturePinchActive = false
+                    self.gestureCursor.point = nil
+                    self.gestureCursor.pinching = false
                     self.gestureMenu.setHighlighted(nil)
                     // 手离开 1.2s 后自动收起菜单，避免抬手做普通手势时还被菜单吞掉。
                     if self.gestureMenu.isVisible, self.menuAutoHideTask == nil {
@@ -2273,8 +2277,8 @@ final class ARStageController: NSObject, ObservableObject {
     ) {
         // 指尖光标始终更新：3D 菜单浮在画面最前、会盖住手本身，
         // 有了屏幕级光标就能看清检测到的指尖到底在哪，不再误以为「识别不准」。
-        gestureFingertip = point
-        gesturePinchActive = pinch
+        gestureCursor.point = point
+        gestureCursor.pinching = pinch
 
         // 1) 菜单已唤出：悬停停留确认后再捏合才执行，避免扫过/抖动误触隔壁按钮。
         if gestureMenu.isVisible {

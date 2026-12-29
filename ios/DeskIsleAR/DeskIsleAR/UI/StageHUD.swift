@@ -236,11 +236,21 @@ struct StageHUD: View {
         // 屏幕级指尖光标画在 HUD 最上层（allowsHitTesting(false) 不影响触摸与相机采集）。
         // 3D 菜单的按钮浮在手的前方，光标让用户始终看得见检测到的指尖，方便对准按钮与落点。
         .overlay {
-            if stage.isGesturePlacement, !stage.isScreenshotTestMode,
-               let tip = stage.gestureFingertip {
-                fingertipCursor(at: tip, pinching: stage.gesturePinchActive)
+            if stage.isGesturePlacement, !stage.isScreenshotTestMode {
+                GestureFingertipCursor(cursor: stage.gestureCursor)
                     .allowsHitTesting(false)
             }
+        }
+    }
+}
+
+/// 独立的指尖光标视图：只订阅 GestureCursorState，20fps 坐标更新不会重排整个 HUD。
+private struct GestureFingertipCursor: View {
+    @ObservedObject var cursor: GestureCursorState
+
+    var body: some View {
+        if let point = cursor.point {
+            fingertipCursor(at: point, pinching: cursor.pinching)
         }
     }
 
@@ -257,7 +267,9 @@ struct StageHUD: View {
         .shadow(color: .black.opacity(0.65), radius: 3)
         .position(x: point.x, y: point.y)
     }
+}
 
+private extension StageHUD {
     // MARK: - 台词（保留 2D 气泡实现作为无 AR 环境降级备用；正常走 AR 3D 嘴边气泡）
 
     private func lineBubble(_ line: String) -> some View {
