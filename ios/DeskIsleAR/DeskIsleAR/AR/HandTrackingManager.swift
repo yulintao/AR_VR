@@ -354,9 +354,9 @@ final class HandTrackingManager {
             if pinchFrames >= pinchRequiredFrames {
                 pinchFrames = 0
                 pinchArmed = false
-                // 冷却从 1.0s 缩到 0.45s：捏合唤出菜单后能更快捏合选按钮，
-                // 连发防护仍由 pinchArmed 迟滞（必须张手超过 releaseThreshold）保证。
-                pinchCooldownUntil = now + 0.45
+                // 冷却 0.22s：两次捏合之间不必等太久；连发防护仍由 pinchArmed 迟滞
+                // （必须张手超过 releaseThreshold 0.52 才能再次捏合）保证，不会误触连发。
+                pinchCooldownUntil = now + 0.22
                 pinchLockUntil = now + pinchLockDuration
                 return true
             }

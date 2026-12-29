@@ -233,6 +233,29 @@ struct StageHUD: View {
             }
             stage.gestureSheetRequest = ""
         }
+        // 屏幕级指尖光标画在 HUD 最上层（allowsHitTesting(false) 不影响触摸与相机采集）。
+        // 3D 菜单的按钮浮在手的前方，光标让用户始终看得见检测到的指尖，方便对准按钮与落点。
+        .overlay {
+            if stage.isGesturePlacement, !stage.isScreenshotTestMode,
+               let tip = stage.gestureFingertip {
+                fingertipCursor(at: tip, pinching: stage.gesturePinchActive)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func fingertipCursor(at point: CGPoint, pinching: Bool) -> some View {
+        let tint: Color = pinching ? .green : .cyan
+        return ZStack {
+            Circle()
+                .stroke(tint.opacity(0.95), lineWidth: 2.5)
+                .frame(width: 26, height: 26)
+            Circle()
+                .fill(pinching ? Color.green.opacity(0.65) : Color.white.opacity(0.9))
+                .frame(width: 6, height: 6)
+        }
+        .shadow(color: .black.opacity(0.65), radius: 3)
+        .position(x: point.x, y: point.y)
     }
 
     // MARK: - 台词（保留 2D 气泡实现作为无 AR 环境降级备用；正常走 AR 3D 嘴边气泡）

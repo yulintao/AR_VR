@@ -122,19 +122,19 @@ final class ARGestureMenu {
     /// 抢走指尖命中、遮挡手部、干扰放置圆盘与人物触碰的手势识别精度。
     /// 宽高比 2.5:1 与标签纹理 360×144 一致，避免中文被拉伸。
     private var buttonWidth: Float { actions.count >= 5 ? 0.098 : 0.112 }
-    private var buttonGap: Float { actions.count >= 5 ? 0.004 : 0.006 }
-    /// 真机菜单整体上移到屏幕上沿，中央和下部完全留给指尖指向/圆盘/人物。
-    private var verticalOffset: Float { actions.count >= 5 ? 0.145 : 0.135 }
-    /// 悬停命中容差（屏幕点）：菜单已上移到屏幕上沿，与中部指尖工作区几何隔离，
-    /// 因此容差放宽到 6pt 让指尖更容易点中按钮，不再因过紧而显得「点不动」。
+    private var buttonGap: Float { actions.count >= 5 ? 0.002 : 0.006 }
+    /// 真机菜单整体上移到屏幕上沿，中央和下部完全留给指尖指向/圆盘/人物；
+    /// 同时避开顶部灵动岛/状态栏，最上方按钮不会被裁掉。
+    private var verticalOffset: Float { actions.count >= 5 ? 0.125 : 0.120 }
+    /// 悬停命中容差（屏幕点）：配合屏幕级指尖光标可见，容差放宽到 6pt 让指尖更容易点中按钮。
     private let hitPadding: CGFloat = 6
-    /// 悬停停留确认帧数：指尖要在同一按钮上稳定停够 2 帧（20fps 下约 100ms）
-    /// 才允许捏合选中，既滤掉单帧扫过误触，又不至于长按才响应。
-    private let dwellRequiredFrames = 2
+    /// 悬停确认帧数：指尖光标已直接可见，命中首帧即可高亮并捏合选中；
+    /// 防抖由 resolveHover 迟滞 + 捏合迟滞共同保证，不再叠加 100ms 停留延迟。
+    private let dwellRequiredFrames = 1
 
     private var buttonHeight: Float {
         switch actions.count {
-        case 5...: return 0.026
+        case 5...: return 0.024
         case 4: return 0.032
         default: return 0.042
         }

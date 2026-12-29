@@ -75,6 +75,12 @@ final class ARStageController: NSObject, ObservableObject {
     }
     /// 手势检测状态，给 HUD 显示，便于真机调试坐标映射。
     @Published private(set) var gestureStatus: String = ""
+    /// 检测到的指尖在 ARView 屏幕坐标（左上原点）。HUD 在最上层画一个细小光标，
+    /// 让 3D 菜单浮在手部前方时也能看清指尖位置，不会因为「看不见手指」而觉得识别不准。
+    @Published private(set) var gestureFingertip: CGPoint?
+    /// 当前是否处于捏合瞬间（光标颜色反馈，便于确认捏合已被识别）。
+    @Published private(set) var gesturePinchActive: Bool = false
+    var isScreenshotTestMode: Bool { screenshotTestMode }
 
     /// 本地化状态文案：统一用 %@ 占位符，避免 CVarArg 数字格式差异。
     private func statusText(_ key: String, _ args: String...) -> String {
@@ -167,8 +173,8 @@ final class ARStageController: NSObject, ObservableObject {
     @Published private(set) var cinemaProgress: Float = 0
     /// 最近一次应用的天气模式，供截图聊天上下文读取。
     private var currentWeatherMode: WeatherService.WeatherMode = .sunny
-    /// 回调线程轻量节流：约 20 fps 投递一次检测任务，跟手且不积压 block。
-    /// 真正节流以 HandTrackingManager 队列内单调时钟为准，两者不再串联叠加延迟。
+    /// 回调线程只做 60fps 上限的轻量节流，真正的 20fps/8fps 检测节流统一由
+    /// HandTrackingManager 队列内单调时钟负责，避免两套 20fps 时钟拍频串联丢帧。
     nonisolated(unsafe) private var lastHandDispatch: TimeInterval = 0
     /// 连续没检出手的帧数：累计几帧才收起圆盘，避免单帧漏检导致闪烁。
     private var consecutiveNoHand = 0
@@ -176,6 +182,8 @@ final class ARStageController: NSObject, ObservableObject {
     /// 3D 菜单刚唤出时的捏合冷却：唤出菜单那一下捏合（以及随后残留的捏合帧）
     /// 不允许立刻选中/收起按钮，避免菜单弹出瞬间误触，提升手势识别准确度。
     private var gestureMenuPinchCooldownUntil: CFTimeInterval = 0
+    /// 手离开后自动收起 3D 菜单，避免下次抬手做普通手势时仍被菜单状态机截获。
+    private var menuAutoHideTask: Task<Void, Never>?
     /// isGesturePlacement 的非隔离镜像，供 ARSession 回调线程读取（避免跨 actor 读）。
     nonisolated(unsafe) private var gestureEnabledPlain = false
     /// ARView 屏幕尺寸镜像，供回调线程做指尖坐标映射，避免跨 actor 读 view。
@@ -2113,9 +2121,11 @@ final class ARStageController: NSObject, ObservableObject {
             gestureMenu.show(in: arView, testMode: screenshotTestMode, actions: actions)
         }
         gestureMenu.setVisible(true)
-        // 唤出后 0.18s 内忽略捏合，避免同一次捏合连发误选按钮；
-        // 比原来的 0.30s 更短，抬手即能选，菜单响应更跟手。
-        gestureMenuPinchCooldownUntil = CACurrentMediaTime() + 0.18
+        menuAutoHideTask?.cancel()
+        menuAutoHideTask = nil
+        // 唤出后 0.10s 内忽略捏合，避免同一次捏合连发误选按钮；
+        // 配合指尖光标可见，抬手即能选，菜单响应更跟手。
+        gestureMenuPinchCooldownUntil = CACurrentMediaTime() + 0.10
         gestureStatus = statusText("gesture.status.menuOpen", who)
         viewDebug = "截图测试 · \(who)唤出 3D 菜单"
     }
@@ -2124,6 +2134,8 @@ final class ARStageController: NSObject, ObservableObject {
     private func hideGestureMenu(reason: String? = nil) {
         gestureMenu.setVisible(false)
         gestureHoverAction = nil
+        menuAutoHideTask?.cancel()
+        menuAutoHideTask = nil
         if let reason { gestureStatus = reason }
     }
 
@@ -2133,6 +2145,10 @@ final class ARStageController: NSObject, ObservableObject {
         gestureEnabledPlain = isGesturePlacement
         consecutiveNoHand = 0
         gestureHoverAction = nil
+        gestureFingertip = nil
+        gesturePinchActive = false
+        menuAutoHideTask?.cancel()
+        menuAutoHideTask = nil
         if isGesturePlacement {
             // 用 ARView 真实 bounds 做指尖坐标映射（makeUIView 时 view.bounds 还是 0）。
             handViewSize = (arView?.bounds.size).map { $0.width > 0 ? $0 : UIScreen.main.bounds.size }
@@ -2191,10 +2207,10 @@ final class ARStageController: NSObject, ObservableObject {
         // 开关没开就直接返回，一帧 Vision 都不跑，零开销。
         guard gestureEnabledPlain else { return }
         // 回调线程只做轻量节流，Vision 检测投递到后台队列，绝不阻塞相机管线。
-        // 20fps 投递（0.050s），与 HandTrackingManager 的 20fps 检测节奏对齐，
-        // 避免两套 15fps 时钟串联叠加导致实际只有 ~10fps 的迟钝感。
+        // 60fps 上限投递，由 HandTrackingManager 队列内单一 20fps/8fps 时钟节流，
+        // 消除两套 20fps 时钟拍频串联造成的实际 ~12fps 迟钝感。
         let now = frame.timestamp
-        guard now - lastHandDispatch >= 0.050 else { return }
+        guard now - lastHandDispatch >= 0.016 else { return }
         lastHandDispatch = now
 
         // 与 ARView 渲染摄像头画面用的是同一个变换，圆盘因此贴合指尖、无系统偏移。
@@ -2213,7 +2229,19 @@ final class ARStageController: NSObject, ObservableObject {
                     // 手离开时圆盘定格在最后的落点，方便抬手去捏合 3D 菜单。
                     guard self.consecutiveNoHand >= self.noHandGraceFrames else { return }
                     self.gestureHoverAction = nil
+                    self.gestureFingertip = nil
+                    self.gesturePinchActive = false
                     self.gestureMenu.setHighlighted(nil)
+                    // 手离开 1.2s 后自动收起菜单，避免抬手做普通手势时还被菜单吞掉。
+                    if self.gestureMenu.isVisible, self.menuAutoHideTask == nil {
+                        self.menuAutoHideTask = Task { @MainActor [weak self] in
+                            try? await Task.sleep(nanoseconds: 1_200_000_000)
+                            guard let self, self.consecutiveNoHand >= self.noHandGraceFrames,
+                                  self.gestureMenu.isVisible else { return }
+                            self.hideGestureMenu()
+                            self.menuAutoHideTask = nil
+                        }
+                    }
                     let text = L10n.tr(self.gestureInteraction == .carrying
                                        ? "gesture.status.handLeftCarry"
                                        : "gesture.status.handLeft")
@@ -2221,6 +2249,8 @@ final class ARStageController: NSObject, ObservableObject {
                     return
                 }
                 self.consecutiveNoHand = 0
+                self.menuAutoHideTask?.cancel()
+                self.menuAutoHideTask = nil
                 // 置信度按 5% 分档，避免数字每帧跳动让 SwiftUI 反复重排。
                 let confidence = Float(min(max(Int(sample.confidence * 20), 0), 20) * 5) / 100.0
                 self.handleGestureSample(
@@ -2241,16 +2271,21 @@ final class ARStageController: NSObject, ObservableObject {
         confidence: Float,
         pinch: Bool
     ) {
+        // 指尖光标始终更新：3D 菜单浮在画面最前、会盖住手本身，
+        // 有了屏幕级光标就能看清检测到的指尖到底在哪，不再误以为「识别不准」。
+        gestureFingertip = point
+        gesturePinchActive = pinch
+
         // 1) 菜单已唤出：悬停停留确认后再捏合才执行，避免扫过/抖动误触隔壁按钮。
         if gestureMenu.isVisible {
             let cooldown = CACurrentMediaTime() < gestureMenuPinchCooldownUntil
             let raw = gestureMenu.hoverAction(at: point, in: arView)
             let settled = gestureMenu.settleHover(raw: raw)
             gestureHoverAction = settled
-            // 指尖不在按钮上时仍让放置圆盘持续跟随指尖，菜单不会冻结手势反馈；
-            // 上方四分之一区域的按钮与中部指尖工作区互不抢占命中。
-            if raw == nil, gestureInteraction == .placement {
-                updateGestureReticle(at: point, hand: hand, confidence: confidence)
+            // 指尖不在按钮上时继续刷新圆盘/搬运/旋转反馈，菜单不再冻结手势状态；
+            // 上方按钮区与中部指尖工作区几何隔离，互不抢占命中。
+            if raw == nil {
+                continueGestureFeedback(at: point, hand: hand, confidence: confidence)
             }
             if let action = settled, !cooldown {
                 gestureStatus = statusText("gesture.status.dwell", hand, action.localizedLabel)
@@ -2481,9 +2516,24 @@ final class ARStageController: NSObject, ObservableObject {
         gestureInteraction = .characterMenu
         gestureMenu.setActions(ARGestureMenu.characterActions, in: arView)
         gestureMenu.setVisible(true)
-        gestureMenuPinchCooldownUntil = CACurrentMediaTime() + 0.18
+        menuAutoHideTask?.cancel()
+        menuAutoHideTask = nil
+        gestureMenuPinchCooldownUntil = CACurrentMediaTime() + 0.10
         gestureStatus = statusText("gesture.status.charActions", gestureHandName)
         viewDebug = "截图测试 · \(gestureHandName)唤出人物动作菜单"
+    }
+
+    /// 菜单显示时，指尖不在按钮上仍持续刷新当前情境的实时反馈
+    /// （搬运跟随 / 旋转移动驱动 / 放置圆盘），避免菜单把普通手势冻结住。
+    private func continueGestureFeedback(at point: CGPoint, hand: String, confidence: Float) {
+        switch gestureInteraction {
+        case .carrying:
+            updateGestureCarry(at: point, hand: hand, confidence: confidence)
+        case .rotating, .moving:
+            applyGestureTransform(at: point, hand: hand)
+        case .placement, .characterMenu:
+            updateGestureReticle(at: point, hand: hand, confidence: confidence)
+        }
     }
 
     /// 圆盘世界落点的自适应平滑增益：微抖时压住（0.68），快移时紧跟（0.96）。
