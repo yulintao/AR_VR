@@ -2275,10 +2275,11 @@ final class ARStageController: NSObject, ObservableObject {
         confidence: Float,
         pinch: Bool
     ) {
-        // 指尖光标始终更新：3D 菜单浮在画面最前、会盖住手本身，
-        // 有了屏幕级光标就能看清检测到的指尖到底在哪，不再误以为「识别不准」。
-        gestureCursor.point = point
+        // 指尖光标与 3D 落点圆盘互斥，同一时刻只显示一个，避免两个圆圈重复：
+        // - 菜单展开 / 搬运 / 旋转移动 / 触碰人物：只留屏幕指尖光标（菜单会盖住手，需要对准按钮）；
+        // - 指向桌面地面准备放置：只留 3D 落点圆盘（显示真实世界落点）。
         gestureCursor.pinching = pinch
+        showOnlyFingertipCursor(at: point)
 
         // 1) 菜单已唤出：悬停停留确认后再捏合才执行，避免扫过/抖动误触隔壁按钮。
         if gestureMenu.isVisible {
@@ -2286,7 +2287,7 @@ final class ARStageController: NSObject, ObservableObject {
             let raw = gestureMenu.hoverAction(at: point, in: arView)
             let settled = gestureMenu.settleHover(raw: raw)
             gestureHoverAction = settled
-            // 指尖不在按钮上时继续刷新圆盘/搬运/旋转反馈，菜单不再冻结手势状态；
+            // 指尖不在按钮上时继续刷新落点/搬运/旋转反馈（不显示圆盘），菜单不再冻结手势状态；
             // 上方按钮区与中部指尖工作区几何隔离，互不抢占命中。
             if raw == nil {
                 continueGestureFeedback(at: point, hand: hand, confidence: confidence)
@@ -2314,6 +2315,9 @@ final class ARStageController: NSObject, ObservableObject {
             lastGesturePoint = point
             return
         }
+
+        // 菜单未展开：默认只显示指尖光标，走到「指向放置面」分支时再切换成 3D 圆盘。
+        showOnlyFingertipCursor(at: point)
 
         // 2) 搬运中：指尖实时带着人物走，再捏合一次落到指尖对准的桌面/地面。
         //    手离开时 carryTarget 定格，人物保持悬停，不丢位置。
@@ -2443,10 +2447,8 @@ final class ARStageController: NSObject, ObservableObject {
         gestureHoverAction = nil
         isPatrolling = false
         if character.isDancing { character.stopDance() }
-        planeScan.showsReticle = true
-        if let worldRoot {
-            planeScan.updateReticle(to: carryTarget, valid: true, in: worldRoot)
-        }
+        // 搬运中只留指尖光标，人物本身即落点反馈，不再叠加 3D 圆盘。
+        planeScan.hideReticle()
         let lifted = SIMD3<Float>(origin.x, origin.y + carryLift, origin.z)
         character.nudge(by: lifted - origin)
         gestureStatus = statusText("gesture.status.pickUp", hand)
@@ -2456,7 +2458,7 @@ final class ARStageController: NSObject, ObservableObject {
     /// 搬运中：指尖命中的桌面/地面就是目标落点；沙滩可见时贴到沙面高度，
     /// 避免人物穿过沙面被截断。落点做自适应平滑，人物与圆盘同步移动。
     private func updateGestureCarry(at point: CGPoint, hand: String, confidence: Float) {
-        guard let worldRoot, var hit = placement.gestureHit(at: point, in: arView) else { return }
+        guard var hit = placement.gestureHit(at: point, in: arView) else { return }
         if isWeatherSceneVisible, let sand = weatherScene.containerWorldPosition {
             hit.y = sand.y
         }
@@ -2471,7 +2473,7 @@ final class ARStageController: NSObject, ObservableObject {
         carryTarget = stable
         gestureCandidate = stable
         gestureHandName = hand
-        planeScan.updateReticle(to: stable, valid: true, in: worldRoot)
+        planeScan.hideReticle()
         if let current = character.worldPosition {
             let desired = SIMD3<Float>(stable.x, stable.y + carryLift, stable.z)
             let delta = desired - current
@@ -2491,6 +2493,7 @@ final class ARStageController: NSObject, ObservableObject {
         }
         lastPlacement = character.worldTransform
         if let worldRoot {
+            gestureCursor.point = nil
             planeScan.updateReticle(to: target, valid: true, in: worldRoot)
         }
         carryOrigin = nil
@@ -2527,8 +2530,14 @@ final class ARStageController: NSObject, ObservableObject {
         viewDebug = "截图测试 · \(gestureHandName)唤出人物动作菜单"
     }
 
+    /// 只显示屏幕指尖光标、隐藏 3D 落点圆盘（菜单/搬运/变换情境）。
+    private func showOnlyFingertipCursor(at point: CGPoint) {
+        planeScan.hideReticle()
+        gestureCursor.point = point
+    }
+
     /// 菜单显示时，指尖不在按钮上仍持续刷新当前情境的实时反馈
-    /// （搬运跟随 / 旋转移动驱动 / 放置圆盘），避免菜单把普通手势冻结住。
+    /// （搬运跟随 / 旋转移动驱动 / 落点锁定），但不显示 3D 圆盘，避免与指尖光标重复。
     private func continueGestureFeedback(at point: CGPoint, hand: String, confidence: Float) {
         switch gestureInteraction {
         case .carrying:
@@ -2536,7 +2545,8 @@ final class ARStageController: NSObject, ObservableObject {
         case .rotating, .moving:
             applyGestureTransform(at: point, hand: hand)
         case .placement, .characterMenu:
-            updateGestureReticle(at: point, hand: hand, confidence: confidence)
+            updateGestureReticle(at: point, hand: hand, confidence: confidence,
+                                 showsReticle: false)
         }
     }
 
@@ -2546,10 +2556,15 @@ final class ARStageController: NSObject, ObservableObject {
         min(max(0.68 + step * 6.0, 0.68), 0.96)
     }
 
-    /// 指尖屏幕坐标 → ARKit 精确落点（已识别平面 → 估算平面 → 虚拟桌面）→ 显示圆盘并锁定落点。
-    /// 地面、桌面都能落点；即使还没扫出平面，圆盘也会跟着指尖走，不会消失。
-    private func updateGestureReticle(at point: CGPoint, hand: String, confidence: Float) {
+    /// 指尖屏幕坐标 → ARKit 精确落点（已识别平面 → 估算平面 → 虚拟桌面）并锁定落点。
+    /// `showsReticle=true` 时只显示 3D 落点圆盘、隐藏指尖光标；
+    /// `showsReticle=false`（菜单展开中）只更新落点与状态，圆盘与光标都不叠加显示。
+    private func updateGestureReticle(at point: CGPoint, hand: String, confidence: Float,
+                                      showsReticle: Bool = true) {
         guard let worldRoot else { return }
+        if showsReticle {
+            gestureCursor.point = nil
+        }
         let hit = placement.gestureHit(at: point, in: arView)
         if let hit {
             // 自适应平滑：大幅换平面/换手立刻跟上，避免圆盘在桌面与地面之间拖一条线；
@@ -2562,12 +2577,20 @@ final class ARStageController: NSObject, ObservableObject {
                 stable = hit
             }
             smoothedReticle = stable
-            planeScan.updateReticle(to: stable, valid: true, in: worldRoot)
+            if showsReticle {
+                planeScan.updateReticle(to: stable, valid: true, in: worldRoot)
+            } else {
+                planeScan.hideReticle()
+            }
             gestureCandidate = stable
             gestureHandName = hand
             gestureStatus = statusText("gesture.status.aimPoint", hand, "\(Int(confidence * 100))%")
         } else {
-            planeScan.updateReticle(to: nil, valid: false, in: worldRoot)
+            if showsReticle {
+                planeScan.updateReticle(to: nil, valid: false, in: worldRoot)
+            } else {
+                planeScan.hideReticle()
+            }
             gestureCandidate = nil
             gestureStatus = statusText("gesture.status.scanSurface", hand)
         }
