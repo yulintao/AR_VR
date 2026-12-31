@@ -60,6 +60,8 @@ final class CharacterController {
     private var volumeBaseScale: Float = 1
     /// 截图诊断： USDZ 原始包围盒高度与换算出的缩放，确认 AR 里的真实身高。
     private var debugScaleInfo: String = ""
+    /// 截图诊断：骨骼资产到底加载成功，还是异常回退到了占位体。
+    private var assetDebug: String = "-"
     /// 用户拖拽产生的额外偏航角，叠加在放置时的正面朝向上。
     private var manualYaw: Float = 0
     /// 用户语音/手势调整的角色缩放（挂在 yawPivot 上，不跟骨骼/呼吸/root.scale 抢写）。
@@ -279,9 +281,10 @@ final class CharacterController {
                                 routeIndex, routePoints.count,
                                 isFollowingRoute ? "on" : "off", remain, walkTime)
         }
-        return String(format: "yaw %.0f+%.0f°/q%.0f pos %.3f,%.3f parent=%@ joints=%d(%@) clips=%@ wave=%@ lie=%@ scale[%@]%@",
+        return String(format: "yaw %.0f+%.0f°/q%.0f pos %.3f,%.3f parent=%@ joints=%d(%@) clips=%@ animN=%d asset=%@ wave=%@ lie=%@ scale[%@]%@",
                       front, manual, pivotAngle, pos.x, pos.y, parent,
                       animator.jointCount, animator.walkDebug, clips,
+                      root?.availableAnimations.count ?? -1, assetDebug,
                       isWaving ? "on" : "off", isLying ? "lie" : "-", debugScaleInfo, routeState)
     }
 
@@ -376,9 +379,13 @@ final class CharacterController {
             isVolume = true
             Task {
                 do {
+                    self.assetDebug = "loading"
                     let entity = try await Entity.load(contentsOf: rigged)
+                    self.assetDebug = "ok"
                     self.attach(entity, to: anchorEntity, targetHeight: targetHeight, isPlaceholder: false)
                 } catch {
+                    self.assetDebug = "fail:\(error.localizedDescription)"
+                    print("[Character] 骨骼资产加载失败：\(error)")
                     let fallback = PlaceholderFigure.build()
                     self.attach(fallback, to: anchorEntity, targetHeight: targetHeight, isPlaceholder: true)
                 }
@@ -1599,7 +1606,9 @@ final class CharacterController {
             ? bounds.extents.y
             : 1.0
         let scale = targetHeight / rawHeight
-        debugScaleInfo = String(format: "raw=%.2f scale=%.4f target=%.2f", rawHeight, scale, targetHeight)
+        debugScaleInfo = String(format: "raw=%.3f scale=%.4f target=%.2f bounds=%.2fx%.2fx%.2f",
+                                rawHeight, scale, targetHeight,
+                                bounds.extents.x, bounds.extents.y, bounds.extents.z)
         if isBillboard, let view = billboardViews[currentViewName] {
             // 立牌：高度按包围盒缩到目标身高，宽度单独按贴图宽高比给
             billboardBaseScale = scale

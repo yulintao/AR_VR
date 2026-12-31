@@ -302,6 +302,7 @@ def add_mesh(stage, parent_path, name, material, verts, faces, normals,
     binding = UsdSkel.BindingAPI.Apply(mesh.GetPrim())
     binding.CreateSkeletonRel().SetTargets([skeleton_rel])
     binding.CreateAnimationSourceRel().SetTargets([animation_rel])
+    binding.CreateGeomBindTransformAttr(Gf.Matrix4d(1.0))
 
     idx, wts = bind_weights(name, verts)
     # UsdSkel 标准写法是 int[]/float[] + elementSize=4 + vertex 插值。
@@ -596,9 +597,10 @@ def export(stage, out_path):
     if os.path.exists(out_path):
         os.remove(out_path)
     with tempfile.TemporaryDirectory() as td:
-        usda = os.path.join(td, "desk_companion.usda")
-        stage.GetRootLayer().Export(usda)
-        if not UsdUtils.CreateNewUsdzPackage(usda, out_path):
+        # 二进制 usdc 根层比文本 usda 更贴近 Apple 工具链产物，兼容性更稳。
+        usdc = os.path.join(td, "desk_companion.usdc")
+        stage.GetRootLayer().Export(usdc)
+        if not UsdUtils.CreateNewUsdzPackage(usdc, out_path):
             raise RuntimeError("CreateNewUsdzPackage 失败")
 
 
