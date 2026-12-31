@@ -959,7 +959,7 @@ final class CharacterController {
     private var touchYawOffset: Float = 0
     /// 牵手时的轻微侧倾。
     private var touchTiltBase: Float = 0
-    private enum TouchImpulse { case headPat, poke }
+    private enum TouchImpulse: Equatable { case headPat, poke }
     private var touchImpulseKind: TouchImpulse?
     private var touchImpulseStartedAt: CFTimeInterval = 0
     /// place() 传入的放置偏航角，attach() 建好 yawPivot 后一次性写入。

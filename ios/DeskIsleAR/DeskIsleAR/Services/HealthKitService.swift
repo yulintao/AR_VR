@@ -54,7 +54,7 @@ final class HealthKitService: ObservableObject {
             HKQuantityType(.flightsClimbed),
             HKQuantityType(.restingHeartRate),
             HKQuantityType(.heartRateVariabilitySDNN),
-            HKQuantityType(.mindfulSession),
+            HKCategoryType(.mindfulSession),
             HKWorkoutType(),
         ]
     }
@@ -117,10 +117,10 @@ final class HealthKitService: ObservableObject {
         let wk = await workout
 
         var next = HealthSnapshot()
-        next.steps = Int(s.rounded())
-        next.distanceMeters = d
-        next.flightsClimbed = Int(f.rounded())
-        next.activeEnergyKcal = e
+        next.steps = Int((s ?? 0).rounded())
+        next.distanceMeters = d ?? 0
+        next.flightsClimbed = Int((f ?? 0).rounded())
+        next.activeEnergyKcal = e ?? 0
         next.heartRateBPM = hr
         next.restingHeartRateBPM = rhr
         next.hrvSDNN = v

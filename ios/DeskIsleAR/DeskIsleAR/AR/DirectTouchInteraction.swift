@@ -147,13 +147,18 @@ final class DirectTouchController {
         let pxPerMeterY = abs(pUp.y - p0.y) / 0.10
         let pxPerMeterX = abs(pRight.x - p0.x) / 0.10
         guard pxPerMeterX > 1, pxPerMeterY > 1 else { return nil }
-        let dx = (fingertip.x - p0.x) / pxPerMeterX
-        let dy = (p0.y - fingertip.y) / pxPerMeterY
-        let base = characterCenter + right * dx + up * dy - forward * towardCameraOffset
+        let dx = Float((fingertip.x - p0.x) / pxPerMeterX)
+        let dy = Float((p0.y - fingertip.y) / pxPerMeterY)
+        let offsetX = right * dx
+        let offsetY = up * dy
+        let towardCamera = forward * towardCameraOffset
+        let base = characterCenter + offsetX + offsetY - towardCamera
         guard let p1 = arView.project(base) else { return base }
-        let ex = (fingertip.x - p1.x) / pxPerMeterX
-        let ey = (p1.y - fingertip.y) / pxPerMeterY
-        return base + right * ex + up * ey
+        let ex = Float((fingertip.x - p1.x) / pxPerMeterX)
+        let ey = Float((p1.y - fingertip.y) / pxPerMeterY)
+        let correctionX = right * ex
+        let correctionY = up * ey
+        return base + correctionX + correctionY
     }
 
     // MARK: - 主流程

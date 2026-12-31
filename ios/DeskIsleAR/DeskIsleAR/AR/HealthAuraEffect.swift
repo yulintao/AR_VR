@@ -39,7 +39,7 @@ final class HealthAuraEffect {
         case .breathing:
             tint = UIColor(red: 0.52, green: 0.82, blue: 0.96, alpha: 1)
         case .energy:
-            tint = UIColor(red: 1.0, green: 0.78 + warmth * 0.12, blue: 0.52, alpha: 1)
+            tint = UIColor(red: 1.0, green: 0.78 + CGFloat(warmth) * 0.12, blue: 0.52, alpha: 1)
         case .milestone:
             tint = UIColor(red: 0.79, green: 0.85, blue: 0.93, alpha: 1)
         case .off:
