@@ -63,6 +63,12 @@ BONE_SPEC = [
 ]
 BONE_NAMES = [b[0] for b in BONE_SPEC]
 BONE_INDEX = {name: i for i, name in enumerate(BONE_NAMES)}
+# UsdSkel 用关节 token 里的 "/" 表达父子层级；只写裸名字会让 24 根骨
+# 全部变成顶层兄弟，动画时各关节只按自己的局部平移摆放、整副骨架散架。
+JOINT_PATHS = []
+for _name, _parent, _a, _b in BONE_SPEC:
+    JOINT_PATHS.append(_name if _parent is None
+                       else f"{JOINT_PATHS[BONE_INDEX[_parent]]}/{_name}")
 
 
 def scale_point(p):
@@ -280,7 +286,8 @@ def make_material(stage, path, color, roughness, metallic):
     return mat
 
 
-def add_mesh(stage, parent_path, name, material, verts, faces, normals, skeleton_rel):
+def add_mesh(stage, parent_path, name, material, verts, faces, normals,
+             skeleton_rel, animation_rel):
     path = Sdf.Path(parent_path).AppendChild(name)
     mesh = UsdGeom.Mesh.Define(stage, path)
     mesh.CreatePointsAttr(Vt.Vec3fArray([Gf.Vec3f(*v) for v in verts]))
@@ -291,12 +298,21 @@ def add_mesh(stage, parent_path, name, material, verts, faces, normals, skeleton
     mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
     mesh.CreateExtentAttr(UsdGeom.PointBased.ComputeExtent(
         Vt.Vec3fArray([Gf.Vec3f(*v) for v in verts])))
+
+    binding = UsdSkel.BindingAPI.Apply(mesh.GetPrim())
+    binding.CreateSkeletonRel().SetTargets([skeleton_rel])
+    binding.CreateAnimationSourceRel().SetTargets([animation_rel])
+
     idx, wts = bind_weights(name, verts)
-    mesh.GetPrim().CreateAttribute("primvars:skel:jointIndices", Sdf.ValueTypeNames.IntArray).Set(Vt.IntArray(idx))
-    mesh.GetPrim().CreateAttribute("primvars:skel:jointWeights", Sdf.ValueTypeNames.FloatArray).Set(Vt.FloatArray(wts))
-    mesh.GetPrim().CreateAttribute("primvars:skel:skinningMethod", Sdf.ValueTypeNames.Token).Set("classicLinear")
-    mesh.GetPrim().CreateAttribute("primvars:skel:geomBindTransform", Sdf.ValueTypeNames.Matrix4d).Set(Gf.Matrix4d(1.0))
-    mesh.GetPrim().CreateRelationship("skel:skeleton").SetTargets([skeleton_rel])
+    # UsdSkel 标准写法是 int[]/float[] + elementSize=4 + vertex 插值。
+    # 不能写成 int4[]：BindingAPI 内置属性是 int[]，同名 int4[] 会被遮蔽。
+    pv = UsdGeom.PrimvarsAPI(mesh.GetPrim())
+    ji = pv.CreatePrimvar("skel:jointIndices", Sdf.ValueTypeNames.IntArray,
+                          UsdGeom.Tokens.vertex, 4)
+    jw = pv.CreatePrimvar("skel:jointWeights", Sdf.ValueTypeNames.FloatArray,
+                          UsdGeom.Tokens.vertex, 4)
+    ji.GetAttr().Set(Vt.IntArray(idx))
+    jw.GetAttr().Set(Vt.FloatArray(wts))
     UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
     return path
 
@@ -358,7 +374,7 @@ def build_parts():
 def build_skeleton(stage, root_path):
     skel_path = Sdf.Path(root_path).AppendChild("CompanionSkeleton")
     skel = UsdSkel.Skeleton.Define(stage, skel_path)
-    joint_names = Vt.TokenArray(BONE_NAMES)
+    joint_names = Vt.TokenArray(JOINT_PATHS)
     skel.CreateJointsAttr(joint_names)
 
     bind = []
@@ -373,8 +389,6 @@ def build_skeleton(stage, root_path):
             rest.append(bind[BONE_INDEX[parent]].GetInverse() * m)
     skel.CreateBindTransformsAttr(Vt.Matrix4dArray(bind))
     skel.CreateRestTransformsAttr(Vt.Matrix4dArray(rest))
-    skel.GetPrim().CreateAttribute("primvars:skel:geomBindTransform",
-                                   Sdf.ValueTypeNames.Matrix4d).Set(Gf.Matrix4d(1.0))
     return skel_path, bind, rest
 
 
@@ -535,28 +549,44 @@ def pose_for_frame(frame, name):
     return (rx, ry, rz), (tx, ty, tz)
 
 
-def build_animation(stage, skel_path):
-    anim_path = Sdf.Path(skel_path).AppendChild("DeskIsleAnimation")
+def build_animation(stage, skel_path, rig_path, rest):
+    anim_path = Sdf.Path(rig_path).AppendChild("DeskIsleAnimation")
     anim = UsdSkel.Animation.Define(stage, anim_path)
-    anim.CreateJointsAttr(Vt.TokenArray(BONE_NAMES))
+    anim.CreateJointsAttr(Vt.TokenArray(JOINT_PATHS))
 
-    translations = anim.CreateTranslationsAttr()
-    rotations = anim.CreateRotationsAttr()
-    scales = anim.CreateScalesAttr(Vt.Vec3hArray())
+    # UsdSkel 的 translations 是关节的局部平移（替换 restTransforms 里的平移），
+    # 不是增量。之前所有非 hips 关节都写 0，会把整副骨架塌到父关节原点。
+    rest_trans = [m.ExtractTranslation() for m in rest]
+    all_trans, all_rot = [], []
+    for frame in range(1, FRAMES + 1):
+        frame_trans, frame_rot = [], []
+        for index, name in enumerate(BONE_NAMES):
+            (rx, ry, rz), (tx, ty, tz) = pose_for_frame(frame, name)
+            rt = rest_trans[index]
+            frame_trans.append(Gf.Vec3f(float(rt[0]) + tx,
+                                        float(rt[1]) + ty,
+                                        float(rt[2]) + tz))
+            frame_rot.append(quat_xyz(rx, ry, rz))
+        all_trans.append(Vt.Vec3fArray(frame_trans))
+        all_rot.append(Vt.QuatfArray(frame_rot))
+
+    translations = anim.CreateTranslationsAttr(all_trans[0])
+    rotations = anim.CreateRotationsAttr(all_rot[0])
     scale_one = Gf.Vec3h(1.0, 1.0, 1.0)
     one_scales = Vt.Vec3hArray([scale_one] * len(BONE_NAMES))
-    for frame in range(1, FRAMES + 1):
+    scales = anim.CreateScalesAttr(one_scales)
+    for index, frame in enumerate(range(1, FRAMES + 1)):
         tc = Usd.TimeCode(float(frame))
-        frame_trans = []
-        frame_rot = []
-        for name in BONE_NAMES:
-            (rx, ry, rz), (tx, ty, tz) = pose_for_frame(frame, name)
-            frame_trans.append(Gf.Vec3f(tx, ty, tz))
-            frame_rot.append(quat_xyz(rx, ry, rz))
-        translations.Set(Vt.Vec3fArray(frame_trans), tc)
-        rotations.Set(Vt.QuatfArray(frame_rot), tc)
+        translations.Set(all_trans[index], tc)
+        rotations.Set(all_rot[index], tc)
         scales.Set(one_scales, tc)
+
+    # Skeleton 与 SkelRoot 都挂 animationSource，蒙皮网格也显式引用同一条剪辑。
+    # RealityKit 从 SkelRoot 收集剪辑；只绑在 Skeleton 子节点上会被忽略。
     UsdSkel.BindingAPI.Apply(stage.GetPrimAtPath(skel_path)).CreateAnimationSourceRel().SetTargets([anim_path])
+    root_binding = UsdSkel.BindingAPI.Apply(stage.GetPrimAtPath(rig_path))
+    root_binding.CreateSkeletonRel().SetTargets([skel_path])
+    root_binding.CreateAnimationSourceRel().SetTargets([anim_path])
     return anim_path
 
 
@@ -581,25 +611,34 @@ def main():
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
     stage.SetFramesPerSecond(FPS)
+    stage.SetTimeCodesPerSecond(FPS)
+    stage.SetStartTimeCode(1.0)
+    stage.SetEndTimeCode(float(FRAMES))
 
-    root = UsdGeom.Xform.Define(stage, "/DeskIsleCompanion")
+    # 默认根 prim 必须是 SkelRoot：RealityKit 只从 SkelRoot 下收集骨骼动画，
+    # 外层再包一层普通 Xform 会导致整份资产没有 availableAnimations。
+    root = UsdSkel.Root.Define(stage, "/DeskIsleCompanion")
     stage.SetDefaultPrim(root.GetPrim())
-    rig = UsdSkel.Root.Define(stage, "/DeskIsleCompanion/Rig")
+    root_path = str(root.GetPath())
 
-    skel_path, _, _ = build_skeleton(stage, str(rig.GetPath()))
-    build_animation(stage, skel_path)
+    skel_path, _, rest = build_skeleton(stage, root_path)
+    anim_path = build_animation(stage, skel_path, root_path, rest)
 
     parts = build_parts()
     for name, (color, roughness, metallic) in MATERIALS.items():
         mat = make_material(stage, f"/DeskIsleCompanion/Materials/{name}",
                             color, roughness, metallic)
         verts, faces, normals = parts[name]
-        add_mesh(stage, str(rig.GetPath()), f"Companion{name}", mat,
-                 verts, faces, normals, skel_path)
+        add_mesh(stage, root_path, f"Companion{name}", mat,
+                 verts, faces, normals, skel_path, anim_path)
 
     export(stage, args.out)
     reopened = Usd.Stage.Open(args.out)
-    assert reopened and reopened.GetPrimAtPath("/DeskIsleCompanion/Rig/CompanionSkeleton").IsValid()
+    assert reopened and reopened.GetPrimAtPath("/DeskIsleCompanion/CompanionSkeleton").IsValid()
+    assert reopened.GetDefaultPrim().IsA(UsdSkel.Root), "默认根 prim 必须是 SkelRoot"
+    assert reopened.GetStartTimeCode() == 1.0 and reopened.GetEndTimeCode() == FRAMES, "舞台时间范围丢失"
+    skel = UsdSkel.Skeleton(reopened.GetPrimAtPath("/DeskIsleCompanion/CompanionSkeleton"))
+    assert "/" in skel.GetJointsAttr().Get()[1], "关节 token 必须带父子路径"
     print(f"generated {args.out} ({os.path.getsize(args.out) / 1024:.1f} KB), {FRAMES} frames @ {FPS:g} fps")
 
 
