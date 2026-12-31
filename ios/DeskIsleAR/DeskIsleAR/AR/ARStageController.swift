@@ -3801,19 +3801,20 @@ final class ARStageController: NSObject, ObservableObject {
     private func applyHealthState(_ state: HealthCharacterState) {
         character.applyHealthState(state)
         healthAura.updateAppearance(state)
-        let warmth = state.lightWarmth
-        stageKeyLight?.light.color = UIColor(
-            red: 1.0,
-            green: 0.90 + warmth * 0.08,
-            blue: 1.0 - warmth * 0.30
-        )
-        stageKeyLight?.light.intensity = 1500 + warmth * 500
-        stageFillLight?.light.color = UIColor(
-            red: 0.80 + warmth * 0.18,
-            green: 0.88 + warmth * 0.06,
-            blue: 1.0 - warmth * 0.22
-        )
-        stageFillLight?.light.intensity = 600 + warmth * 300
+        let warmth = CGFloat(state.lightWarmth)
+        let keyGreen: CGFloat = 0.90 + warmth * 0.08
+        let keyBlue: CGFloat = 1.0 - warmth * 0.30
+        let keyColor = UIColor(red: 1.0, green: keyGreen, blue: keyBlue, alpha: 1.0)
+        stageKeyLight?.light.color = keyColor
+        let keyIntensity: Float = 1500 + Float(warmth) * 500
+        stageKeyLight?.light.intensity = keyIntensity
+        let fillRed: CGFloat = 0.80 + warmth * 0.18
+        let fillGreen: CGFloat = 0.88 + warmth * 0.06
+        let fillBlue: CGFloat = 1.0 - warmth * 0.22
+        let fillColor = UIColor(red: fillRed, green: fillGreen, blue: fillBlue, alpha: 1.0)
+        stageFillLight?.light.color = fillColor
+        let fillIntensity: Float = 600 + Float(warmth) * 300
+        stageFillLight?.light.intensity = fillIntensity
     }
 
     /// 在角色脚下显示健康光环；未放置角色或没有 ARView 时静默跳过。
