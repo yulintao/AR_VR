@@ -32,9 +32,11 @@ targets:
       - package: MediaPipe
         product: MediaPipeTasksVision
     entitlements:
-      com.apple.developer.healthkit: true
+      path: Resources/DeskIsleAR.entitlements
+      properties:
+        com.apple.developer.healthkit: true
     info:
-      path: Resources/Info.plist
+      path: DeskIsleAR/Info.plist
       properties:
         CFBundleDisplayName: 初心小岛
         CFBundleName: 初心小岛
