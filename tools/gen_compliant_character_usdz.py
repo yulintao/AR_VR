@@ -122,19 +122,20 @@ def tube_y(r_bottom, r_top, height, center=(0, 0, 0), segments=24,
         normals.append(normalize((math.cos(theta), slope, math.sin(theta))))
     for i in range(segments):
         a, b = i, (i + 1) % segments
-        faces.append((a, b, segments + b, segments + a))
+        # 绕序与法线一致：底环 i → 顶环 i → 顶环 i+1 → 底环 i+1，外法线朝外。
+        faces.append((a, segments + a, segments + b, b))
     if cap_bottom:
         idx = len(verts)
         verts.append((center[0], y0, center[2]))
         normals.append((0.0, -1.0, 0.0))
         for i in range(segments):
-            faces.append((i, idx, (i + 1) % segments))
+            faces.append((i, (i + 1) % segments, idx))
     if cap_top:
         idx = len(verts)
         verts.append((center[0], y1, center[2]))
         normals.append((0.0, 1.0, 0.0))
         for i in range(segments):
-            faces.append((segments + i, segments + (i + 1) % segments, idx))
+            faces.append((segments + i, idx, segments + (i + 1) % segments))
     return verts, faces, normals
 
 
@@ -166,8 +167,9 @@ def box(w, h, d, center=(0, 0, 0)):
         (cx - hx, cy + hy, cz - hz), (cx + hx, cy + hy, cz - hz),
         (cx + hx, cy + hy, cz + hz), (cx - hx, cy + hy, cz + hz),
     ]
-    faces = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4),
-             (3, 7, 6, 2), (0, 4, 7, 3), (1, 2, 6, 5)]
+    # 绕序与 n_list 的外法线一致；原来六面全部反了，盒子会被背面剔除。
+    faces = [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1),
+             (3, 2, 6, 7), (0, 3, 7, 4), (1, 5, 6, 2)]
     n_list = [(0, -1, 0), (0, 1, 0), (0, 0, -1),
               (0, 0, 1), (-1, 0, 0), (1, 0, 0)]
     out_v, out_n = [], []
@@ -175,7 +177,10 @@ def box(w, h, d, center=(0, 0, 0)):
         for i in f:
             out_v.append(corners[i])
             out_n.append(n)
-    return out_v, [(i,) for i in range(len(out_v))], out_n
+    # 每个面 4 个独立顶点，面索引必须按 4 个一组输出；
+    # 之前误写成每顶点一个 1 顶点面，faceVertexCounts 出现 1，RealityKit 直接拒绝资产。
+    out_f = [(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 3) for i in range(len(faces))]
+    return out_v, out_f, out_n
 
 
 def merge_primitives(primitives):
@@ -641,6 +646,24 @@ def main():
     assert reopened.GetStartTimeCode() == 1.0 and reopened.GetEndTimeCode() == FRAMES, "舞台时间范围丢失"
     skel = UsdSkel.Skeleton(reopened.GetPrimAtPath("/DeskIsleCompanion/CompanionSkeleton"))
     assert "/" in skel.GetJointsAttr().Get()[1], "关节 token 必须带父子路径"
+    for prim in reopened.Traverse():
+        if not prim.IsA(UsdGeom.Mesh):
+            continue
+        mesh = UsdGeom.Mesh(prim)
+        counts = mesh.GetFaceVertexCountsAttr().Get() or []
+        points = mesh.GetPointsAttr().Get() or []
+        indices = mesh.GetFaceVertexIndicesAttr().Get() or []
+        normals = mesh.GetNormalsAttr().Get() or []
+        assert counts and min(counts) >= 3, f"{prim.GetPath()} 存在少于 3 顶点的非法面"
+        cursor = 0
+        for count in counts:
+            face = indices[cursor:cursor + count]
+            cursor += count
+            a, b, c = points[face[0]], points[face[1]], points[face[2]]
+            face_normal = (b - a).GetCross(c - a)
+            vertex_normal = normals[face[0]] + normals[face[1]] + normals[face[2]]
+            if face_normal.GetLength() > 1e-12:
+                assert face_normal.GetDot(vertex_normal) >= 0, f"{prim.GetPath()} 面绕序与法线相反"
     print(f"generated {args.out} ({os.path.getsize(args.out) / 1024:.1f} KB), {FRAMES} frames @ {FPS:g} fps")
 
 
