@@ -541,7 +541,11 @@ final class DeskIsleARUITests: XCTestCase {
     }
 
     private func capture(_ name: String, _ element: XCUIElement) {
-        let png = element.screenshot().pngRepresentation
+        // 模拟器在 ARView 持续渲染时偶发 element.screenshot() 请求超时（30s），
+        // 直接抓主屏幕并先等一小段渲染稳定时间，避免整条 UI 测试被一次截图抖动打断。
+        _ = element
+        Thread.sleep(forTimeInterval: 0.25)
+        let png = XCUIScreen.main.screenshot().pngRepresentation
         let dir = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"]
             ?? NSHomeDirectory() + "/Desktop/DeskIsleAR-screenshots"
         let url = URL(fileURLWithPath: dir)
