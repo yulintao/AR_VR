@@ -160,7 +160,7 @@ final class DirectTouchController {
 
     /// 每帧由已节流的手部检测结果驱动（约 20fps）。
     func handle(
-        sample: HandSample,
+        sample: HandTrackingManager.HandSample,
         pinch: Bool,
         in arView: ARView,
         character: CharacterController,
