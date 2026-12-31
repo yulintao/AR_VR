@@ -7,11 +7,21 @@
 <plist version="1.0">
 <dict>
 	<key>NSCameraUsageDescription</key>
-	<string>用于在相机画面中叠加 3D 角色。画面只在本机处理，不会上传。</string>
+	<string>用于在相机画面中叠加 3D 角色与手势识别（画面只在本机处理）；使用「拍照造角色」或「截图聊天」时，仅将拍摄的照片发送给你在设置中配置的服务地址。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>选择一张照片生成 3D 角色；所选照片会发送给你在设置中配置的服务地址。</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>只用于向 api.open-meteo.com 查询大致位置附近的天气预报；坐标仅用于本次请求，不保存、不用于其他用途。</string>
+	<key>NSLocationDefaultAccuracyReduced</key>
+	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>用语音操控 AR 人物；语音优先在本机识别，不上传。</string>
+	<string>用语音操控 AR 人物。支持端侧识别的设备全程本机处理；不支持时系统语音识别可能处理你的语音，App 不保存音频。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>把你说的话转成文字，再交给 iPhone 端侧 AI 解析成人物动作。</string>
+	<string>把你说的话转成文字，再解析成人物动作。优先本机识别；不支持本机识别时可能由 Apple 语音识别服务处理，App 不保存音频。</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>读取步数、活动能量、睡眠、站立小时、心率用于让桌面角色同步你的作息与活力并提醒久坐起身；数据仅在本机使用，不上传、不写入健康库。</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>arkit</string>

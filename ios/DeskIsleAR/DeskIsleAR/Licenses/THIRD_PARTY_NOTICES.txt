@@ -1,0 +1,25 @@
+DeskIsleAR / 初心小岛 — Third-Party Notices
+==========================================
+
+This app bundles or links the following third-party components.
+Full license text: APACHE-2.0.txt (included in this bundle).
+
+1. Depth Anything V2 Small (Core ML / DepthAnythingV2SmallF16.mlpackage)
+   Copyright (c) 2024 Depth Anything V2 contributors
+   Source: https://github.com/DepthAnything/Depth-Anything-V2
+   License: Apache License 2.0
+   Note: Only the "Small" variant is used; base/large variants (CC-BY-NC) are not included.
+
+2. MediaPipe Tasks Vision (Swift package, MediaPipeTasksVision)
+   Copyright (c) Google LLC
+   Source: https://github.com/google-ai-edge/mediapipe
+   License: Apache License 2.0
+   Bundled model: hand_landmarker.task
+   Copyright (c) Google LLC / MediaPipe contributors
+   Source: https://huggingface.co/litert-community/MediaPipe-HandLandmarker-Full
+   License: Apache License 2.0
+
+3. OpenUSD (usd-core, build-time asset generation only)
+   Copyright (c) Pixar Animation Studios / OpenUSD contributors
+   Source: https://github.com/PixarAnimationStudios/OpenUSD
+   License: Apache License 2.0

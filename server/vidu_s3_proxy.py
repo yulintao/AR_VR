@@ -16,7 +16,10 @@ iOS 端配置（Info.plist 或启动环境变量）：
     ViduS3ProxyBaseURL = http://<your-host>:8787
     ScreenshotChatEndpoint = http://<your-host>:8787/api/screenshot/chat
 
-生产环境请加 HTTPS 与鉴权，不要裸奔公网。
+生产环境请加 HTTPS 反代，并设置：
+    export DESKAISLE_API_TOKEN="<随机令牌>"          # 非本机访问强制 Bearer 鉴权
+    export DESKAISLE_ALLOWED_ORIGINS="https://..."   # 可选 CORS 白名单，默认不跨域放行
+    export DESKAISLE_MAX_UPLOAD_MB=20                # 截图请求体上限
 """
 
 import argparse
@@ -27,6 +30,8 @@ import re
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import common as sec
 
 VIDU_API_KEY = os.environ.get("VIDU_API_KEY", "")
 VIDU_HOST = os.environ.get("VIDU_HOST", "api.vidu.cn").strip("/")
@@ -122,24 +127,43 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         print("[vidu-proxy]", self.address_string(), fmt % args)
 
+    def cors(self):
+        for key, val in sec.cors_headers(self.headers.get("Origin")).items():
+            self.send_header(key, val)
+
     def send_json(self, code: int, obj: dict):
         data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.cors()
         self.end_headers()
         self.wfile.write(data)
 
+    def check_access(self) -> bool:
+        ok, reason = sec.authorize(
+            self.headers.get("Authorization"),
+            self.headers.get("X-DeskIsle-Token"),
+            self.client_address[0] if self.client_address else None,
+        )
+        if not ok:
+            self.send_json(401, {"error": reason})
+        return ok
+
     def do_OPTIONS(self):
         self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.cors()
+        self.send_header("Access-Control-Allow-Methods", "POST, GET, DELETE, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-DeskIsle-Token")
         self.end_headers()
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length", "0"))
+        if not self.check_access():
+            return
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if length > sec.max_upload_bytes():
+            self.send_json(413, {"error": "请求体超过大小限制"})
+            return
         body = self.rfile.read(length) if length else b""
         try:
             if self.path == "/api/vidu/s3/session":

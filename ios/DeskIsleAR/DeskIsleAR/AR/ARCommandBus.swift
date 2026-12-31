@@ -34,6 +34,11 @@ enum ARStageCommand: String, CaseIterable {
     case scanPlace = "扫描放置"
     case cinematic = "开始运镜"
     case stopCinematic = "停止运镜"
+    // Apple Health 融合（状态/事件/对话三条路径共用）
+    case healthSummary = "健康状态"
+    case restReminder = "起身提醒"
+    case celebrateWorkout = "运动庆祝"
+    case calmDown = "静一静"
 
     /// 中 / 英 / 日 / 韩口语关键词，供无 Apple Intelligence 的设备做本地兜底解析。
     /// 长串优先匹配（见 `parseKeywords`），所以「停止跳舞」不会被「跳舞」吃掉，
@@ -93,6 +98,18 @@ enum ARStageCommand: String, CaseIterable {
                                  "cinematic", "camera move", "シネマティック", "운경", "카메라 무빙"]
         case .stopCinematic: return ["停止运镜", "关闭运镜", "别运镜", "不要运镜",
                                      "stop cinematic", "シネマティック停止", "시네마틱 정지"]
+        case .healthSummary: return ["健康状态", "今天怎么样", "今日状态", "走了多少步", "睡眠怎么样",
+                                     "health status", "step count", "how are you today",
+                                     "健康状態", "歩数", "調子", "건강 상태", "걸음 수", "오늘 어때"]
+        case .restReminder: return ["起身提醒", "起来活动", "久坐提醒", "站起来",
+                                    "stand up", "sit less", "take a break",
+                                    "立ち上がり", "立って", "일어나기", "오래 앉아"]
+        case .celebrateWorkout: return ["运动庆祝", "庆祝一下", "练完了", "运动完成",
+                                        "workout done", "celebrate", "good run",
+                                        "運動完了", "お祝い", "운동 완료", "축하"]
+        case .calmDown: return ["静一静", "陪我放松", "呼吸一下", "放松一下",
+                                "calm down", "breathe with me", "relax",
+                                "落ち着く", "呼吸", "リラックス", "진정", "호흡", "편안"]
         }
     }
 }
@@ -167,7 +184,8 @@ nonisolated enum ARVoiceBridge {
     /// Siri 听写的一句话：生成角色回应后走对话通道，让 AR 里角色嘴边出气泡。
     static func ask(_ utterance: String, source: String = "Siri") {
         Task { @MainActor in
-            let reply = ARConversationService.reply(for: utterance, source: source)
+            let reply = ARConversationService.reply(
+                for: utterance, source: source, snapshot: HealthKitService.shared.snapshot)
             // 能听懂的语句同时执行对应动作，对话与动作一体完成。
             if let command = ARCommandBus.parseKeywords(utterance) {
                 ARCommandBus.shared.dispatch(command, source: source)

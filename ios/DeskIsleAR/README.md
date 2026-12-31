@@ -1,6 +1,6 @@
 # Desk Isle AR · 摄像头 + ARKit + LiDAR 空间叠加模块
 
-把 3D 角色（本期为「银月」风格的银发仙侠少女）以**真实米制尺寸**叠加到现实桌面，并让真实物体（水杯、键盘、同事）正确遮挡她。
+把原创 3D 桌面角色「小月」以**真实米制尺寸**叠加到现实桌面，并让真实物体（水杯、键盘、同事）正确遮挡她。
 
 - 相机：`ARView` + `ARWorldTrackingConfiguration`
 - 空间：平面检测 + `ARWorldMap` 可持久化锚点
@@ -30,7 +30,7 @@ DeskIsleAR/
 ## 跑起来
 
 1. 安装 XcodeGen（`brew install xcodegen`），在 `ios/DeskIsleAR` 下执行 `xcodegen generate`，打开生成的 `.xcodeproj`；或手工新建 iOS App（SwiftUI + RealityKit）把 `DeskIsleAR/` 目录拖进工程，Bundle ID 任填，部署目标 **iOS 17.0**。
-2. 把 `Resources/Info.plist` 里的 `NSCameraUsageDescription` 合并进工程 Info（文案已写好：不上传画面）。
+2. 把 `Resources/Info.plist` 里新增的权限键合并进工程 Info（文案已按实际网络行为写清；ATS 仅放开局域网明文，其余强制 HTTPS）。
 3. 真机运行（**模拟器没有 AR 能力**）。推荐 iPhone 12 Pro 及以上（有 LiDAR）。
 4. 首次进入对准桌面，等引导浮层消失后点桌面任意处放置角色；长按地面可重新放置，双击角色触发台词。
 
@@ -54,6 +54,27 @@ DeskIsleAR/
 
 部件按名字模糊匹配：`head` / `hair` / `sleeveL` / `sleeveR` / `skirt` / `torso`。
 USDZ 里只要 bone 名带这些关键字就能被驱动，不用额外改模型。
+
+## 伸手直接触摸（默认开启）
+
+角色放置后，不用进 2D 菜单、也不用先开「手势放置」模式：把手伸进镜头就能直接和她互动。
+
+| 动作 | 触发 | 角色反馈 |
+|---|---|---|
+| 视线跟随 | 指尖靠近角色 | 头/身体轻微转向指尖（±24°），手离开自动回正 |
+| 摸头 | 指尖停在头顶 60ms | 低头点头 + 粉色 3D 接触光点与涟漪 + 轻触觉 + 嘴边气泡 |
+| 轻戳 | 指尖较快划过脸/身体 | 后仰回弹 + 青色涟漪 + 中等触觉 + 气泡 |
+| 挥手 | 手掌左右摆动 | 播挥手帧段回应 + 气泡 |
+| 牵手 | 指尖停在身侧手部区并捏合/停留 | 金色持续光点 + 轻微侧倾与视线跟随 |
+
+实现分布在 `AR/DirectTouchInteraction.swift`（分区判定、3D 接触光点、状态机）、
+`CharacterController` 的 `setTouchGaze` / `playHeadPat` / `playPoke`、
+`ARStageController` 的 `handleDirectTouch`。光点放在角色前方、贴合指尖屏幕位置，
+形成「真实手指 → 接触光点 → 虚拟角色」的层次；材质关闭深度写入，避免被角色网格盖住。
+
+与原有「手势放置」模式可同时开启：捏合仍然走 3D 菜单与取放/搬运链路，互不抢占。
+角色未放置或用户关闭「伸手直接触摸」时，完全不跑 Vision 检测；长时间无手自动降到 8fps 省电。
+手部关键点与触摸事件只在本机处理，不上传、不存储（见 `docs/隐私政策.md`）。
 
 底部「走动」按钮控制巡逻：半径 7.5 cm、18 秒一圈，朝向切线方向，看起来像在桌上踱步而不是滑动。走太远会掉下桌子，所以半径是收着的。
 
@@ -82,15 +103,23 @@ USDZ 里只要 bone 名带这些关键字就能被驱动，不用额外改模型
 - 把水杯移到角色前面，角色下半身被正确切断，没有「漂浮贴纸」感。
 - 连续放置 5 次，成功率 ≥ 80%；单次会话 ≤ 3 分钟无降频。
 
-## 版权提醒
+## 版权与默认角色资产
 
-银月是《凡人修仙传》的角色，本模块只做**风格参考**：银白长发、清冷气质、月白长裙。商用需自行取得授权，不要直接使用官方立绘、动画或游戏模型资源。灰模与生成的概念图仅作开发占位。
+默认角色 `Content/desk_companion.usdz`（约 1.1 MB）由 `tools/gen_compliant_character_usdz.py` 完全程序化原创生成：几何、材质、24 关节 UsdSkel 骨架与 676 帧动作（走路 / 舞蹈 / 挥手 / 躺平）均在脚本内生成，不含任何第三方模型、贴图或动作数据，可随 App 自由分发。帧段与 `CharacterController` 对齐，替换时同步改 `YinYueProfile.riggedModelName` 与 `.github/workflows/ios-build.yml` 的资产断言。
 
-**当前 `Content/yinyue_animated.usdz`（89.9 MB）是 miHoYo 素材派生物**：源模型为「安娜丝塔夏」，模型提供 miHoYo、改造 观海，原 readme 明确「请勿二次配布、请勿用于商业用途」。因此它**只能用于本地真机调试与内部演示，禁止随 App 上架、分发或公开分发 IPA**。要发布必须先替换该资产（可用 CC0 的 MakeHuman 底座自制，或换商用授权的角色），替换时同步改 `YinYueProfile.riggedModelName` 与 `.github/workflows/ios-build.yml` 里的资产断言。
+此前仅限自用的 miHoYo 派生 USDZ 已从 App Bundle 移除，CI 也加入了禁止它进入 bundle 的断言。全部素材的逐条出处与授权结论见 `docs/素材授权清单.md`。
 
-全部素材的逐条出处与授权结论见 `docs/素材授权清单.md`。
 ## 角色呈现模式
 
-`CharacterController.renderMode` 默认 `.billboard`：用 `Content/yinyue_billboard.png` 做始终面向相机的立牌，观感接近参考动画；改成 `.mesh` 则加载 `Content/yinyue.usdz` 体块模型，有真实体积但只是代理资产。
+`CharacterController` 默认加载 `YinYueProfile.riggedModelName` 指向的 `desk_companion.usdz`（带 UsdSkel 骨骼与 676 帧动画的实体模型）；无骨骼资产时退回 `PlaceholderFigure` 程序化占位。
 
-立牌是平面，走到正侧方会看出是卡片；体块模型能配合 LiDAR 遮挡体现厚度。按场景取舍，代码里切换一行即可。
+## Apple Health 融合（只读、本机）
+
+主菜单「健康同步」由用户主动开启，才请求 HealthKit 最小读取权限（步数、活动能量、睡眠、站立小时、心率）；扩展类型（距离、爬楼、静息心率、HRV、正念、体能训练）默认不申请，未授权时按空数据静默降级。
+
+- `Services/HealthKitService.swift`：单例 `HKHealthStore` + 异步查询描述符，产出 `HealthSnapshot`。
+- `Services/HealthStateResolver.swift`：把快照换算成主观状态（精神/活力/平稳/疲惫/需要休息）与巡逻节奏、呼吸周期、灯光暖度，并做当日去重的一次性事件（久坐起身、运动庆祝、步数里程碑、放松陪伴、夜间休息）。
+- 三条融合路径均复用现有能力：状态驱动 `CharacterController.applyHealthState` / `CharacterAnimator` / 主光色温；事件驱动 `ARCommandBus` 新增「健康状态 / 起身提醒 / 运动庆祝 / 静一静」四条指令；对话驱动 `ARConversationService` 的健康问答。
+- `AR/HealthAuraEffect.swift` 提供 3D 地面光环：正念/夜间休息按呼吸周期伸缩、运动完成暖色扩散、步数里程碑一次性脉冲；久坐提醒会先转向用户再挥手。
+- 合规边界：仅用于本机陪伴与习惯提醒，不做诊断或异常告警；不写回 HealthKit、不进 iCloud、不参与截图聊天 / 照片生成 / 天气服务或诊断日志；权限文案见 `NSHealthShareUsageDescription`，隐私清单见 `PrivacyInfo.xcprivacy`，隐私政策见 `docs/隐私政策.md`（上架前需将其发布为公开 HTTPS 链接并填入 App Store Connect）。
+

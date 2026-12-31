@@ -1,17 +1,17 @@
 import Foundation
 import SwiftUI
 
-/// 「银月」的角色配置。
+/// 默认桌面角色「小月」的配置。
 ///
-/// 只做风格参考：银白长发、月白广袖、清冷寡言的语气。没有官方素材授权，
-/// 因此模型走自建低模，文件名、骨骼动画、朝向都集中在这里，方便替换。
+/// 角色几何、材质、骨骼与动画全部由 `tools/gen_compliant_character_usdz.py`
+/// 程序化原创生成，不含任何第三方 IP 素材，可随 App 自由分发。
+/// 文件名、骨骼动画、朝向都集中在这里，方便替换成用户自己生成的角色。
 enum YinYueProfile {
 
     static var displayName: String { L10n.tr("profile.name") }
     static let modelName = "yinyue"
-    /// 银月的真骨骼资产：CI 里用 Meshy 真网格 + 重做后的干净贴图，
-    /// 生成带 UsdSkel 骨骼与待机动画的 USDZ。这是默认的 3D 角色。
-    static let riggedModelName = "yinyue_animated"
+    /// 原创程序化骨骼资产：带 UsdSkel 骨架与 676 帧动画的 USDZ，默认 3D 角色。
+    static let riggedModelName = "desk_companion"
     static let useRiggedAsset = true
 
     /// 体积模型：从正/侧/背三张立绘反推厚度生成的封闭网格。

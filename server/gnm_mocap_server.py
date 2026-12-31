@@ -22,6 +22,13 @@ Start:
       --blender "/c/Program Files/Blender Foundation/Blender 5.3/blender.exe"
 
 Dependencies: pip install fastapi uvicorn python-multipart
+
+Security (see server/common.py):
+  DESKAISLE_API_TOKEN       required for non-loopback clients (Bearer token)
+  DESKAISLE_ALLOWED_ORIGINS optional CORS allowlist (none by default)
+  DESKAISLE_JOB_TTL         job/video retention in seconds (default 3600)
+  DESKAISLE_MAX_UPLOAD_MB   upload size limit (default 50)
+  DELETE /mocap/jobs/{id}   delete a job and its uploaded video immediately
 """
 
 from __future__ import annotations
@@ -35,8 +42,10 @@ import time
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+
+import common as sec
 
 ROOT = Path(__file__).resolve().parent.parent
 WORK = Path(os.environ.get("GNM_MOCAP_WORK", ROOT / "server" / "jobs" / "mocap"))
@@ -45,11 +54,37 @@ WORK.mkdir(parents=True, exist_ok=True)
 app = FastAPI(title="gnm-mocap")
 JOBS: dict[str, dict] = {}
 LOCK = threading.Lock()
+LAST_PURGE = 0.0
 CONFIG = {
     "gnm_python": sys.executable,
     "blender": "blender",
     "fps": 25.0,
 }
+
+
+def require_access(request: Request,
+                   authorization: str | None = Header(default=None),
+                   x_deskisle_token: str | None = Header(default=None,
+                                                         alias="X-DeskIsle-Token")) -> None:
+    ok, reason = sec.authorize(authorization, x_deskisle_token,
+                               request.client.host if request.client else None)
+    if not ok:
+        raise HTTPException(status_code=401, detail=reason)
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    global LAST_PURGE
+    now = time.time()
+    if now - LAST_PURGE > 300:
+        sec.purge_expired_jobs(WORK, JOBS, LOCK)
+        LAST_PURGE = now
+    if request.method == "OPTIONS":
+        return JSONResponse({}, status_code=204, headers=sec.cors_headers(
+            request.headers.get("origin")))
+    response = await call_next(request)
+    response.headers.update(sec.cors_headers(request.headers.get("origin")))
+    return response
 
 
 def set_job(job_id: str, **fields) -> None:
@@ -106,23 +141,28 @@ def run_pipeline(job_id: str, video: Path, demo: bool) -> None:
         set_job(job_id, state="failed", error=str(exc)[:400])
 
 
-@app.post("/mocap")
+@app.post("/mocap", dependencies=[Depends(require_access)])
 async def mocap(
     video: UploadFile = File(...),
     demo: int = Form(0),
 ) -> dict:
+    data = await video.read()
+    if len(data) > sec.max_upload_bytes():
+        raise HTTPException(status_code=413, detail="视频超过大小限制")
     job_id = uuid.uuid4().hex[:12]
     jd = WORK / job_id
     jd.mkdir(parents=True, exist_ok=True)
     path = jd / "input.mp4"
-    path.write_bytes(await video.read())
+    path.write_bytes(data)
     set_job(job_id, state="queued", progress="排队中", created=time.time())
     threading.Thread(target=run_pipeline, args=(job_id, path, bool(demo)), daemon=True).start()
     return {"job_id": job_id}
 
 
-@app.get("/mocap/jobs/{job_id}")
+@app.get("/mocap/jobs/{job_id}", dependencies=[Depends(require_access)])
 def status(job_id: str) -> dict:
+    if not sec.valid_job_id(job_id):
+        raise HTTPException(status_code=404, detail="没有这个任务")
     with LOCK:
         job = JOBS.get(job_id)
     if not job:
@@ -130,9 +170,20 @@ def status(job_id: str) -> dict:
     return job
 
 
-@app.get("/mocap/models/{name}")
+@app.delete("/mocap/jobs/{job_id}", dependencies=[Depends(require_access)])
+def delete_job_endpoint(job_id: str) -> dict:
+    if not sec.delete_job(WORK, JOBS, LOCK, job_id):
+        raise HTTPException(status_code=404, detail="没有这个任务")
+    return {"deleted": job_id}
+
+
+@app.get("/mocap/models/{name}", dependencies=[Depends(require_access)])
 def model(name: str):
-    job_id = name.replace(".usdz", "")
+    if not name.endswith(".usdz"):
+        raise HTTPException(status_code=404, detail="模型还没生成好")
+    job_id = name[:-len(".usdz")]
+    if not sec.valid_job_id(job_id):
+        raise HTTPException(status_code=404, detail="模型还没生成好")
     path = WORK / job_id / "character.usdz"
     if not path.exists():
         raise HTTPException(status_code=404, detail="模型还没生成好")
@@ -141,7 +192,7 @@ def model(name: str):
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8001)
     ap.add_argument("--gnm-python", default=os.environ.get("GNM_PYTHON", sys.executable),
                     help="Python interpreter with google-gnm installed")

@@ -105,17 +105,21 @@ jobs:
         run: |
           set -euo pipefail
           APP=$(find build-device/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
-          test -f "$APP/yinyue_animated.usdz" || { echo "yinyue_animated.usdz 没有进 bundle"; find "$APP" -maxdepth 1; exit 1; }
+          test -f "$APP/desk_companion.usdz" || { echo "desk_companion.usdz 没有进 bundle"; find "$APP" -maxdepth 1; exit 1; }
+          ! test -f "$APP/yinyue_animated.usdz" || { echo "仅限自用的第三方资产进入了 bundle"; exit 1; }
           test -f "$APP/weather_diorama.usdz" || { echo "weather_diorama.usdz 没有进 bundle"; find "$APP" -maxdepth 1; exit 1; }
           test -d "$APP/DepthAnythingV2SmallF16.mlmodelc" || { echo "深度模型没有编译进 bundle"; ls "$APP" | head -40; exit 1; }
           test -f "$APP/hand_landmarker.task" || { echo "MediaPipe 手势模型没有进 bundle"; ls "$APP" | head -40; exit 1; }
           test -f "$APP/logo.png" || { echo "logo 没有进 bundle"; ls "$APP" | head -40; exit 1; }
           test -f "$APP/Assets.car" || { echo "AppIcon 没有编译进 bundle"; ls "$APP" | head -40; exit 1; }
+          test -f "$APP/PrivacyInfo.xcprivacy" || { echo "隐私清单没有进 bundle"; ls "$APP" | head -40; exit 1; }
+          { test -f "$APP/APACHE-2.0.txt" || test -f "$APP/Licenses/APACHE-2.0.txt"; } || { echo "Apache-2.0 许可证声明没有进 bundle"; exit 1; }
+          { test -f "$APP/THIRD_PARTY_NOTICES.txt" || test -f "$APP/Licenses/THIRD_PARTY_NOTICES.txt"; } || { echo "第三方声明没有进 bundle"; exit 1; }
           for LANG in Base zh-Hans en ja ko; do
             test -f "$APP/$LANG.lproj/Localizable.strings" || { echo "$LANG.lproj/Localizable.strings 没有进 bundle"; ls "$APP" | head -40; exit 1; }
           done
-          echo "logo + AppIcon + 5 套本地化 .lproj 已进 bundle"
-          ls -lh "$APP/yinyue_animated.usdz" "$APP/weather_diorama.usdz" "$APP/logo.png" "$APP/Assets.car"
+          echo "logo + AppIcon + 隐私清单 + 5 套本地化 .lproj 已进 bundle"
+          ls -lh "$APP/desk_companion.usdz" "$APP/weather_diorama.usdz" "$APP/logo.png" "$APP/Assets.car"
           du -sh "$APP"
 
       - name: Package unsigned device IPA
@@ -281,7 +285,9 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath build-device \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | tee build-device.log | tail -80
           APP=$(find build-device/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
-          test -f "$APP/yinyue_animated.usdz" || { echo "yinyue_animated.usdz 没有进 bundle"; exit 1; }
+          test -f "$APP/desk_companion.usdz" || { echo "desk_companion.usdz 没有进 bundle"; exit 1; }
+          test -f "$APP/PrivacyInfo.xcprivacy" || { echo "隐私清单没有进 bundle"; exit 1; }
+          { test -f "$APP/APACHE-2.0.txt" || test -f "$APP/Licenses/APACHE-2.0.txt"; } || { echo "Apache-2.0 许可证声明没有进 bundle"; exit 1; }
           for LANG in Base zh-Hans en ja ko; do
             test -f "$APP/$LANG.lproj/Localizable.strings" || { echo "$LANG.lproj/Localizable.strings 没有进 bundle"; exit 1; }
           done

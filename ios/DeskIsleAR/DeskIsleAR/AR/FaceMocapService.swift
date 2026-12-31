@@ -4,7 +4,7 @@ import UIKit
 /// "录一段自拍视频 → GNM 面部动捕 → 烘焙成会动的角色 USDZ" 的客户端。
 ///
 /// 服务端跑 Google GNM Prediction（头部姿态 + 68 个 OpenXR 表情），映射到
-/// 安娜丝塔夏的 62 个 MMD 表情，再把 IRIS OUT 舞步一起烘焙进 USDZ。手机端只
+/// 角色的面部表情，再把舞步一起烘焙进 USDZ。手机端只
 /// 负责上传视频、轮询、下载，和 `PhotoCharacterService` 是同一套流程。
 ///
 /// 服务端见仓库 `server/gnm_mocap_server.py`。
@@ -41,6 +41,8 @@ final class FaceMocapService: ObservableObject {
     @Published private(set) var stage: Stage = .idle
 
     static let endpointKey = "gnm.mocap.endpoint"
+    /// 自建服务可选 Bearer Token（与 server/common.py 的 DESKAISLE_API_TOKEN 对应）。
+    static let tokenKey = "deskaisle.api.token"
 
     var endpoint: String {
         get { UserDefaults.standard.string(forKey: Self.endpointKey) ?? "http://192.168.1.10:8001" }
@@ -84,6 +86,7 @@ final class FaceMocapService: ObservableObject {
         request.httpMethod = "POST"
         let boundary = "Boundary-\(UUID().uuidString)"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        applyAuth(&request)
 
         var body = Data()
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
@@ -111,6 +114,7 @@ final class FaceMocapService: ObservableObject {
             try await Task.sleep(nanoseconds: 2_000_000_000)
             var request = URLRequest(url: base.appendingPathComponent("mocap/jobs/\(jobID)"))
             request.timeoutInterval = 30
+            applyAuth(&request)
             let (data, response) = try await session.data(for: request)
             try check(response)
             guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
@@ -131,17 +135,21 @@ final class FaceMocapService: ObservableObject {
     }
 
     private func download(_ url: URL, fileName: String) async throws -> URL {
-        let (tmp, response) = try await session.download(from: url)
+        var request = URLRequest(url: url)
+        applyAuth(&request)
+        let (data, response) = try await session.data(for: request)
         try check(response)
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Mocap", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let target = dir.appendingPathComponent(fileName)
-        if FileManager.default.fileExists(atPath: target.path) {
-            try FileManager.default.removeItem(at: target)
-        }
-        try FileManager.default.moveItem(at: tmp, to: target)
+        try data.write(to: target, options: .atomic)
         return target
+    }
+
+    private func applyAuth(_ request: inout URLRequest) {
+        guard let token = UserDefaults.standard.string(forKey: Self.tokenKey), !token.isEmpty else { return }
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     }
 
     private func check(_ response: URLResponse) throws {

@@ -484,6 +484,23 @@ final class DeskIsleARUITests: XCTestCase {
         capture("11f-cinematic-beach", window)
         app.buttons["test.cinematicToggle"].tap()
         Thread.sleep(forTimeInterval: 0.3)
+
+        // Apple Health 融合自检：注入活力/疲惫两份模拟快照，核对角色巡逻节奏与一次性事件映射。
+        app.buttons["test.health"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        let healthDebug = app.staticTexts["test.debug"].label
+        XCTAssertTrue(healthDebug.contains("健康自检通过"),
+                      "健康指标融合自检未通过：\(healthDebug)")
+
+        // 直接触摸自检：伸手摸头/轻戳/挥手/牵手、视线跟随与 3D 接触光点全链路。
+        app.buttons["test.directTouch"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        let touchDebug = app.staticTexts["test.debug"].label
+        XCTAssertTrue(touchDebug.contains("直接触摸自检通过"),
+                      "直接触摸互动自检未通过：\(touchDebug)")
+        XCTAssertTrue(app.staticTexts["directTouch.status"].exists,
+                      "默认应开启直接触摸并展示状态提示")
+        capture("11g-direct-touch", window)
     }
 
     /// 所有操作都收进主页面唯一的菜单里：先展开菜单，点条目，再确认菜单已收起。

@@ -1,6 +1,6 @@
 import Foundation
 
-/// 把 Siri / AI 听写到的自然语言变成安娜丝塔夏的一句回应。
+/// 把 Siri / AI 听写到的自然语言变成小月的一句回应。
 ///
 /// 这里刻意用确定性的本地规则而不是联网服务：
 /// - Siri 短语触发后要立刻出气泡，不能有网络延迟；
@@ -9,8 +9,10 @@ import Foundation
 /// - 回应与闲聊关键词都走 `L10n`，支持简体中文 / 英文 / 日文 / 韩文。
 enum ARConversationService {
 
-    /// 生成一句角色的回应。命令类语句给简短确认，闲聊走角色台词。
-    static func reply(for utterance: String, source: String = "Siri") -> String {
+    /// 生成一句角色的回应。命令类语句给简短确认，闲聊走角色台词；
+    /// 健康问答只在用户主动询问时读取本机快照，绝不拼入任何网络请求。
+    static func reply(for utterance: String, source: String = "Siri",
+                      snapshot: HealthSnapshot? = nil) -> String {
         let trimmed = utterance.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return L10n.tr("reply.default") }
 
@@ -19,6 +21,30 @@ enum ARConversationService {
         }
 
         let lower = trimmed.lowercased()
+        // 健康问答：命中后再检查快照，无授权/无数据时统一给"还没有同步"的简短回应。
+        if containsAny(lower, ["步数", "走了多少", "多少步", "步了", "step", "歩数", "걸음"]) {
+            guard let snap = snapshot, snap.hasData else { return L10n.tr("health.chat.noData") }
+            return String(format: L10n.tr("health.chat.steps"), snap.steps)
+        }
+        if containsAny(lower, ["睡眠", "睡了", "睡得", "sleep", "眠", "수면"]) {
+            guard let snap = snapshot, let hours = snap.sleepHours else { return L10n.tr("health.chat.noData") }
+            return String(format: L10n.tr("health.chat.sleep"), String(format: "%.1f", hours))
+        }
+        if containsAny(lower, ["心率", "心跳", "heart rate", "脉搏", "脈", "심박"]) {
+            guard let snap = snapshot, let bpm = snap.heartRateBPM else { return L10n.tr("health.chat.noData") }
+            return String(format: L10n.tr("health.chat.heart"), Int(bpm.rounded()))
+        }
+        if containsAny(lower, ["卡路里", "消耗", "活动能量", "calorie", "energy", "カロリー", "칼로리"]) {
+            guard let snap = snapshot, snap.hasData else { return L10n.tr("health.chat.noData") }
+            return String(format: L10n.tr("health.chat.energy"), Int(snap.activeEnergyKcal.rounded()))
+        }
+        // 只用明确的健康措辞，避免截走「今天天气怎么样」等既有闲聊。
+        if containsAny(lower, ["健康", "身体状态", "今天的状态", "我的状态", "状态如何",
+                               "health status", "調子", "건강 상태"]) {
+            guard let snap = snapshot, snap.hasData else { return L10n.tr("health.chat.noData") }
+            let state = HealthStateResolver.resolve(snap)
+            return L10n.tr(state.statusKey)
+        }
         if Self.containsAny(lower, [
             "你好", "hi", "hello", "こんにちは", "こんばんは", "안녕", "하이"
         ]) {
@@ -104,6 +130,10 @@ enum ARConversationService {
         case .scanPlace: return L10n.tr("reply.scanPlace")
         case .cinematic: return L10n.tr("reply.cinematic")
         case .stopCinematic: return L10n.tr("reply.stopCinematic")
+        case .healthSummary: return L10n.tr("reply.healthSummary")
+        case .restReminder: return L10n.tr("reply.restReminder")
+        case .celebrateWorkout: return L10n.tr("reply.celebrateWorkout")
+        case .calmDown: return L10n.tr("reply.calmDown")
         }
     }
 }

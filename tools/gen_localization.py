@@ -15,34 +15,40 @@ INFOPLIST = {
         "ko": "데스크 아일랜드",
     },
     "NSCameraUsageDescription": {
-        "zh-Hans": "用于在相机画面中叠加 3D 角色，以及拍一张照片生成新角色。照片只会发到你配置的自建服务。",
-        "en": "Used to overlay the 3D character on the camera view and to take a photo for generating a new character. Photos are only sent to your own configured service.",
-        "ja": "カメラ映像に3Dキャラクターを重ねて表示し、写真から新しいキャラクターを生成するために使用します。写真は設定したご自身のサーバーにのみ送信されます。",
-        "ko": "카메라 화면에 3D 캐릭터를 겹쳐 표시하고 사진으로 새 캐릭터를 생성하는 데 사용됩니다. 사진은 직접 설정한 서버로만 전송됩니다.",
+        "zh-Hans": "用于在相机画面中叠加 3D 角色与手势识别（画面只在本机处理）；使用「拍照造角色」或「截图聊天」时，仅将拍摄的照片发送给你在设置中配置的服务地址。",
+        "en": "Used to overlay the 3D character and hand tracking on the camera view (processed on device). Only when you use Photo to Character or Screenshot Chat is a captured photo sent to the service address you configured in Settings.",
+        "ja": "カメラ映像に3Dキャラクターとハンドトラッキングを重ねて表示します（映像は端末内のみで処理）。「写真で生成」または「スクリーンショット会話」を使った場合のみ、撮影した写真を設定で指定したサーバーへ送信します。",
+        "ko": "카메라 화면에 3D 캐릭터와 손 추적을 겹쳐 표시합니다(화면은 기기 내에서만 처리). '사진으로 생성' 또는 '스크린샷 채팅'을 사용할 때만 촬영한 사진을 설정에서 지정한 서버로 보냅니다.",
     },
     "NSPhotoLibraryUsageDescription": {
-        "zh-Hans": "选择一张照片用来生成 3D 角色。",
-        "en": "Choose a photo to generate a 3D character.",
-        "ja": "3Dキャラクターの生成に使う写真を選択します。",
-        "ko": "3D 캐릭터를 생성할 사진을 선택합니다.",
+        "zh-Hans": "选择一张照片生成 3D 角色；所选照片会发送给你在设置中配置的服务地址。",
+        "en": "Choose a photo to generate a 3D character. The selected photo is sent to the service address you configured in Settings.",
+        "ja": "3Dキャラクターの生成に使う写真を選択します。選択した写真は設定で指定したサーバーへ送信されます。",
+        "ko": "3D 캐릭터를 생성할 사진을 선택합니다. 선택한 사진은 설정에서 지정한 서버로 전송됩니다.",
     },
     "NSLocationWhenInUseUsageDescription": {
-        "zh-Hans": "只用于获取当前位置附近城市的天气预报，不会上传或保存位置。",
-        "en": "Only used to fetch the weather forecast for the city near your current location. Location is never uploaded or stored.",
-        "ja": "現在地付近の都市の天気予報を取得する場合のみ使用し、位置情報はアップロードも保存もしません。",
-        "ko": "현재 위치 근처 도시의 날씨 예보를 가져오는 데만 사용하며, 위치 정보는 업로드하거나 저장하지 않습니다.",
+        "zh-Hans": "只用于向 api.open-meteo.com 查询大致位置附近的天气预报；坐标仅用于本次请求，不保存、不用于其他用途。",
+        "en": "Only used to query api.open-meteo.com for the weather forecast near your approximate location. Coordinates are used for that request only and are never stored or used elsewhere.",
+        "ja": "大まかな現在地付近の天気予報を api.open-meteo.com に照会する場合のみ使用します。座標はそのリクエストのみに使い、保存したり他の目的に使ったりしません。",
+        "ko": "대략적인 현재 위치 근처의 날씨 예보를 api.open-meteo.com에 조회하는 데만 사용합니다. 좌표는 해당 요청에만 사용되며 저장되거나 다른 용도로 쓰이지 않습니다.",
     },
     "NSMicrophoneUsageDescription": {
-        "zh-Hans": "用语音操控 AR 人物；语音优先在本机识别，不上传。",
-        "en": "Used to control the AR character by voice. Recognition runs on device whenever possible and is not uploaded.",
-        "ja": "音声でARキャラクターを操作するために使用します。音声認識は可能な限り端末内で行い、アップロードしません。",
-        "ko": "음성으로 AR 캐릭터를 제어하는 데 사용됩니다. 음성 인식은 가능한 한 기기 내에서 처리되며 업로드되지 않습니다.",
+        "zh-Hans": "用语音操控 AR 人物。支持端侧识别的设备全程本机处理；不支持时系统语音识别可能处理你的语音，App 不保存音频。",
+        "en": "Used to control the AR character by voice. On devices with on-device recognition, audio stays on device; otherwise Apple's speech recognition may process it. The app never stores audio.",
+        "ja": "音声でARキャラクターを操作するために使用します。端末内認識に対応した機種では音声は端末外に出ません。非対応機種ではAppleの音声認識が処理する場合があります。音声は保存しません。",
+        "ko": "음성으로 AR 캐릭터를 제어하는 데 사용됩니다. 기기 내 인식을 지원하는 기기에서는 오디오가 기기 밖으로 나가지 않으며, 미지원 기기에서는 Apple 음성 인식이 처리할 수 있습니다. 앱은 오디오를 저장하지 않습니다.",
     },
     "NSSpeechRecognitionUsageDescription": {
-        "zh-Hans": "把你说的话转成文字，再交给 iPhone 端侧 AI 解析成人物动作。",
-        "en": "Converts your speech to text so the on-device AI can map it to character actions.",
-        "ja": "発話を文字に起こし、端末内AIでキャラクターの動作に変換します。",
-        "ko": "음성을 텍스트로 변환하여 기기 내 AI가 캐릭터 동작으로 해석하도록 합니다.",
+        "zh-Hans": "把你说的话转成文字，再解析成人物动作。优先本机识别；不支持本机识别时可能由 Apple 语音识别服务处理，App 不保存音频。",
+        "en": "Converts your speech to text to map it to character actions. On-device recognition is preferred; on unsupported devices Apple's speech recognition service may process the audio. The app never stores audio.",
+        "ja": "発話を文字に起こしてキャラクターの動作に変換します。端末内認識を優先しますが、非対応機種ではAppleの音声認識サービスが処理する場合があります。音声は保存しません。",
+        "ko": "음성을 텍스트로 변환해 캐릭터 동작으로 해석합니다. 기기 내 인식을 우선 사용하며, 미지원 기기에서는 Apple 음성 인식 서비스가 처리할 수 있습니다. 앱은 오디오를 저장하지 않습니다.",
+    },
+    "NSHealthShareUsageDescription": {
+        "zh-Hans": "读取「步数、活动能量、睡眠、站立小时、心率」用于让桌面角色同步你的作息与活力，并提醒久坐起身；数据仅在本机使用，不上传、不写入健康库。",
+        "en": "Reads step count, active energy, sleep, stand hours and heart rate to sync the desk character's rhythm with your day and nudge you to stand up. Data stays on device, is never uploaded or written back to Health.",
+        "ja": "歩数・活動エネルギー・睡眠・立ち上がり時間・心拍数を読み取り、デスク上のキャラクターのリズムを一日に合わせて変え、長時間の座りっぱなしを知らせます。データは端末内のみで、アップロードもHealthへの書き込みも行いません。",
+        "ko": "걸음 수, 활동 에너지, 수면, 서 있는 시간, 심박수를 읽어 데스크 캐릭터의 리듬을 하루에 맞추고 오래 앉아 있을 때 일어나도록 알려 줍니다. 데이터는 기기 내에서만 사용되며 업로드하거나 Health에 다시 기록하지 않습니다.",
     },
 }
 
@@ -106,6 +112,8 @@ L10N = {
     # --- 菜单状态胶囊 ---
     "status.voiceListening": {"zh-Hans": "语音聆听", "en": "Listening", "ja": "音声入力中", "ko": "음성 듣기"},
     "status.gesturePlace": {"zh-Hans": "手势放置", "en": "Gesture", "ja": "ジェスチャー", "ko": "제스처"},
+    "row.directTouch": {"zh-Hans": "伸手直接触摸", "en": "Direct Hand Touch", "ja": "手で直接タッチ", "ko": "손으로 직접 터치"},
+    "row.disableDirectTouch": {"zh-Hans": "关闭直接触摸", "en": "Turn Off Direct Touch", "ja": "直接タッチをオフ", "ko": "직접 터치 끄기"},
     "status.scanPlace": {"zh-Hans": "扫描放置", "en": "Scanning", "ja": "スキャン中", "ko": "스캔 중"},
     "status.drawRoute": {"zh-Hans": "画路线", "en": "Drawing", "ja": "ルート描画", "ko": "경로 그리기"},
     "status.routeWalk": {"zh-Hans": "沿路线走", "en": "Following", "ja": "ルート歩行", "ko": "경로 이동"},
@@ -158,8 +166,8 @@ L10N = {
 
     # --- 气泡 / 角色台词 ---
     "bubble.you": {"zh-Hans": "你：", "en": "You: ", "ja": "あなた: ", "ko": "나: "},
-    "profile.name": {"zh-Hans": "安娜丝塔夏", "en": "Anastasia", "ja": "アナスタシア", "ko": "아나스타샤"},
-    "profile.origin": {"zh-Hans": "角色：安娜丝塔夏 · 动作：IRIS OUT", "en": "Character: Anastasia · Motion: IRIS OUT", "ja": "キャラクター: アナスタシア · モーション: IRIS OUT", "ko": "캐릭터: 아나스타샤 · 모션: IRIS OUT"},
+    "profile.name": {"zh-Hans": "小月", "en": "Luna", "ja": "ルナ", "ko": "루나"},
+    "profile.origin": {"zh-Hans": "角色：小月 · 原创程序化动作", "en": "Character: Luna · Original procedural motion", "ja": "キャラクター: ルナ · オリジナルモーション", "ko": "캐릭터: 루나 · 오리지널 모션"},
 
     # --- AI 口令面板 ---
     "ai.ready": {"zh-Hans": "端侧 AI 已就绪 · 说一句口令试试", "en": "On-device AI ready · Try a command", "ja": "端末内AI準備完了 · コマンドを試してみて", "ko": "기기 내 AI 준비됨 · 명령을 입력해 보세요"},
@@ -175,7 +183,7 @@ L10N = {
     "photo.take": {"zh-Hans": "拍照", "en": "Take Photo", "ja": "撮影", "ko": "사진 촬영"},
     "photo.library": {"zh-Hans": "从相册选", "en": "Choose from Library", "ja": "アルバムから選択", "ko": "앨범에서 선택"},
     "photo.title": {"zh-Hans": "拍照造角色", "en": "Photo to Character", "ja": "写真でキャラ生成", "ko": "사진으로 캐릭터 생성"},
-    "mocap.desc": {"zh-Hans": "选一段 5–10 秒的正脸视频。服务端用 GNM 拟合头部姿态与 68 个表情，映射到角色后连同 IRIS OUT 舞步一起烘焙成 USDZ。", "en": "Pick a 5–10 s front-facing video. The service fits head pose and 68 expressions via GNM, then bakes them with the IRIS OUT dance into USDZ.", "ja": "5〜10秒の正面動画を選択。サーバーがGNMで頭部姿勢と68表情を推定し、IRIS OUTダンスと一緒にUSDZへ焼き込みます。", "ko": "5~10초 정면 영상을 선택하세요. 서버가 GNM으로 머리 자세와 68개 표정을 추정해 IRIS OUT 춤과 함께 USDZ로 굽습니다."},
+    "mocap.desc": {"zh-Hans": "选一段 5–10 秒的正脸视频。服务端用 GNM 拟合头部姿态与 68 个表情，映射到角色后连同舞步一起烘焙成 USDZ。", "en": "Pick a 5–10 s front-facing video. The service fits head pose and 68 expressions via GNM, then bakes them with the dance into USDZ.", "ja": "5〜10秒の正面動画を選択。サーバーがGNMで頭部姿勢と68表情を推定し、ダンスと一緒にUSDZへ焼き込みます。", "ko": "5~10초 정면 영상을 선택하세요. 서버가 GNM으로 머리 자세와 68개 표정을 추정해 춤과 함께 USDZ로 굽습니다."},
     "mocap.pick": {"zh-Hans": "选一段视频", "en": "Pick a Video", "ja": "動画を選択", "ko": "동영상 선택"},
     "mocap.selected": {"zh-Hans": "已选：%@", "en": "Selected: %@", "ja": "選択中: %@", "ko": "선택됨: %@"},
     "mocap.demo": {"zh-Hans": "演示模式（无需下载 GNM 模型，合成头部运动）", "en": "Demo mode (no GNM model download; synthetic head motion)", "ja": "デモモード（GNMモデル不要・合成頭部運動）", "ko": "데모 모드 (GNM 모델 불필요, 합성 머리 움직임)"},
@@ -208,30 +216,30 @@ L10N = {
     "common.cancel": {"zh-Hans": "取消", "en": "Cancel", "ja": "キャンセル", "ko": "취소"},
 
     # --- Siri / App Intents ---
-    "intent.dance.title": {"zh-Hans": "让安娜丝塔夏跳舞", "en": "Dance with Anastasia", "ja": "アナスタシアにダンスを", "ko": "아나스타샤에게 춤추기"},
-    "intent.dance.desc": {"zh-Hans": "让 AR 里的安娜丝塔夏跳一段 IRIS OUT", "en": "Have Anastasia in AR dance IRIS OUT", "ja": "ARのアナスタシアにIRIS OUTを踊らせる", "ko": "AR의 아나스타샤에게 IRIS OUT 춤을 추게 하기"},
-    "intent.walk.title": {"zh-Hans": "让安娜丝塔夏走动", "en": "Make Anastasia Walk", "ja": "アナスタシアを歩かせる", "ko": "아나스타샤 걷게 하기"},
-    "intent.walk.desc": {"zh-Hans": "切换安娜丝塔夏原地走动", "en": "Toggle Anastasia walking in place", "ja": "アナスタシアのその場歩行を切り替える", "ko": "아나스타샤 제자리 걷기 전환"},
-    "intent.stopWalk.title": {"zh-Hans": "让安娜丝塔夏停下", "en": "Stop Anastasia", "ja": "アナスタシアを止める", "ko": "아나스타샤 멈추기"},
-    "intent.stopWalk.desc": {"zh-Hans": "停止安娜丝塔夏走动", "en": "Stop Anastasia from walking", "ja": "アナスタシアの歩行を止める", "ko": "아나스타샤 걷기 중지"},
-    "intent.rotateLeft.title": {"zh-Hans": "让安娜丝塔夏左转", "en": "Turn Anastasia Left", "ja": "アナスタシアを左へ回す", "ko": "아나스타샤 왼쪽으로 돌리기"},
-    "intent.rotateLeft.desc": {"zh-Hans": "把安娜丝塔夏向左转一点", "en": "Rotate Anastasia slightly left", "ja": "アナスタシアを少し左へ回す", "ko": "아나스타샤를 조금 왼쪽으로 돌리기"},
-    "intent.rotateRight.title": {"zh-Hans": "让安娜丝塔夏右转", "en": "Turn Anastasia Right", "ja": "アナスタシアを右へ回す", "ko": "아나스타샤 오른쪽으로 돌리기"},
-    "intent.rotateRight.desc": {"zh-Hans": "把安娜丝塔夏向右转一点", "en": "Rotate Anastasia slightly right", "ja": "アナスタシアを少し右へ回す", "ko": "아나스타샤를 조금 오른쪽으로 돌리기"},
-    "intent.stopDance.title": {"zh-Hans": "让安娜丝塔夏别跳了", "en": "Stop Anastasia Dancing", "ja": "アナスタシアのダンスを止める", "ko": "아나스타샤 춤 멈추기"},
-    "intent.stopDance.desc": {"zh-Hans": "停止安娜丝塔夏跳舞", "en": "Stop Anastasia from dancing", "ja": "アナスタシアのダンスを止める", "ko": "아나스타샤 춤 중지"},
-    "intent.greet.title": {"zh-Hans": "让安娜丝塔夏打招呼", "en": "Have Anastasia Greet", "ja": "アナスタシアに挨拶させる", "ko": "아나스타샤 인사하게 하기"},
-    "intent.greet.desc": {"zh-Hans": "让安娜丝塔夏挥手打招呼并说话", "en": "Have Anastasia wave and say hello", "ja": "アナスタシアに手を振って挨拶させる", "ko": "아나스타샤가 손을 흔들고 인사하게 하기"},
-    "intent.lookAtMe.title": {"zh-Hans": "让安娜丝塔夏看向我", "en": "Have Anastasia Look at Me", "ja": "アナスタシアにこちらを見させる", "ko": "아나스타샤 나를 보게 하기"},
-    "intent.lookAtMe.desc": {"zh-Hans": "把安娜丝塔夏转到正对镜头", "en": "Turn Anastasia to face the camera", "ja": "アナスタシアをカメラに向ける", "ko": "아나스타샤를 카메라 쪽으로 돌리기"},
-    "intent.turnAround.title": {"zh-Hans": "让安娜丝塔夏转一圈", "en": "Spin Anastasia Around", "ja": "アナスタシアを一回りさせる", "ko": "아나스타샤 한 바퀴 돌리기"},
-    "intent.turnAround.desc": {"zh-Hans": "让安娜丝塔夏平滑旋转一圈", "en": "Smoothly spin Anastasia 360 degrees", "ja": "アナスタシアを滑らかに一回転させる", "ko": "아나스타샤를 부드럽게 한 바퀴 돌리기"},
-    "intent.gesture.title": {"zh-Hans": "开启安娜丝塔夏手势放置", "en": "Toggle Anastasia Gesture Mode", "ja": "アナスタシアのジェスチャー配置を切替", "ko": "아나스타샤 제스처 모드 전환"},
+    "intent.dance.title": {"zh-Hans": "让小月跳舞", "en": "Dance with Luna", "ja": "ルナにダンスを", "ko": "루나에게 춤추기"},
+    "intent.dance.desc": {"zh-Hans": "让 AR 里的小月跳一段舞", "en": "Have Luna in AR dance", "ja": "ARのルナにダンスを踊らせる", "ko": "AR의 루나에게 춤을 추게 하기"},
+    "intent.walk.title": {"zh-Hans": "让小月走动", "en": "Make Luna Walk", "ja": "ルナを歩かせる", "ko": "루나 걷게 하기"},
+    "intent.walk.desc": {"zh-Hans": "切换小月原地走动", "en": "Toggle Luna walking in place", "ja": "ルナのその場歩行を切り替える", "ko": "루나 제자리 걷기 전환"},
+    "intent.stopWalk.title": {"zh-Hans": "让小月停下", "en": "Stop Luna", "ja": "ルナを止める", "ko": "루나 멈추기"},
+    "intent.stopWalk.desc": {"zh-Hans": "停止小月走动", "en": "Stop Luna from walking", "ja": "ルナの歩行を止める", "ko": "루나 걷기 중지"},
+    "intent.rotateLeft.title": {"zh-Hans": "让小月左转", "en": "Turn Luna Left", "ja": "ルナを左へ回す", "ko": "루나 왼쪽으로 돌리기"},
+    "intent.rotateLeft.desc": {"zh-Hans": "把小月向左转一点", "en": "Rotate Luna slightly left", "ja": "ルナを少し左へ回す", "ko": "루나를 조금 왼쪽으로 돌리기"},
+    "intent.rotateRight.title": {"zh-Hans": "让小月右转", "en": "Turn Luna Right", "ja": "ルナを右へ回す", "ko": "루나 오른쪽으로 돌리기"},
+    "intent.rotateRight.desc": {"zh-Hans": "把小月向右转一点", "en": "Rotate Luna slightly right", "ja": "ルナを少し右へ回す", "ko": "루나를 조금 오른쪽으로 돌리기"},
+    "intent.stopDance.title": {"zh-Hans": "让小月别跳了", "en": "Stop Luna Dancing", "ja": "ルナのダンスを止める", "ko": "루나 춤 멈추기"},
+    "intent.stopDance.desc": {"zh-Hans": "停止小月跳舞", "en": "Stop Luna from dancing", "ja": "ルナのダンスを止める", "ko": "루나 춤 중지"},
+    "intent.greet.title": {"zh-Hans": "让小月打招呼", "en": "Have Luna Greet", "ja": "ルナに挨拶させる", "ko": "루나 인사하게 하기"},
+    "intent.greet.desc": {"zh-Hans": "让小月挥手打招呼并说话", "en": "Have Luna wave and say hello", "ja": "ルナに手を振って挨拶させる", "ko": "루나가 손을 흔들고 인사하게 하기"},
+    "intent.lookAtMe.title": {"zh-Hans": "让小月看向我", "en": "Have Luna Look at Me", "ja": "ルナにこちらを見させる", "ko": "루나 나를 보게 하기"},
+    "intent.lookAtMe.desc": {"zh-Hans": "把小月转到正对镜头", "en": "Turn Luna to face the camera", "ja": "ルナをカメラに向ける", "ko": "루나를 카메라 쪽으로 돌리기"},
+    "intent.turnAround.title": {"zh-Hans": "让小月转一圈", "en": "Spin Luna Around", "ja": "ルナを一回りさせる", "ko": "루나 한 바퀴 돌리기"},
+    "intent.turnAround.desc": {"zh-Hans": "让小月平滑旋转一圈", "en": "Smoothly spin Luna 360 degrees", "ja": "ルナを滑らかに一回転させる", "ko": "루나를 부드럽게 한 바퀴 돌리기"},
+    "intent.gesture.title": {"zh-Hans": "开启小月手势放置", "en": "Toggle Luna Gesture Mode", "ja": "ルナのジェスチャー配置を切替", "ko": "루나 제스처 모드 전환"},
     "intent.gesture.desc": {"zh-Hans": "打开或关闭 AR 手势交互", "en": "Turn AR hand-gesture interaction on or off", "ja": "ARジェスチャー操作のオン/オフ", "ko": "AR 제스처 상호작용 켜기/끄기"},
     "intent.reset.title": {"zh-Hans": "重置初心小岛", "en": "Reset DeskIsle", "ja": "デスクアイランドをリセット", "ko": "데스크 아일랜드 초기화"},
     "intent.reset.desc": {"zh-Hans": "重置 AR 场景", "en": "Reset the AR scene", "ja": "ARシーンをリセット", "ko": "AR 장면 초기화"},
-    "intent.ask.title": {"zh-Hans": "问安娜丝塔夏", "en": "Ask Anastasia", "ja": "アナスタシアに聞く", "ko": "아나스타샤에게 묻기"},
-    "intent.ask.desc": {"zh-Hans": "对 AR 里的安娜丝塔夏说话，她会用气泡回应", "en": "Speak to Anastasia in AR; she replies in a speech bubble", "ja": "ARのアナスタシアに話しかけると吹き出しで返答します", "ko": "AR의 아나스타샤에게 말하면 말풍선으로 답변합니다"},
+    "intent.ask.title": {"zh-Hans": "问小月", "en": "Ask Luna", "ja": "ルナに聞く", "ko": "루나에게 묻기"},
+    "intent.ask.desc": {"zh-Hans": "对 AR 里的小月说话，她会用气泡回应", "en": "Speak to Luna in AR; she replies in a speech bubble", "ja": "ARのルナに話しかけると吹き出しで返答します", "ko": "AR의 루나에게 말하면 말풍선으로 답변합니다"},
     "intent.ask.param": {"zh-Hans": "说的话", "en": "Message", "ja": "話す内容", "ko": "말할 내용"},
 
     # --- 角色台词 / 回应（气泡内容）---
@@ -250,7 +258,7 @@ L10N = {
     "reply.smaller": {"zh-Hans": "这样够小了。", "en": "Small enough like this.", "ja": "これで十分小さいわ。", "ko": "이 정도면 충분히 작아."},
     "reply.default": {"zh-Hans": "……你要说什么？", "en": "...What do you want to say?", "ja": "……何を言いたいの？", "ko": "...무슨 말을 하려고?"},
     "chat.hello": {"zh-Hans": "嗯，我在。", "en": "Mm, I'm here.", "ja": "ええ、ここにいるわ。", "ko": "응, 여기 있어."},
-    "chat.name": {"zh-Hans": "安娜丝塔夏。记住了？", "en": "Anastasia. Got it?", "ja": "アナスタシア。覚えた？", "ko": "아나스타샤. 외웠어?"},
+    "chat.name": {"zh-Hans": "小月。记住了？", "en": "Luna. Got it?", "ja": "ルナ。覚えた？", "ko": "루나. 외웠어?"},
     "chat.pretty": {"zh-Hans": "……这话不必说第二遍。", "en": "...You don't need to say that twice.", "ja": "……二度言わなくていいわ。", "ko": "...두 번 말할 필요 없어."},
     "chat.tired": {"zh-Hans": "我不累。别把我当纸人。", "en": "I'm not tired. Don't treat me like paper.", "ja": "疲れてないわ。紙人形じゃないのよ。", "ko": "안 지쳤어. 종이 인형 취급하지 마."},
     "chat.weather": {"zh-Hans": "天色如何，自己抬头看。", "en": "Look up and see the sky yourself.", "ja": "空の様子は自分で見上げて。", "ko": "하늘은 네가 직접 올려다봐."},
@@ -356,6 +364,68 @@ L10N = {
         "ja": "メニュー命中テストのズレ",
         "ko": "메뉴 히트 테스트 오프셋",
     },
+    # --- 直接触摸互动（伸手摸头/轻戳/挥手/牵手，端侧识别不上传） ---
+    "directTouch.status.ready": {
+        "zh-Hans": "伸手碰碰她 · 摸头 / 轻戳 / 挥手 / 牵手",
+        "en": "Reach out and touch · Pat / Poke / Wave / Hold hand",
+        "ja": "手を伸ばしてタッチ · なでる / つんと / 手を振る / 手をつなぐ",
+        "ko": "손을 내밀어 터치 · 쓰다듬기 / 톡 / 손 흔들기 / 손 잡기",
+    },
+    "directTouch.status.idle": {
+        "zh-Hans": "把手放进镜头就能和她互动",
+        "en": "Bring your hand into view to interact",
+        "ja": "手をカメラに映すと触れ合えます",
+        "ko": "손을 화면에 비치면 상호작용할 수 있어요",
+    },
+    "directTouch.status.pat": {
+        "zh-Hans": "摸摸头 · 她轻轻低下了头",
+        "en": "Head pat · She leans into your hand",
+        "ja": "頭をなでた · 少し頭を下げました",
+        "ko": "머리 쓰다듬기 · 살짝 고개를 숙였어요",
+    },
+    "directTouch.status.poke": {
+        "zh-Hans": "轻戳了一下 · 她俏皮地缩了缩",
+        "en": "Little poke · She playfully leans back",
+        "ja": "つんとついた · ちょっと身を引きました",
+        "ko": "살짝 찌르기 · 장난스럽게 뒤로 물러났어요",
+    },
+    "directTouch.status.wave": {
+        "zh-Hans": "挥挥手 · 她也在向你招手",
+        "en": "You waved · She waves back",
+        "ja": "手を振った · ルナも手を振り返します",
+        "ko": "손을 흔들었어요 · 루나도 손을 흔들어 줘요",
+    },
+    "directTouch.status.hold": {
+        "zh-Hans": "牵着手 · 她跟着你的指尖看",
+        "en": "Holding hands · She follows your fingertip",
+        "ja": "手をつないだ · 指先を目で追います",
+        "ko": "손을 잡았어요 · 손끝을 따라 봐요",
+    },
+    "directTouch.reply.pat": {
+        "zh-Hans": "嗯…头摸摸，今天辛苦啦。",
+        "en": "Mm… a head pat, you've worked hard today.",
+        "ja": "ん…頭をなでてくれてありがとう、今日もお疲れさま。",
+        "ko": "음… 머리 쓰다듬어 주셔서 고마워요, 오늘도 수고했어요.",
+    },
+    "directTouch.reply.poke": {
+        "zh-Hans": "呀！别戳啦，我会躲的～",
+        "en": "Ah! Don't poke, I'll dodge~",
+        "ja": "あっ！つんとしないで、避けちゃうよ～",
+        "ko": "앗! 찌르지 마세요, 피할 거예요~",
+    },
+    "directTouch.reply.wave": {
+        "zh-Hans": "嗨～我在这儿呢！",
+        "en": "Hi~ I'm right here!",
+        "ja": "やあ～ここにいるよ！",
+        "ko": "안녕~ 여기 있어요!",
+    },
+    "directTouch.reply.hold": {
+        "zh-Hans": "牵住啦，慢慢走，我跟着你。",
+        "en": "Got your hand. Take your time, I'll follow.",
+        "ja": "つないだよ、ゆっくりで大丈夫、ついていくね。",
+        "ko": "손 잡았어요, 천천히 가도 돼요, 따라갈게요.",
+    },
+
     "gesture.status.enabled": {
         "zh-Hans": "手势已开 · 捏合人物拿起搬运，捏合空处唤出菜单",
         "en": "Gesture on · Pinch character to lift & move, pinch air for menu",
@@ -551,7 +621,37 @@ L10N = {
     "service.serverGenerateFail": {"zh-Hans": "服务端生成失败", "en": "Server generation failed", "ja": "サーバー側の生成に失敗しました", "ko": "서버 생성 실패"},
     "service.timeout": {"zh-Hans": "等待超时，服务可能还在排队", "en": "Timed out; service may still be queued", "ja": "タイムアウト。サービスがまだ待機中の可能性があります", "ko": "시간 초과, 서버가 아직 대기 중일 수 있습니다"},
     "service.httpStatus": {"zh-Hans": "服务返回 %d", "en": "Service returned %d", "ja": "サーバー応答 %d", "ko": "서버 응답 %d"},
+    "service.token": {"zh-Hans": "访问令牌（可选）", "en": "Access token (optional)", "ja": "アクセストークン（任意）", "ko": "액세스 토큰 (선택)"},
     "service.photoEncodeFail": {"zh-Hans": "照片编码失败", "en": "Failed to encode photo", "ja": "写真のエンコードに失敗しました", "ko": "사진 인코딩 실패"},
+
+    # --- Apple Health 融合：主观状态、问答、事件与指令回应（不做医学判断） ---
+    "section.health": {"zh-Hans": "健康同步", "en": "Health Sync", "ja": "ヘルス同期", "ko": "건강 동기화"},
+    "row.healthSync": {"zh-Hans": "开启健康同步", "en": "Enable Health Sync", "ja": "ヘルス同期をオン", "ko": "건강 동기화 켜기"},
+    "row.healthDisable": {"zh-Hans": "关闭健康同步", "en": "Disable Health Sync", "ja": "ヘルス同期をオフ", "ko": "건강 동기화 끄기"},
+    "row.healthStatus": {"zh-Hans": "问问她今天的状态", "en": "Ask how she feels today", "ja": "今日の調子を聞く", "ko": "오늘 컨디션 묻기"},
+    "health.sync.enabled": {"zh-Hans": "健康同步已开启 · 角色节奏跟随你的作息", "en": "Health sync on · Her rhythm follows your day", "ja": "ヘルス同期オン · キャラのリズムが一日に連動", "ko": "건강 동기화 켜짐 · 캐릭터 리듬이 하루에 연동"},
+    "health.sync.disabled": {"zh-Hans": "健康同步已关闭", "en": "Health sync off", "ja": "ヘルス同期オフ", "ko": "건강 동기화 꺼짐"},
+    "health.sync.unavailable": {"zh-Hans": "此设备无法读取健康数据，已保持原样", "en": "Health data unavailable on this device", "ja": "この端末ではヘルスデータを読めません", "ko": "이 기기에서는 건강 데이터를 읽을 수 없습니다"},
+    "health.status.unknown": {"zh-Hans": "还没有同步到你的状态，先陪我坐一会儿。", "en": "I don't know your day yet. Just sit with me a while.", "ja": "まだ今日の調子がわからない。しばらく隣にいて。", "ko": "아직 오늘 상태를 몰라요. 잠시 같이 있어요."},
+    "health.status.rested": {"zh-Hans": "睡得不错，今天风也轻。", "en": "You slept well; the breeze feels lighter today.", "ja": "よく眠れたね。今日は風も穏やか。", "ko": "잘 잤네요. 오늘 바람도 부드러워요."},
+    "health.status.energetic": {"zh-Hans": "今天走得够多，我陪你多绕两圈。", "en": "You've moved enough today; let me walk a little more with you.", "ja": "今日はよく歩いたね。もう少し一緒に歩こう。", "ko": "오늘 많이 걸었네요. 조금 더 같이 걸어요."},
+    "health.status.steady": {"zh-Hans": "不急不慢，这样就好。", "en": "Steady is enough.", "ja": "急がず緩まず、それでいい。", "ko": "천천히, 그 정도면 충분해요."},
+    "health.status.tired": {"zh-Hans": "有点倦了，慢一点也没关系。", "en": "A little tired; slowing down is fine.", "ja": "少し疲れたみたい。ゆっくりでいいよ。", "ko": "좀 지쳤나 봐요. 천천히 해도 괜찮아요."},
+    "health.status.needRest": {"zh-Hans": "今天太熬了，靠一会儿吧。", "en": "It's been a long day. Rest for a moment.", "ja": "今日は無理をしないで。少し休もう。", "ko": "오늘 너무 수고했어요. 잠시 쉬어요."},
+    "health.chat.steps": {"zh-Hans": "今天记下 %d 步了，桌上的路也跟着长了一点。", "en": "%d steps today; the little path grew a bit too.", "ja": "今日は %d 歩。小道も少し伸びたよ。", "ko": "오늘 %d 걸음이에요. 작은 길도 조금 자랐어요."},
+    "health.chat.sleep": {"zh-Hans": "睡了 %@ 小时，我按这个节奏慢慢呼吸。", "en": "%@ hours of sleep; I'll breathe at that pace.", "ja": "%@時間眠れたね。そのリズムで息を合わせるよ。", "ko": "%@시간 잤네요. 그 리듬으로 천천히 쉬어요."},
+    "health.chat.heart": {"zh-Hans": "最近一次心率 %d，我陪你放轻一点。", "en": "Last heart rate %d; let's keep things gentle.", "ja": "直近の心拍は %d。少しゆっくりにしよう。", "ko": "최근 심박수 %d. 조금 부드럽게 할게요."},
+    "health.chat.energy": {"zh-Hans": "活动消耗 %d 千卡，岛上的灯亮了些。", "en": "%d kcal active; the island lights glowed a little brighter.", "ja": "活動 %d kcal。島の灯りが少し明るくなった。", "ko": "활동 %d kcal. 섬의 불빛이 조금 밝아졌어요."},
+    "health.chat.noData": {"zh-Hans": "还没读到健康数据，开启同步后我再告诉你。", "en": "No health data yet. Turn on sync and I'll tell you.", "ja": "ヘルスデータがまだないよ。同期をオンにしてね。", "ko": "건강 데이터가 아직 없어요. 동기화를 켜 주세요."},
+    "health.event.stand": {"zh-Hans": "坐太久啦，起身走两步吧。", "en": "You've been sitting a while. Stand up and stretch.", "ja": "座りっぱなしだよ。立って少し動こう。", "ko": "오래 앉아 있어요. 일어나서 조금 움직여요."},
+    "health.event.rest": {"zh-Hans": "今晚先歇下，明天再看小岛。", "en": "Rest tonight; the island will wait until morning.", "ja": "今夜はゆっくり休んで。島は朝まで待つよ。", "ko": "오늘 밤은 푹 쉬어요. 섬은 아침까지 기다릴게요."},
+    "health.event.workout": {"zh-Hans": "运动完成了，转一圈给你看。", "en": "Workout done — let me spin for you.", "ja": "運動おつかれさま。一回り見せてね。", "ko": "운동 완료! 한 바퀴 돌아 보여줄게요."},
+    "health.event.calm": {"zh-Hans": "安静下来，慢慢呼吸。", "en": "Let's be still and breathe slowly.", "ja": "静かにして、ゆっくり息をしよう。", "ko": "조용히 천천히 숨을 쉬어요."},
+    "health.event.milestone": {"zh-Hans": "今天走到 %d 步了，值得记一笔。", "en": "%d steps today — worth remembering.", "ja": "今日 %d 歩達成。記録に残そう。", "ko": "오늘 %d 걸음 달성! 기록해 둘게요."},
+    "reply.healthSummary": {"zh-Hans": "我看看你今天的状态。", "en": "Let me check how your day is going.", "ja": "今日の調子を見てみるね。", "ko": "오늘 컨디션을 볼게요."},
+    "reply.restReminder": {"zh-Hans": "该起来动一动了。", "en": "Time to get up and move.", "ja": "そろそろ立って動こう。", "ko": "일어나서 움직일 시간이에요."},
+    "reply.celebrateWorkout": {"zh-Hans": "替你高兴，转一圈。", "en": "Well done — a spin for you.", "ja": "おめでとう、一回りするね。", "ko": "잘했어요. 한 바퀴 돌게요."},
+    "reply.calmDown": {"zh-Hans": "好，陪你静一静。", "en": "Alright, let's be quiet together.", "ja": "うん、一緒に静かにしよう。", "ko": "좋아요, 같이 조용히 있어요."},
 }
 
 
@@ -573,6 +673,9 @@ def main() -> None:
         write_strings(ROOT / f"{lang}.lproj" / "InfoPlist.strings", INFOPLIST, lang)
         write_strings(ROOT / f"{lang}.lproj" / "Localizable.strings", L10N, lang)
         print(f"generated {lang}: {len(INFOPLIST)} InfoPlist + {len(L10N)} Localizable keys")
+    # Base.lproj 作为 Xcode 开发语言基线，与简体中文保持一致，避免残留旧文案。
+    write_strings(ROOT / "Base.lproj" / "Localizable.strings", L10N, "zh-Hans")
+    print(f"generated Base: {len(L10N)} Localizable keys")
 
 
 if __name__ == "__main__":

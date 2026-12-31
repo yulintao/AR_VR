@@ -41,6 +41,8 @@ final class PhotoCharacterService: ObservableObject {
 
     /// 服务地址，存在 UserDefaults 里，换机器不用改代码。
     static let endpointKey = "img2three.endpoint"
+    /// 自建服务可选 Bearer Token（与 server/common.py 的 DESKAISLE_API_TOKEN 对应）。
+    static let tokenKey = "deskaisle.api.token"
 
     var endpoint: String {
         get { UserDefaults.standard.string(forKey: Self.endpointKey) ?? "http://192.168.1.10:8000" }
@@ -85,6 +87,7 @@ final class PhotoCharacterService: ObservableObject {
         request.httpMethod = "POST"
         let boundary = "Boundary-\(UUID().uuidString)"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        applyAuth(&request)
 
         var body = Data()
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
@@ -109,6 +112,7 @@ final class PhotoCharacterService: ObservableObject {
             try await Task.sleep(nanoseconds: 2_000_000_000)
             var request = URLRequest(url: base.appendingPathComponent("jobs/\(jobID)"))
             request.timeoutInterval = 30
+            applyAuth(&request)
             let (data, response) = try await session.data(for: request)
             try check(response)
             guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
@@ -131,17 +135,21 @@ final class PhotoCharacterService: ObservableObject {
     }
 
     private func download(_ url: URL, fileName: String) async throws -> URL {
-        let (tmp, response) = try await session.download(from: url)
+        var request = URLRequest(url: url)
+        applyAuth(&request)
+        let (data, response) = try await session.data(for: request)
         try check(response)
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Generated", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let target = dir.appendingPathComponent(fileName)
-        if FileManager.default.fileExists(atPath: target.path) {
-            try FileManager.default.removeItem(at: target)
-        }
-        try FileManager.default.moveItem(at: tmp, to: target)
+        try data.write(to: target, options: .atomic)
         return target
+    }
+
+    private func applyAuth(_ request: inout URLRequest) {
+        guard let token = UserDefaults.standard.string(forKey: Self.tokenKey), !token.isEmpty else { return }
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     }
 
     private func check(_ response: URLResponse) throws {

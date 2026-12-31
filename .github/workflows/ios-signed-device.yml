@@ -11,8 +11,12 @@ name: iOS Signed Device Build
 #   APPLE_TEAM_ID             10 位 Team ID
 #   APPLE_BUNDLE_ID           与描述文件一致的 Bundle ID
 #   KEYCHAIN_PASSWORD         临时钥匙串密码（随便设，仅本次运行使用）
+#   APPLE_APP_STORE_PROFILE       可选：App Store 专用描述文件 .mobileprovision 的 base64
+#   APPLE_APP_STORE_PROFILE_NAME  可选：App Store 专用描述文件名称
 #
-# 设备 UDID 必须已登记在这份描述文件里，否则装不上（ad-hoc / development 同理）。
+# 设备 UDID 必须已登记在 ad-hoc / development 描述文件里；
+# 选择 app-store 时请使用 App Store Distribution 描述文件（无需登记设备 UDID），
+# 导出的 IPA 可直接通过 Xcode Organizer / Transporter 提交到 App Store Connect。
 
 on:
   workflow_dispatch:
@@ -25,6 +29,7 @@ on:
         options:
           - ad-hoc
           - development
+          - app-store
 
 concurrency:
   group: ios-signed-${{ github.ref }}
@@ -44,6 +49,8 @@ jobs:
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       BUNDLE_ID: ${{ secrets.APPLE_BUNDLE_ID }}
       KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+      APP_STORE_PROFILE: ${{ secrets.APPLE_APP_STORE_PROFILE }}
+      APP_STORE_PROFILE_NAME: ${{ secrets.APPLE_APP_STORE_PROFILE_NAME }}
 
     steps:
       - name: Checkout
@@ -65,8 +72,13 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Generate character assets
+      - name: Verify compliant character asset
         run: |
+          set -euo pipefail
+          test -f ios/DeskIsleAR/DeskIsleAR/Content/desk_companion.usdz
+          ! test -f ios/DeskIsleAR/DeskIsleAR/Content/yinyue_animated.usdz || {
+            echo "仅限自用的第三方资产仍在包内，禁止上架"; exit 1;
+          }
           python -m pip install --quiet usd-core
           python tools/gen_yinyue_usdz.py --out ios/DeskIsleAR/DeskIsleAR/Content/yinyue.usdz
 
@@ -136,8 +148,12 @@ jobs:
         if: steps.creds.outputs.ok == 'true'
         run: |
           set -euo pipefail
+          PROFILE_VALUE="$PROFILE"
+          if [ "${{ inputs.export_method }}" = "app-store" ] && [ -n "$APP_STORE_PROFILE" ]; then
+            PROFILE_VALUE="$APP_STORE_PROFILE"
+          fi
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          echo -n "$PROFILE" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
+          echo -n "$PROFILE_VALUE" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
           cp "$RUNNER_TEMP/profile.mobileprovision" \
             "$HOME/Library/MobileDevice/Provisioning Profiles/$(uuidgen).mobileprovision"
 
@@ -145,11 +161,15 @@ jobs:
         working-directory: ios/DeskIsleAR
         run: |
           set -o pipefail
+          PROFILE_NAME_VALUE="$PROFILE_NAME"
+          if [ "${{ inputs.export_method }}" = "app-store" ] && [ -n "$APP_STORE_PROFILE_NAME" ]; then
+            PROFILE_NAME_VALUE="$APP_STORE_PROFILE_NAME"
+          fi
           if [ "${{ steps.creds.outputs.ok }}" = "true" ]; then
             SIGN_ARGS=(
               CODE_SIGN_STYLE=Manual
               DEVELOPMENT_TEAM="$TEAM_ID"
-              PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME"
+              PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME_VALUE"
               PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID"
             )
           else
@@ -164,6 +184,10 @@ jobs:
         working-directory: ios/DeskIsleAR
         run: |
           set -o pipefail
+          PROFILE_NAME_VALUE="$PROFILE_NAME"
+          if [ "${{ inputs.export_method }}" = "app-store" ] && [ -n "$APP_STORE_PROFILE_NAME" ]; then
+            PROFILE_NAME_VALUE="$APP_STORE_PROFILE_NAME"
+          fi
           cat > ExportOptions.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -176,7 +200,7 @@ jobs:
             <key>compileBitcode</key><false/>
             <key>provisioningProfiles</key>
             <dict>
-              <key>$BUNDLE_ID</key><string>$PROFILE_NAME</string>
+              <key>$BUNDLE_ID</key><string>$PROFILE_NAME_VALUE</string>
             </dict>
           </dict>
           </plist>
@@ -184,6 +208,23 @@ jobs:
           xcodebuild -exportArchive -archivePath build/DeskIsleAR.xcarchive \
             -exportPath build/export -exportOptionsPlist ExportOptions.plist 2>&1 | tail -40
           ls -lh build/export
+
+      - name: Verify App Store bundle compliance
+        if: steps.creds.outputs.ok == 'true' && inputs.export_method == 'app-store'
+        working-directory: ios/DeskIsleAR
+        run: |
+          set -euo pipefail
+          IPA=$(find build/export -maxdepth 1 -name '*.ipa' | head -1)
+          TMP=$(mktemp -d)
+          unzip -q "$IPA" -d "$TMP"
+          APP=$(find "$TMP/Payload" -maxdepth 1 -name '*.app' | head -1)
+          test -f "$APP/desk_companion.usdz" || { echo "默认角色资产缺失"; exit 1; }
+          ! test -f "$APP/yinyue_animated.usdz" || { echo "禁止分发的第三方资产进入了 IPA"; exit 1; }
+          test -f "$APP/PrivacyInfo.xcprivacy" || { echo "隐私清单缺失"; exit 1; }
+          plutil -extract ITSAppUsesNonExemptEncryption bool -o - "$APP/Info.plist" | grep -q 'false' \
+            || { echo "出口合规声明缺失"; exit 1; }
+          echo "App Store IPA 合规校验通过"
+          rm -rf "$TMP"
 
       - name: Upload signed IPA
         if: steps.creds.outputs.ok == 'true'

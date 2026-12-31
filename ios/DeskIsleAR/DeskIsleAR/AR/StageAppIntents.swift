@@ -4,7 +4,7 @@ import Foundation
 /// 让 Siri / 快捷指令 / Apple Intelligence 直接驱动 AR 舞台角色。
 ///
 /// 用 iOS 16+ 的 App Intents（无需 SiriKit 授权、也无需特殊 entitlement），
-/// 用户在 Siri 里说「让安娜丝塔夏跳舞」「让安娜丝塔夏走动」等即可触发。
+/// 用户在 Siri 里说「让小月跳舞」「让小月走动」等即可触发。
 /// 指令经 ARVoiceBridge → ARCommandBus → ARStageController 落到正在运行的 AR 场景。
 /// 标题/描述/短标题走 Localizable.strings（中/英/日/韩），Siri 短语同时收录四种语言。
 
@@ -250,7 +250,7 @@ struct DeskIsleAppShortcuts: AppShortcutsProvider {
         )
         // 对话入口固定短语：Siri 说出后打开 App，把一句话交给应用内的 AI 口令框。
         // AppShortcut 短语只支持 \(.applicationName) 这一个 token，不能插入自定义参数；
-        // 想直接说整句话，可在「快捷指令」App 里用「问安娜丝塔夏」这个 Intent 传 utterance。
+        // 想直接说整句话，可在「快捷指令」App 里用「问小月」这个 Intent 传 utterance。
         AppShortcut(
             intent: StageAskIntent(),
             phrases: [

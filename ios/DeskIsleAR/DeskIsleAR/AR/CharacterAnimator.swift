@@ -35,6 +35,9 @@ final class CharacterAnimator: NSObject {
     /// 巡逻一圈的时长（秒）。
     var patrolPeriod: Float = 18
 
+    /// 程序化呼吸周期（秒），由 Apple Health 状态调节节奏。
+    var breathPeriod: Float = 4.2
+
     private(set) var isRunning = false
     private(set) var isPatrolling = false
     /// 截图测试诊断：实际找到的 MMD 骨骼关节数。
@@ -252,7 +255,7 @@ final class CharacterAnimator: NSObject {
     private func applyBreathing() {
         guard !hasSkeletalClips, let torso = parts[.torso] else { return }
         guard var base = baseTransforms[ObjectIdentifier(torso)] else { return }
-        let breath = sin(time * (2 * .pi / 4.2))
+        let breath = sin(time * (2 * .pi / max(breathPeriod, 1.0)))
         base.scale = SIMD3<Float>(1 + breath * 0.012, 1 + breath * 0.02, 1 + breath * 0.012)
         base.translation.y += breath * 0.004
         torso.transform = base

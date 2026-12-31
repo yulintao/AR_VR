@@ -24,6 +24,13 @@
 
 依赖：
   pip install fastapi uvicorn python-multipart
+
+安全（见 server/common.py）：
+  DESKAISLE_API_TOKEN       非本机访问必填，客户端带 Authorization: Bearer <token>
+  DESKAISLE_ALLOWED_ORIGINS 可选 CORS 白名单（默认禁止跨域）
+  DESKAISLE_JOB_TTL         任务与上传文件保留秒数（默认 3600）
+  DESKAISLE_MAX_UPLOAD_MB   上传大小上限（默认 50）
+  DELETE /jobs/{id}         立即删除任务与上传的原图
 """
 
 from __future__ import annotations
@@ -37,8 +44,10 @@ import time
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+
+import common as sec
 
 ROOT = Path(__file__).resolve().parent.parent
 WORK = Path(os.environ.get("IMG2THREE_WORK", ROOT / "server" / "jobs"))
@@ -49,6 +58,32 @@ app = FastAPI(title="img2three")
 JOBS: dict[str, dict] = {}
 LOCK = threading.Lock()
 CONFIG = {"generate_cmd": "", "generate_argv": [], "tris": 60000, "tex": 2048, "height": 1.72}
+LAST_PURGE = 0.0
+
+
+def require_access(request: Request,
+                   authorization: str | None = Header(default=None),
+                   x_deskisle_token: str | None = Header(default=None,
+                                                         alias="X-DeskIsle-Token")) -> None:
+    ok, reason = sec.authorize(authorization, x_deskisle_token,
+                               request.client.host if request.client else None)
+    if not ok:
+        raise HTTPException(status_code=401, detail=reason)
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    global LAST_PURGE
+    now = time.time()
+    if now - LAST_PURGE > 300:
+        sec.purge_expired_jobs(WORK, JOBS, LOCK)
+        LAST_PURGE = now
+    if request.method == "OPTIONS":
+        return JSONResponse({}, status_code=204, headers=sec.cors_headers(
+            request.headers.get("origin")))
+    response = await call_next(request)
+    response.headers.update(sec.cors_headers(request.headers.get("origin")))
+    return response
 
 
 def set_job(job_id: str, **fields) -> None:
@@ -107,20 +142,25 @@ def run_pipeline(job_id: str, image: Path) -> None:
         set_job(job_id, state="failed", error=str(exc)[:300])
 
 
-@app.post("/generate")
+@app.post("/generate", dependencies=[Depends(require_access)])
 async def generate(photo: UploadFile = File(...)) -> dict:
+    data = await photo.read()
+    if len(data) > sec.max_upload_bytes():
+        raise HTTPException(status_code=413, detail="照片超过大小限制")
     job_id = uuid.uuid4().hex[:12]
     job_dir = WORK / job_id
     job_dir.mkdir(parents=True, exist_ok=True)
     image = job_dir / "input.jpg"
-    image.write_bytes(await photo.read())
+    image.write_bytes(data)
     set_job(job_id, state="queued", progress="排队中", created=time.time())
     threading.Thread(target=run_pipeline, args=(job_id, image), daemon=True).start()
     return {"job_id": job_id}
 
 
-@app.get("/jobs/{job_id}")
+@app.get("/jobs/{job_id}", dependencies=[Depends(require_access)])
 def job_status(job_id: str) -> dict:
+    if not sec.valid_job_id(job_id):
+        raise HTTPException(status_code=404, detail="没有这个任务")
     with LOCK:
         job = JOBS.get(job_id)
     if not job:
@@ -128,9 +168,20 @@ def job_status(job_id: str) -> dict:
     return job
 
 
-@app.get("/models/{name}")
+@app.delete("/jobs/{job_id}", dependencies=[Depends(require_access)])
+def delete_job_endpoint(job_id: str) -> dict:
+    if not sec.delete_job(WORK, JOBS, LOCK, job_id):
+        raise HTTPException(status_code=404, detail="没有这个任务")
+    return {"deleted": job_id}
+
+
+@app.get("/models/{name}", dependencies=[Depends(require_access)])
 def model_file(name: str):
-    job_id = name.replace(".usdz", "")
+    if not name.endswith(".usdz"):
+        raise HTTPException(status_code=404, detail="模型还没生成好")
+    job_id = name[:-len(".usdz")]
+    if not sec.valid_job_id(job_id):
+        raise HTTPException(status_code=404, detail="模型还没生成好")
     path = WORK / job_id / "character.usdz"
     if not path.exists():
         raise HTTPException(status_code=404, detail="模型还没生成好")
@@ -139,7 +190,7 @@ def model_file(name: str):
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--generate-cmd", default=os.environ.get("IMG2THREE_CMD", ""))
     ap.add_argument("--meshy", action="store_true",

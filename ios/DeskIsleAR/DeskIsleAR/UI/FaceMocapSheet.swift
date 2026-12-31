@@ -8,6 +8,7 @@ struct FaceMocapSheet: View {
     @StateObject private var service = FaceMocapService()
 
     @State private var endpointText = ""
+    @State private var tokenText = ""
     @State private var selectedItem: PhotosPickerItem?
     @State private var demoMode = false
     @State private var localVideo: URL?
@@ -32,6 +33,13 @@ struct FaceMocapSheet: View {
                         .padding(10)
                         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
                         .onSubmit { service.endpoint = endpointText }
+                    SecureField(L10n.tr("service.token"), text: $tokenText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.system(size: 13, design: .monospaced))
+                        .padding(10)
+                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+                        .onSubmit { UserDefaults.standard.set(tokenText, forKey: FaceMocapService.tokenKey) }
                 }
 
                 PhotosPicker(selection: $selectedItem, matching: .videos) {
@@ -62,6 +70,7 @@ struct FaceMocapSheet: View {
 
                 Button {
                     service.endpoint = endpointText
+                    UserDefaults.standard.set(tokenText, forKey: FaceMocapService.tokenKey)
                     guard let video = localVideo else { return }
                     Task { await service.capture(video: video, demo: demoMode) }
                 } label: {
@@ -88,7 +97,10 @@ struct FaceMocapSheet: View {
                     Button(L10n.tr("common.close")) { dismiss() }
                 }
             }
-            .onAppear { endpointText = service.endpoint }
+            .onAppear {
+                endpointText = service.endpoint
+                tokenText = UserDefaults.standard.string(forKey: FaceMocapService.tokenKey) ?? ""
+            }
             .onChange(of: service.stage) { _, newValue in
                 if case .done(let url) = newValue {
                     onReady(url)

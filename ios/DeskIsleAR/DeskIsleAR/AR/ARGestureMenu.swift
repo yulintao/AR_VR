@@ -63,7 +63,7 @@ final class ARGestureMenu {
         var accent: UIColor {
             switch self {
             case .place, .done, .reset, .pickUp, .actions:
-                return UIColor(red: 0.36, green: 0.95, blue: 0.78, alpha: 1) // 银月青
+                return UIColor(red: 0.36, green: 0.95, blue: 0.78, alpha: 1) // 小岛青
             case .route, .routeWalk, .weather, .beach, .next:
                 return UIColor(red: 0.55, green: 0.80, blue: 1.00, alpha: 1)
             case .rotate, .planes, .diagnostics:

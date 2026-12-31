@@ -26,6 +26,14 @@ struct StageHUD: View {
                     .padding(.vertical, 8)
                     .background(.black.opacity(0.6), in: Capsule())
                     .accessibilityIdentifier("gesture.status")
+            } else if stage.isDirectTouchEnabled && !stage.directTouchStatus.isEmpty {
+                Text(stage.directTouchStatus)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.black.opacity(0.6), in: Capsule())
+                    .accessibilityIdentifier("directTouch.status")
             }
             if stage.isPickingTarget {
                 targetPickingPanel
@@ -165,6 +173,12 @@ struct StageHUD: View {
                             .accessibilityIdentifier("test.cinematicToggle")
                         Button("沙滩贴地") { stage.previewGroundedBeach() }
                             .accessibilityIdentifier("test.groundBeach")
+                        Button("健康自检") { stage.previewHealthSyncSelfCheck() }
+                            .accessibilityIdentifier("test.health")
+                    }
+                    HStack(spacing: 6) {
+                        Button("触自检") { stage.previewDirectTouchSelfCheck() }
+                            .accessibilityIdentifier("test.directTouch")
                     }
                     HStack(spacing: 10) {
                         Button("正0") { stage.previewSetYaw(0) }
@@ -537,6 +551,12 @@ private extension StageHUD {
                             id: "target.pick") {
                         stage.toggleTargetPicking()
                     }
+                    menuRow(L10n.tr(stage.isDirectTouchEnabled ? "row.disableDirectTouch" : "row.directTouch"),
+                            icon: "hand.raised",
+                            active: stage.isDirectTouchEnabled,
+                            id: "directTouch.toggle") {
+                        stage.isDirectTouchEnabled.toggle()
+                    }
                     menuRow(L10n.tr(stage.isGesturePlacement ? "row.disableGesture" : "row.gesturePlace"),
                             icon: "hand.point.up",
                             active: stage.isGesturePlacement,
@@ -633,6 +653,30 @@ private extension StageHUD {
                                 active: stage.showsPlacementDiagnostics,
                                 id: "debug.placement.toggle") {
                             stage.togglePlacementDiagnostics()
+                        }
+                    }
+
+                    menuSection(L10n.tr("section.health")) {
+                        menuRow(L10n.tr(stage.isHealthSyncEnabled ? "row.healthDisable" : "row.healthSync"),
+                                icon: "heart.fill",
+                                active: stage.isHealthSyncEnabled,
+                                id: "menu.healthSync") {
+                            Task { @MainActor in
+                                await stage.setHealthSyncEnabled(!stage.isHealthSyncEnabled)
+                            }
+                        }
+                        menuRow(L10n.tr("row.healthStatus"),
+                                icon: "heart.text.square",
+                                disabled: !stage.isHealthSyncEnabled && !stage.isScreenshotTestMode,
+                                id: "menu.healthStatus") {
+                            stage.runStageCommand(.healthSummary, source: "菜单")
+                        }
+                        if stage.isHealthSyncEnabled {
+                            Text(L10n.tr(stage.healthState.statusKey))
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.bottom, 4)
                         }
                     }
 

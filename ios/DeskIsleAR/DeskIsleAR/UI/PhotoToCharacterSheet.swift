@@ -9,6 +9,7 @@ struct PhotoToCharacterSheet: View {
     @State private var showsCamera = false
     @State private var showsLibrary = false
     @State private var endpointText = ""
+    @State private var tokenText = ""
     @State private var preview: UIImage?
 
     /// 生成完成回调：把落地后的 USDZ 交给 AR 场景。
@@ -41,15 +42,24 @@ struct PhotoToCharacterSheet: View {
                         .padding(10)
                         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
                         .onSubmit { service.endpoint = endpointText }
+                    SecureField(L10n.tr("service.token"), text: $tokenText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.system(size: 13, design: .monospaced))
+                        .padding(10)
+                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+                        .onSubmit { UserDefaults.standard.set(tokenText, forKey: PhotoCharacterService.tokenKey) }
                 }
 
                 HStack(spacing: 10) {
                     button(L10n.tr("photo.take"), icon: "camera.fill") {
                         service.endpoint = endpointText
+                        UserDefaults.standard.set(tokenText, forKey: PhotoCharacterService.tokenKey)
                         showsCamera = true
                     }
                     button(L10n.tr("photo.library"), icon: "photo.on.rectangle") {
                         service.endpoint = endpointText
+                        UserDefaults.standard.set(tokenText, forKey: PhotoCharacterService.tokenKey)
                         showsLibrary = true
                     }
                 }
@@ -66,7 +76,10 @@ struct PhotoToCharacterSheet: View {
                     Button(L10n.tr("common.close")) { dismiss() }
                 }
             }
-            .onAppear { endpointText = service.endpoint }
+            .onAppear {
+                endpointText = service.endpoint
+                tokenText = UserDefaults.standard.string(forKey: PhotoCharacterService.tokenKey) ?? ""
+            }
             .fullScreenCover(isPresented: $showsCamera) {
                 CameraPicker { image in
                     handle(image)

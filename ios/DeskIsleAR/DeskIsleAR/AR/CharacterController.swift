@@ -84,7 +84,7 @@ final class CharacterController {
 
     /// RealityKit 把 USDZ 里的多个 SkelAnimation 合并成一条通用动画，
     /// 剪辑名拿不到，所以改成在同一条时间轴上按帧段播放。USD 的 30 fps 时间码：
-    /// 1–83 帧是参考 Walking.fbx 重定向后的协调走路，84–573 帧是 IRIS OUT 舞蹈，
+    /// 1–83 帧是协调走路，84–573 帧是原创舞蹈，
     /// 574–618 帧是烘焙进同一条时间轴的右手挥手打招呼（1.5s），
     /// 619–676 帧是仰面躺平在沙滩上的放松姿势（1.93s）。
     private let walkStart: TimeInterval = 1.0 / 30.0
@@ -113,8 +113,8 @@ final class CharacterController {
     /// 绕圈行走：圆心取开始走路时的位置，半径 8 cm，5 秒一圈。
     private var patrolCenter: SIMD3<Float>?
     private var patrolAngle: Float = 0
-    private let patrolRadius: Float = 0.08
-    private let patrolPeriod: Float = 5.0
+    private var patrolRadius: Float = 0.08
+    private var patrolPeriod: Float = 5.0
     private var lastClipTick: CFTimeInterval = 0
 
     /// 用户屏幕上画的巡游路线（世界坐标路点）。非空时「走动」沿路线行走，
@@ -386,7 +386,7 @@ final class CharacterController {
             return
         }
 
-        // 骨骼资产（银月本体）：带 UsdSkel 骨架与待机动画，同样锁朝向、可绕看
+        // 骨骼资产（小月本体）：带 UsdSkel 骨架与待机动画，同样锁朝向、可绕看
         if YinYueProfile.preferRiggedBase,
            let base = Bundle.main.url(forResource: YinYueProfile.riggedBaseModelName, withExtension: "usdz") {
             isBillboard = false
@@ -536,6 +536,16 @@ final class CharacterController {
 
     /// 开/关「走路」。骨骼资产播放 USDZ 里烘焙好的 walk 剪辑：
     /// 只有腿部骨架在动，锚点和画面都不平移；idle 剪辑则让双臂自然垂放。
+    /// Apple Health 驱动的角色活力：只调巡逻节奏、半径与兜底呼吸周期，
+    /// 不抢 USDZ 骨骼动画的所有权，也不改变放置/朝向/世界锚点逻辑。
+    func applyHealthState(_ state: HealthCharacterState) {
+        patrolPeriod = state.patrolPeriod
+        patrolRadius = state.patrolRadius
+        animator.patrolPeriod = state.patrolPeriod
+        animator.patrolRadius = state.patrolRadius
+        animator.breathPeriod = state.breathPeriod
+    }
+
     func setPatrolling(_ enabled: Bool) {
         animator.setPatrolling(enabled)
         guard let root else { return }
@@ -944,14 +954,85 @@ final class CharacterController {
     /// 死区：连续摆动每帧变化极小（<0.15°）时跳过写 transform，
     /// 避免反复弄脏 RealityKit 场景图导致每帧重绘、无谓发热。
     private var lastPivotYaw: Float?
+    private var lastTouchTilt: Float = 0
+    /// 直接触摸时叠加的视线偏航（±24°），不写 frontYaw / manualYaw。
+    private var touchYawOffset: Float = 0
+    /// 牵手时的轻微侧倾。
+    private var touchTiltBase: Float = 0
+    private enum TouchImpulse { case headPat, poke }
+    private var touchImpulseKind: TouchImpulse?
+    private var touchImpulseStartedAt: CFTimeInterval = 0
     /// place() 传入的放置偏航角，attach() 建好 yawPivot 后一次性写入。
     private var pendingPlacementYaw: Float = 0
     private func applyYaw(_ worldYaw: Float) {
         let anchorYaw = currentAnchor.map { Self.yaw(from: $0.transform.rotation) } ?? 0
-        let pivotYaw = worldYaw - anchorYaw
-        if let last = lastPivotYaw, abs(pivotYaw - last) < 0.0025 { return }
+        let pivotYaw = worldYaw - anchorYaw + touchYawOffset
+        let tilt = touchTiltNow()
+        if let last = lastPivotYaw, abs(pivotYaw - last) < 0.0025,
+           abs(tilt - lastTouchTilt) < 0.0025 { return }
         lastPivotYaw = pivotYaw
-        yawPivot?.transform.rotation = simd_quatf(angle: pivotYaw, axis: [0, 1, 0])
+        lastTouchTilt = tilt
+        let yawQ = simd_quatf(angle: pivotYaw, axis: [0, 1, 0])
+        // 无倾斜时保持纯 Y 轴四元数，避免给现有偏航诊断引入额外分量。
+        if abs(tilt) > 0.001 {
+            yawPivot?.transform.rotation = yawQ * simd_quatf(angle: tilt, axis: [1, 0, 0])
+        } else {
+            yawPivot?.transform.rotation = yawQ
+        }
+    }
+
+    /// 摸头/被戳的一次性俯仰脉冲（0.45–0.65s 自动回位）。
+    private func touchTiltNow() -> Float {
+        guard let kind = touchImpulseKind else { return touchTiltBase }
+        let age = CACurrentMediaTime() - touchImpulseStartedAt
+        let duration: CFTimeInterval = kind == .headPat ? 0.65 : 0.45
+        guard age >= 0, age < duration else {
+            touchImpulseKind = nil
+            return touchTiltBase
+        }
+        let t = Float(age / duration)
+        switch kind {
+        case .headPat:
+            return sin(t * .pi) * 0.11 + sin(t * 3 * .pi) * 0.025 * (1 - t)
+        case .poke:
+            return -sin(t * .pi) * 0.13
+        }
+    }
+
+    /// 截图测试诊断：直接触摸叠加的视线偏航量。
+    var touchYawOffsetDebug: Float { touchYawOffset }
+
+    /// 直接触摸：指尖靠近时让角色视线轻微转向指尖，不干扰相机朝向与偏航诊断。
+    func setTouchGaze(yawOffset: Float, tilt: Float = 0) {
+        guard root != nil else { return }
+        touchYawOffset = min(max(yawOffset, -0.42), 0.42)
+        touchTiltBase = min(max(tilt, -0.12), 0.12)
+        if frontYaw != nil { applyYaw((frontYaw ?? 0) + manualYaw) }
+    }
+
+    /// 摸头回应：轻轻低头点头，配合 3D 接触光点与嘴边气泡。
+    func playHeadPat() {
+        guard root != nil else { return }
+        touchImpulseKind = .headPat
+        touchImpulseStartedAt = CACurrentMediaTime()
+        speak(duration: 1.6)
+    }
+
+    /// 被戳回应：轻微后仰回弹。
+    func playPoke() {
+        guard root != nil else { return }
+        touchImpulseKind = .poke
+        touchImpulseStartedAt = CACurrentMediaTime()
+        speak(duration: 1.2)
+    }
+
+    /// 手离开或重置场景时清除触摸姿态。
+    func clearTouchPose() {
+        touchYawOffset = 0
+        touchTiltBase = 0
+        touchImpulseKind = nil
+        lastTouchTilt = 0
+        if frontYaw != nil { applyYaw((frontYaw ?? 0) + manualYaw) }
     }
 
     /// 双指拖动：在放置平面上平移角色。只改锚点，不碰骨骼动画和 yaw pivot。
@@ -1051,7 +1132,7 @@ final class CharacterController {
     }
 
     /// 播放舞蹈：优先播单一蒙皮 USDZ 内置的骨骼剪辑。剪辑存在时根节点完全交给
-    /// RealityKit，不再叠加 Swift 侧重心抖动，否则两套不同节拍会把 IRIS OUT 动作
+    /// RealityKit，不再叠加 Swift 侧重心抖动，否则两套不同节拍会把骨骼动作
     /// 拽得别扭。只有完全没有可播剪辑时才退回根变换舞步。
     func playDance() {
         guard let root, !isDancing else { return }
@@ -1403,7 +1484,7 @@ final class CharacterController {
     }
 
     /// 打招呼：播 USDZ 内置的右手挥手帧段（574–618 帧）。
-    /// 之前 playClip(matching: ["wave","react"]) 在只有一个 IRIS_OUT_bone 剪辑的
+    /// 之前 playClip(matching: ["wave","react"]) 在只有一条主剪辑的
     /// USDZ 里永远找不到匹配剪辑，而程序化点头又被 hasSkeletalClips 屏蔽，
     /// 结果「打招呼」没有任何可见动作。这里走与主剪辑同一条时间轴，真机与截图一致。
     func playReaction() {
@@ -1420,7 +1501,7 @@ final class CharacterController {
     }
 
     /// 播放 GNM 面部动捕烘焙出来的剪辑（名字含 mocap）。
-    /// 该 USDZ 同时含身体 IRIS OUT 舞步与头部姿态/表情，所以交给 RealityKit
+    /// 该 USDZ 同时含身体舞步与头部姿态/表情，所以交给 RealityKit
     /// 独占整条骨骼；Swift 侧程序化动画停手，避免两层抢同一批关节。
     @discardableResult
     func playMocapClip() -> Bool {
@@ -1494,9 +1575,9 @@ final class CharacterController {
     // MARK: - 内部
 
     /// 剥掉 USDZ 里自带的相机。
-    /// 安娜丝塔夏的资产里有 /root/ShowCam/ShowCam，它随模型一起被加载；
-    /// 转模型时连这台相机一起转，画面就永远"看起来没变"。aurora / 广寒宫
-    /// 等能正常旋转的资产都没有内嵌相机。删掉后由 ARView 的相机接管视角。
+    /// 部分外部 USDZ 资产内嵌了 /root/ShowCam/ShowCam，它会随模型一起被加载；
+    /// 转模型时连这台相机一起转，画面就永远"看起来没变"。程序化生成的
+    /// 默认角色不含内嵌相机；这里统一清理，避免外部资产破坏旋转视角。
     private func stripEmbeddedCameras(from root: Entity) {
         var stack: [Entity] = Array(root.children)
         while let candidate = stack.popLast() {

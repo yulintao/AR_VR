@@ -48,6 +48,12 @@ final class HandTrackingManager {
         var handName: String
         /// 拇指尖与食指尖的距离 / 掌宽，越小越接近捏合（与手远近、朝向无关）。
         var pinchRatio: Float
+        /// 掌宽在屏幕上的像素跨度，用于估算手离镜头的远近与接触光点尺寸。
+        var palmWidth: CGFloat = 0
+        /// 手掌中心（食指/小指掌指关节中点）的屏幕坐标，供挥手摆动判定。
+        var palmCenter: CGPoint?
+        /// 手腕的屏幕坐标，供手掌朝向与挥手方向判定。
+        var wrist: CGPoint?
     }
 
     private let request: VNDetectHumanHandPoseRequest = {
@@ -557,6 +563,7 @@ final class HandTrackingManager {
             let thumbTip = landmarks[4]
             let indexMCP = landmarks[5]
             let littleMCP = landmarks[17]
+            let wristPoint = landmarks[0]
             // MediaPipe 关键点已是原始 capturedImage 的「左上原点」归一化坐标，
             // 不再经过 Vision 的逆旋转，直接用 ARFrame.displayTransform 即可。
             let tipScreen = Self.rawScreenPoint(
@@ -567,7 +574,15 @@ final class HandTrackingManager {
                 from: CGPoint(x: CGFloat(indexMCP.x), y: CGFloat(indexMCP.y)),
                 display: display, viewSize: viewSize
             )
+            let littleMCPScreen = Self.rawScreenPoint(
+                from: CGPoint(x: CGFloat(littleMCP.x), y: CGFloat(littleMCP.y)),
+                display: display, viewSize: viewSize
+            )
             let screen = Self.extrapolatedScreenTip(indexTip: tipScreen, indexMCP: mcpScreen)
+            let palmCenter = CGPoint(
+                x: (mcpScreen.x + littleMCPScreen.x) / 2,
+                y: (mcpScreen.y + littleMCPScreen.y) / 2
+            )
             let pinch = Self.rawPinchRatio(
                 indexTip: CGPoint(x: CGFloat(indexTip.x), y: CGFloat(indexTip.y)),
                 thumbTip: CGPoint(x: CGFloat(thumbTip.x), y: CGFloat(thumbTip.y)),
@@ -588,7 +603,14 @@ final class HandTrackingManager {
                 fingertip: screen,
                 confidence: Float(hands.first?.score ?? 0.9),
                 handName: handName,
-                pinchRatio: pinch
+                pinchRatio: pinch,
+                palmWidth: hypot(mcpScreen.x - littleMCPScreen.x,
+                                 mcpScreen.y - littleMCPScreen.y),
+                palmCenter: palmCenter,
+                wrist: Self.rawScreenPoint(
+                    from: CGPoint(x: CGFloat(wristPoint.x), y: CGFloat(wristPoint.y)),
+                    display: display, viewSize: viewSize
+                )
             ))
         }
         return finalizeSample(from: candidates, viewSize: viewSize)
@@ -720,6 +742,7 @@ final class HandTrackingManager {
         let indexNorm = CGPoint(x: CGFloat(indexTip.location.x), y: CGFloat(indexTip.location.y))
         let indexMCP = try? observation.recognizedPoint(.indexMCP)
         let littleMCP = try? observation.recognizedPoint(.littleMCP)
+        let wrist = try? observation.recognizedPoint(.wrist)
         let mcpA: CGPoint? = (indexMCP.map { $0.confidence > 0.2 } == true)
             ? CGPoint(x: CGFloat(indexMCP!.location.x), y: CGFloat(indexMCP!.location.y)) : nil
         let mcpB: CGPoint? = (littleMCP.map { $0.confidence > 0.2 } == true)
@@ -735,7 +758,30 @@ final class HandTrackingManager {
             Self.screenPoint(from: $0, display: display,
                              viewSize: viewSize, orientation: orientation)
         }
+        let littleMCPScreen = mcpB.map {
+            Self.screenPoint(from: $0, display: display,
+                             viewSize: viewSize, orientation: orientation)
+        }
+        let wristScreen = (wrist.map { $0.confidence > 0.2 } == true)
+            ? Self.screenPoint(from: CGPoint(x: CGFloat(wrist!.location.x),
+                                             y: CGFloat(wrist!.location.y)),
+                               display: display, viewSize: viewSize,
+                               orientation: orientation)
+            : nil
         let screen = Self.extrapolatedScreenTip(indexTip: tipScreen, indexMCP: mcpScreen)
+        let palmCenter: CGPoint?
+        let palmWidth: CGFloat
+        if let mcpScreen, let littleMCPScreen {
+            palmCenter = CGPoint(x: (mcpScreen.x + littleMCPScreen.x) / 2,
+                                 y: (mcpScreen.y + littleMCPScreen.y) / 2)
+            palmWidth = hypot(mcpScreen.x - littleMCPScreen.x,
+                              mcpScreen.y - littleMCPScreen.y)
+        } else {
+            palmCenter = wristScreen.map {
+                CGPoint(x: (tipScreen.x + $0.x) / 2, y: (tipScreen.y + $0.y) / 2)
+            }
+            palmWidth = 0
+        }
 
         let pinch: Float
         if let thumbTip = try? observation.recognizedPoint(.thumbTip), thumbTip.confidence > 0.12 {
@@ -763,7 +809,10 @@ final class HandTrackingManager {
             fingertip: screen,
             confidence: indexTip.confidence,
             handName: handName,
-            pinchRatio: pinch
+            pinchRatio: pinch,
+            palmWidth: palmWidth,
+            palmCenter: palmCenter,
+            wrist: wristScreen
         )
     }
 }

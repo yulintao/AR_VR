@@ -80,6 +80,13 @@ final class ARStageController: NSObject, ObservableObject {
     @Published var isGesturePlacement = false {
         didSet { applyGestureMode() }
     }
+    /// 直接触摸互动（默认开）：角色已放置时，镜头里伸出手就能摸头/轻戳/挥手/牵手，
+    /// 无需先打开手势放置模式，也不需要捏合唤出 3D 菜单。关闭时零 Vision 开销。
+    @Published var isDirectTouchEnabled = true {
+        didSet { applyDirectTouchMode() }
+    }
+    /// 直接触摸状态提示（摸头/轻戳/挥手/牵手）。
+    @Published private(set) var directTouchStatus: String = ""
     /// 手势检测状态，给 HUD 显示，便于真机调试坐标映射。
     @Published private(set) var gestureStatus: String = ""
     /// 指尖光标独立状态：20fps 更新只重绘小光标，不让整个 StageHUD 跟着重排（省电/控温）。
@@ -175,6 +182,19 @@ final class ARStageController: NSObject, ObservableObject {
     @Published private(set) var cinemaShotLabel: String = ""
     @Published private(set) var cameraGuidance: String = ""
     @Published private(set) var cinemaProgress: Float = 0
+    /// Apple Health 融合：主观状态与角色节奏参数。原始健康数值只留在 HealthKitService 内存，
+    /// 不进 iCloud / 网络请求 / 诊断日志，避免隐私外泄。
+    @Published private(set) var healthSnapshot = HealthSnapshot()
+    @Published private(set) var healthState = HealthCharacterState.neutral
+    /// 健康同步开关：默认关，用户主动开启时才请求 HealthKit 读取权限。
+    @Published var isHealthSyncEnabled = false
+    private let healthService = HealthKitService.shared
+    /// 当日已触发过的健康事件，防止刷新或回前台时重复弹气泡。
+    private var firedHealthEvents: [String: Date] = [:]
+    private var stageKeyLight: DirectionalLight?
+    private var stageFillLight: DirectionalLight?
+    /// Apple Health 驱动的 3D 地面光环（呼吸引导 / 运动光晕 / 步数里程碑）。
+    private let healthAura = HealthAuraEffect()
     /// 最近一次应用的天气模式，供截图聊天上下文读取。
     private var currentWeatherMode: WeatherService.WeatherMode = .sunny
     /// 回调线程只做 60fps 上限的轻量节流，真正的 20fps/8fps 检测节流统一由
@@ -183,6 +203,10 @@ final class ARStageController: NSObject, ObservableObject {
     /// 连续没检出手的帧数：累计几帧才收起圆盘，避免单帧漏检导致闪烁。
     private var consecutiveNoHand = 0
     private let noHandGraceFrames = 2
+    /// 直接触摸状态机：分区判定、3D 接触光点与视线跟随，onFeedback 在主线程驱动角色反应。
+    private lazy var directTouch: DirectTouchController = DirectTouchController { [weak self] event, gaze in
+        Task { @MainActor in self?.handleDirectTouch(event, gazeYawOffset: gaze) }
+    }
     /// 3D 菜单刚唤出时的捏合冷却：唤出菜单那一下捏合（以及随后残留的捏合帧）
     /// 不允许立刻选中/收起按钮，避免菜单弹出瞬间误触，提升手势识别准确度。
     private var gestureMenuPinchCooldownUntil: CFTimeInterval = 0
@@ -190,6 +214,10 @@ final class ARStageController: NSObject, ObservableObject {
     private var menuAutoHideTask: Task<Void, Never>?
     /// isGesturePlacement 的非隔离镜像，供 ARSession 回调线程读取（避免跨 actor 读）。
     nonisolated(unsafe) private var gestureEnabledPlain = false
+    /// 直接触摸是否需要跑手部检测（isDirectTouchEnabled && character.isPlaced）。
+    nonisolated(unsafe) private var directTouchActivePlain = false
+    /// 任一需要手部检测的模式开启时的镜像，供 ARSession 回调线程用。
+    nonisolated(unsafe) private var handActivePlain = false
     /// ARView 屏幕尺寸镜像，供回调线程做指尖坐标映射，避免跨 actor 读 view。
     nonisolated(unsafe) private var handViewSize: CGSize = .zero
     /// 设备朝向镜像。UIDevice.current 是 MainActor 隔离的，回调线程不能直接读，
@@ -243,7 +271,7 @@ final class ARStageController: NSObject, ObservableObject {
     private var didAutoPlace = false
     private var autoPlaceTask: Task<Void, Never>?
 
-    /// 拍照生成回来的 USDZ。有它就用它，没有就用包里自带的银月。
+    /// 拍照生成回来的 USDZ。有它就用它，没有就用包里自带的小月。
     private(set) var customModelURL: URL?
     /// 上一次放置用的世界变换：换模型时原地替换，不用用户重新点。
     private var lastPlacement: simd_float4x4?
@@ -319,6 +347,7 @@ final class ARStageController: NSObject, ObservableObject {
         key.orientation = simd_quatf(angle: -.pi / 3.2, axis: [1, 0, 0])
             * simd_quatf(angle: .pi / 5, axis: [0, 1, 0])
         root.addChild(key)
+        stageKeyLight = key
 
         // 弱冷补光：从另一侧补亮暗面，避免一侧死黑；强度低于主光以保留立体感。
         let fill = DirectionalLight()
@@ -328,6 +357,7 @@ final class ARStageController: NSObject, ObservableObject {
         fill.orientation = simd_quatf(angle: -.pi / 4, axis: [1, 0, 0])
             * simd_quatf(angle: -.pi / 2.6, axis: [0, 1, 0])
         root.addChild(fill)
+        stageFillLight = fill
 
         if screenshotTestMode {
             addScreenshotTestCamera(to: view)
@@ -550,6 +580,21 @@ final class ARStageController: NSObject, ObservableObject {
                 stopCinematicSequence()
                 speak("不拍了。")
             }
+        // Apple Health 融合：所有台词只表达主观状态与提醒，不播报医学判断。
+        case .healthSummary:
+            speak(L10n.tr(healthState.statusKey))
+        case .restReminder:
+            character.lookAt(cameraTransform: camera)
+            character.playReaction()
+            speak(L10n.tr("health.event.stand"))
+        case .celebrateWorkout:
+            character.spinOnce()
+            showHealthAura(.energy)
+            speak(L10n.tr("health.event.workout"))
+        case .calmDown:
+            character.playIdle()
+            showHealthAura(.breathing)
+            speak(L10n.tr("health.event.calm"))
         }
         let text = "\(source)指令「\(command.rawValue)」"
         hint = text
@@ -563,7 +608,7 @@ final class ARStageController: NSObject, ObservableObject {
             // AI 口令框和 Siri 共用同一套嘴边气泡，用户能看到角色对口令的回应。
             showDialogue(
                 utterance: text,
-                reply: ARConversationService.reply(for: text, source: "AI"),
+                reply: ARConversationService.reply(for: text, source: "AI", snapshot: healthSnapshot),
                 source: "AI"
             )
         }
@@ -829,7 +874,16 @@ final class ARStageController: NSObject, ObservableObject {
         check(.cinematic, isCinematicMode)
         run(.stopCinematic)
         check(.stopCinematic, !isCinematicMode)
-        // 16. 重置（最后执行，随后恢复现场）
+        // 16. Apple Health 融合指令：气泡 + 挥手/转圈/静息动作，确保四个分支均有真实可见效果。
+        run(.healthSummary)
+        check(.healthSummary, speechBubble.isShown)
+        run(.restReminder)
+        check(.restReminder, character.isWaving && speechBubble.isShown)
+        run(.celebrateWorkout)
+        check(.celebrateWorkout, character.isSpinning && speechBubble.isShown)
+        run(.calmDown)
+        check(.calmDown, speechBubble.isShown)
+        // 17. 重置（最后执行，随后恢复现场）
         run(.reset)
         check(.reset, !character.isPlaced)
 
@@ -1462,6 +1516,8 @@ final class ARStageController: NSObject, ObservableObject {
         }
         cinema.resumeDisplayLinkIfPlaying()
         character.resumeAnimations()
+        // 回前台刷新一次健康快照（仅已开启同步时执行，不弹权限页、不进后台交付）。
+        Task { @MainActor [weak self] in await self?.refreshHealthData() }
     }
 
     /// 省电模式开关：关掉每帧人物分割、LiDAR 网格重建与自动对焦，
@@ -1616,6 +1672,10 @@ final class ARStageController: NSObject, ObservableObject {
         voiceInput.stop()
         isVoiceListening = false
         speechBubble.hide()
+        healthAura.hide()
+        directTouch.reset()
+        character.clearTouchPose()
+        directTouchStatus = ""
         dialogueUtterance = ""
         dialogueReply = ""
         autoPlaceTask?.cancel()
@@ -1635,7 +1695,9 @@ final class ARStageController: NSObject, ObservableObject {
         runSession()
         surfaceText = ""
         phase = .scanning
-        hint = "点屏幕放置安娜丝塔夏"
+        hint = "点屏幕放置小月"
+        directTouchActivePlain = false
+        handActivePlain = gestureEnabledPlain
     }
 
     // MARK: - 图片追踪
@@ -2191,9 +2253,101 @@ final class ARStageController: NSObject, ObservableObject {
             if character.isPlaced {
                 hint = "点她说话 · 单指转 · 双指移 · 更多操作在菜单"
             } else {
-                hint = "点屏幕放置安娜丝塔夏"
+                hint = "点屏幕放置小月"
             }
         }
+        directTouchActivePlain = isDirectTouchEnabled && character.isPlaced
+        handActivePlain = gestureEnabledPlain || directTouchActivePlain
+    }
+
+    /// 直接触摸开关：关闭时立即清掉 3D 接触光点、视线偏移与状态提示。
+    private func applyDirectTouchMode() {
+        directTouchActivePlain = isDirectTouchEnabled && character.isPlaced
+        handActivePlain = gestureEnabledPlain || directTouchActivePlain
+        if !isDirectTouchEnabled {
+            directTouch.reset()
+            character.clearTouchPose()
+            directTouchStatus = ""
+        } else {
+            directTouchStatus = L10n.tr("directTouch.status.ready")
+        }
+    }
+
+    /// 直接触摸事件 → 角色动作、嘴边气泡、触觉反馈与状态提示。
+    private func handleDirectTouch(_ event: DirectTouchController.Event, gazeYawOffset: Float) {
+        guard isDirectTouchEnabled, character.isPlaced else { return }
+        let style: UIImpactFeedbackGenerator.FeedbackStyle = event.gesture == .poke ? .medium : .light
+        UIImpactFeedbackGenerator(style: style).impactOccurred()
+        switch event.gesture {
+        case .headPat:
+            character.playHeadPat()
+            speak(L10n.tr("directTouch.reply.pat"))
+            directTouchStatus = L10n.tr("directTouch.status.pat")
+            viewDebug = "截图测试 · \(event.hand)摸头 · 角色低头回应 + 3D 接触光点"
+        case .poke:
+            character.playPoke()
+            speak(L10n.tr("directTouch.reply.poke"))
+            directTouchStatus = L10n.tr("directTouch.status.poke")
+            viewDebug = "截图测试 · \(event.hand)轻戳 · 角色后仰回应 + 3D 接触光点"
+        case .wave:
+            character.playReaction()
+            speak(L10n.tr("directTouch.reply.wave"))
+            directTouchStatus = L10n.tr("directTouch.status.wave")
+            viewDebug = "截图测试 · \(event.hand)挥手 · 角色挥手回应"
+        case .handHold:
+            speak(L10n.tr("directTouch.reply.hold"))
+            directTouchStatus = L10n.tr("directTouch.status.hold")
+            viewDebug = "截图测试 · \(event.hand)牵手 · 视线跟随 \(Int(abs(gazeYawOffset) * 180 / .pi))°"
+        case .none:
+            break
+        }
+    }
+
+    /// 截图测试自检：不依赖真机摄像头，验证分区判定、挥手/视线纯逻辑、
+    /// 角色触摸姿态与 3D 接触光点四类表现全部接线。
+    func previewDirectTouchSelfCheck() {
+        guard character.isPlaced else {
+            viewDebug = "截图测试 · 直接触摸自检失败：角色未放置"
+            return
+        }
+        let z = DirectTouchController.zones(from: CGRect(x: 100, y: 100, width: 120, height: 300))
+        let headOK = DirectTouchController.zone(at: CGPoint(x: 160, y: 130), in: z) == .head
+        let faceOK = DirectTouchController.zone(at: CGPoint(x: 160, y: 175), in: z) == .face
+        let torsoOK = DirectTouchController.zone(at: CGPoint(x: 160, y: 250), in: z) == .torso
+        let handOK = DirectTouchController.zone(at: CGPoint(x: 110, y: 230), in: z) == .hand
+        let nearOK = DirectTouchController.zone(at: CGPoint(x: 60, y: 250), in: z) == .near
+        let noneOK = DirectTouchController.zone(at: CGPoint(x: 5, y: 5), in: z) == .none
+        let waveOK = DirectTouchController.isWave(trail: [120, 145, 118, 150, 122, 156])
+        let gaze = DirectTouchController.gazeYawOffset(fingertipX: 220, centerX: 160, halfWidth: 60)
+        let gazeOK = abs(gaze - 0.42) < 0.001
+
+        character.setTouchGaze(yawOffset: 0.30, tilt: 0.04)
+        let poseOK = abs(character.touchYawOffsetDebug - 0.30) < 0.01
+        character.playHeadPat()
+        character.playPoke()
+        character.playReaction()
+        character.clearTouchPose()
+
+        var auraOK = false
+        if let arView, let center = character.visualCenterWorld {
+            directTouch.effect.show(in: arView, at: center, mode: .pat)
+            directTouch.effect.pulse()
+            let patOK = directTouch.effect.mode == .pat
+            directTouch.effect.show(in: arView, at: center, mode: .poke)
+            let pokeOK = directTouch.effect.mode == .poke
+            directTouch.effect.show(in: arView, at: center, mode: .hold)
+            let holdOK = directTouch.effect.mode == .hold
+            directTouch.effect.hide()
+            auraOK = patOK && pokeOK && holdOK && directTouch.effect.mode == .off
+        }
+
+        isDirectTouchEnabled = true
+        directTouchStatus = L10n.tr("directTouch.status.ready")
+        let allOK = headOK && faceOK && torsoOK && handOK && nearOK && noneOK
+            && waveOK && gazeOK && poseOK && auraOK
+        viewDebug = allOK
+            ? "截图测试 · 直接触摸自检通过（摸头/轻戳/挥手/牵手/视线跟随/3D 接触光点）"
+            : "截图测试 · 直接触摸自检失败 head=\(headOK) face=\(faceOK) torso=\(torsoOK) hand=\(handOK) near=\(nearOK) none=\(noneOK) wave=\(waveOK) gaze=\(gazeOK && poseOK) aura=\(auraOK)"
     }
 
     /// 由 ARSession 帧回调（非主线程）调用：节流后跑一次手部检测。
@@ -2208,8 +2362,8 @@ final class ARStageController: NSObject, ObservableObject {
         uiOrientation: UIInterfaceOrientation,
         orientation: CGImagePropertyOrientation
     ) {
-        // 开关没开就直接返回，一帧 Vision 都不跑，零开销。
-        guard gestureEnabledPlain else { return }
+        // 手势放置和直接触摸都没开就直接返回，一帧 Vision 都不跑，零开销。
+        guard handActivePlain else { return }
         // 回调线程只做轻量节流，Vision 检测投递到后台队列，绝不阻塞相机管线。
         // 60fps 上限投递，由 HandTrackingManager 队列内单一 20fps/8fps 时钟节流，
         // 消除两套 20fps 时钟拍频串联造成的实际 ~12fps 迟钝感。
@@ -2226,9 +2380,19 @@ final class ARStageController: NSObject, ObservableObject {
             orientation: orientation
         ) { [weak self] sample, pinch in
             Task { @MainActor [weak self] in
-                guard let self, self.isGesturePlacement else { return }
+                guard let self, self.handActivePlain else { return }
                 guard let sample else {
                     self.consecutiveNoHand += 1
+                    // 手离开镜头：收起接触光点与视线跟随，恢复自然朝向。
+                    if self.isDirectTouchEnabled {
+                        self.directTouch.reset()
+                        self.character.clearTouchPose()
+                        let idle = L10n.tr("directTouch.status.idle")
+                        if self.directTouchStatus != idle {
+                            self.directTouchStatus = idle
+                        }
+                    }
+                    guard self.isGesturePlacement else { return }
                     // 单帧漏检不收圆盘，连续几帧没手才提示，避免闪烁。
                     // 手离开时圆盘定格在最后的落点，方便抬手去捏合 3D 菜单。
                     guard self.consecutiveNoHand >= self.noHandGraceFrames else { return }
@@ -2257,12 +2421,22 @@ final class ARStageController: NSObject, ObservableObject {
                 self.menuAutoHideTask = nil
                 // 置信度按 5% 分档，避免数字每帧跳动让 SwiftUI 反复重排。
                 let confidence = Float(min(max(Int(sample.confidence * 20), 0), 20) * 5) / 100.0
-                self.handleGestureSample(
-                    at: sample.fingertip,
-                    hand: sample.handName,
-                    confidence: confidence,
-                    pinch: pinch
-                )
+                if self.isGesturePlacement {
+                    self.handleGestureSample(
+                        at: sample.fingertip,
+                        hand: sample.handName,
+                        confidence: confidence,
+                        pinch: pinch
+                    )
+                }
+                // 直接触摸与手势放置可同时生效：伸手即可摸头/戳/挥手/牵手，
+                // 捏合仍走原有的 3D 菜单与取放搬运链路，互不抢占。
+                if self.isDirectTouchEnabled, let arView = self.arView {
+                    self.directTouch.handle(
+                        sample: sample, pinch: pinch,
+                        in: arView, character: self.character
+                    )
+                }
             }
         }
     }
@@ -2824,7 +2998,7 @@ final class ARStageController: NSObject, ObservableObject {
             pickedTarget = nil
             hint = character.isPlaced
                 ? "点她说话 · 单指转 · 双指移 · 更多操作在菜单"
-                : "点屏幕放置安娜丝塔夏"
+                : "点屏幕放置小月"
         }
     }
 
@@ -2968,7 +3142,7 @@ final class ARStageController: NSObject, ObservableObject {
                 hint = "点她说话 · 单指转 · 双指移 · 更多操作在菜单"
             } else {
                 phase = .readyToPlace
-                hint = "点屏幕放置安娜丝塔夏"
+                hint = "点屏幕放置小月"
             }
         }
     }
@@ -3432,7 +3606,7 @@ final class ARStageController: NSObject, ObservableObject {
     /// 走向沙滩椅前的站位，用于起身时恢复。
     private var beachReturnPoint: SIMD3<Float>?
 
-    /// 回到包里自带的银月。
+    /// 回到包里自带的小月。
     func clearGeneratedModel() {
         guard customModelURL != nil, let arView, let last = lastPlacement else { return }
         customModelURL = nil
@@ -3554,6 +3728,171 @@ final class ARStageController: NSObject, ObservableObject {
             : "截图测试 · 打招呼自检失败 wave=\(waving) bubble=\(bubble)"
     }
 
+    // MARK: - Apple Health 融合（状态驱动 / 事件驱动 / 对话驱动）
+
+    /// 用户主动开启或关闭健康同步。只在开启时请求最小读取权限，符合 HealthKit 上下文授权要求。
+    func setHealthSyncEnabled(_ enabled: Bool) async {
+        guard enabled else {
+            isHealthSyncEnabled = false
+            healthSnapshot = HealthSnapshot()
+            healthState = .neutral
+            applyHealthState(.neutral)
+            firedHealthEvents.removeAll()
+            hint = L10n.tr("health.sync.disabled")
+            return
+        }
+        guard HealthKitService.isAvailable else {
+            hint = L10n.tr("health.sync.unavailable")
+            return
+        }
+        let ok = await healthService.requestAuthorization(includeExtended: false)
+        guard ok else {
+            hint = L10n.tr("health.sync.unavailable")
+            return
+        }
+        isHealthSyncEnabled = true
+        hint = L10n.tr("health.sync.enabled")
+        await refreshHealthData()
+    }
+
+    /// 读取当日快照 → 换算主观状态 → 应用到角色与灯光 → 触发当日未 fired 的一次性事件。
+    func refreshHealthData(applyEvents: Bool = true) async {
+        guard isHealthSyncEnabled || screenshotTestMode else { return }
+        let previous = healthSnapshot
+        let snap = await healthService.refresh()
+        healthSnapshot = snap
+        healthState = HealthStateResolver.resolve(snap)
+        applyHealthState(healthState)
+        guard applyEvents, !screenshotTestMode else { return }
+        let now = Date()
+        for event in HealthStateResolver.events(for: snap, previous: previous, now: now) {
+            let key: String
+            switch event {
+            case .standReminder: key = "stand"
+            case .restSuggested: key = "rest"
+            case .celebrateWorkout: key = "workout"
+            case .calmSession: key = "calm"
+            case .stepsMilestone(let n): key = "steps\(n)"
+            }
+            if let last = firedHealthEvents[key], Calendar.current.isDate(last, inSameDayAs: now) {
+                continue
+            }
+            firedHealthEvents[key] = now
+            switch event {
+            case .standReminder:
+                runStageCommand(.restReminder, source: "健康")
+            case .restSuggested:
+                character.playIdle()
+                showHealthAura(.breathing)
+                speak(L10n.tr("health.event.rest"))
+            case .celebrateWorkout:
+                runStageCommand(.celebrateWorkout, source: "健康")
+            case .calmSession:
+                runStageCommand(.calmDown, source: "健康")
+            case .stepsMilestone(let n):
+                character.spinOnce()
+                showHealthAura(.milestone)
+                speak(String(format: L10n.tr("health.event.milestone"), n))
+            }
+        }
+    }
+
+    /// 把健康状态落到角色节奏与场景灯光：活力高则走得快、灯火更暖；疲惫则放慢呼吸与脚步。
+    private func applyHealthState(_ state: HealthCharacterState) {
+        character.applyHealthState(state)
+        healthAura.updateAppearance(state)
+        let warmth = state.lightWarmth
+        stageKeyLight?.light.color = UIColor(
+            red: 1.0,
+            green: 0.90 + warmth * 0.08,
+            blue: 1.0 - warmth * 0.30
+        )
+        stageKeyLight?.light.intensity = 1500 + warmth * 500
+        stageFillLight?.light.color = UIColor(
+            red: 0.80 + warmth * 0.18,
+            green: 0.88 + warmth * 0.06,
+            blue: 1.0 - warmth * 0.22
+        )
+        stageFillLight?.light.intensity = 600 + warmth * 300
+    }
+
+    /// 在角色脚下显示健康光环；未放置角色或没有 ARView 时静默跳过。
+    private func showHealthAura(_ mode: HealthAuraEffect.Mode) {
+        guard character.isPlaced, let arView else { return }
+        let position = character.worldPosition ?? .zero
+        healthAura.show(
+            in: arView,
+            at: SIMD3<Float>(position.x, position.y + 0.002, position.z),
+            state: healthState,
+            mode: mode
+        )
+    }
+
+    /// UI 测试用：注入两份模拟健康快照，核对状态映射、巡逻节奏变化与一次性事件，不依赖真机健康库。
+    func previewHealthSyncSelfCheck() {
+        let active = HealthSnapshot(
+            hasData: true, steps: 8200, distanceMeters: 6100, flightsClimbed: 6,
+            activeEnergyKcal: 380, workoutMinutes: 30, heartRateBPM: 72,
+            restingHeartRateBPM: 58, hrvSDNN: 62, sleepHours: 7.8,
+            standHours: 9, mindfulMinutes: 12
+        )
+        let tired = HealthSnapshot(
+            hasData: true, steps: 420, distanceMeters: 300, flightsClimbed: 0,
+            activeEnergyKcal: 25, workoutMinutes: 0, heartRateBPM: 88,
+            restingHeartRateBPM: 62, hrvSDNN: 28, sleepHours: 4.6,
+            standHours: 0, mindfulMinutes: 0
+        )
+        healthSnapshot = active
+        healthState = HealthStateResolver.resolve(active)
+        applyHealthState(healthState)
+        let activePeriod = character.animator.patrolPeriod
+        let activeOK = (healthState.mood == .energetic || healthState.mood == .rested)
+            && activePeriod <= 16
+
+        healthSnapshot = tired
+        healthState = HealthStateResolver.resolve(tired)
+        applyHealthState(healthState)
+        let tiredPeriod = character.animator.patrolPeriod
+        let tiredOK = (healthState.mood == .needRest || healthState.mood == .tired)
+            && tiredPeriod >= 24
+
+        let events = HealthStateResolver.events(for: active, previous: tired)
+        let eventOK = events.contains(.celebrateWorkout)
+            && events.contains(.stepsMilestone(5000))
+            && events.contains(.calmSession)
+        // 久坐与夜间休息按时间段判定，用固定时刻覆盖全部 5 类健康事件。
+        let noon = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 1,
+                                                              hour: 12, minute: 0))!
+        let night = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 1,
+                                                               hour: 21, minute: 0))!
+        var sedentary = HealthSnapshot()
+        sedentary.hasData = true
+        sedentary.steps = 3200
+        sedentary.activeEnergyKcal = 90
+        sedentary.sleepHours = 7.6
+        sedentary.standHours = 0
+        let standEvents = HealthStateResolver.events(for: sedentary, previous: HealthSnapshot(), now: noon)
+        let restEvents = HealthStateResolver.events(for: tired, previous: HealthSnapshot(), now: night)
+        let allEventsOK = eventOK && standEvents.contains(.standReminder)
+            && restEvents.contains(.restSuggested)
+
+        showHealthAura(.breathing)
+        let auraOK = healthAura.mode == .breathing
+        showHealthAura(.energy)
+        let energyAuraOK = healthAura.mode == .energy
+        showHealthAura(.milestone)
+        let milestoneAuraOK = healthAura.mode == .milestone
+        healthAura.hide()
+
+        healthSnapshot = HealthSnapshot()
+        healthState = .neutral
+        applyHealthState(.neutral)
+        let allOK = activeOK && tiredOK && allEventsOK && auraOK && energyAuraOK && milestoneAuraOK
+        viewDebug = allOK
+            ? "截图测试 · 健康自检通过（活力/疲惫 patrol \(Int(activePeriod))/\(Int(tiredPeriod))s，5 类事件与 3 种光环触发）"
+            : "截图测试 · 健康自检失败 active=\(activeOK) tired=\(tiredOK) event=\(allEventsOK) aura=\(auraOK && energyAuraOK && milestoneAuraOK)"
+    }
+
     // MARK: - 世界地图持久化（M0 的“关掉再开还在原位”）
 
     private var worldMapURL: URL {
@@ -3618,15 +3957,15 @@ extension ARStageController: ARSessionDelegate {
         // 备注：角色骨骼动画与平面追踪由 RealityKit/ARKit 自己按采集帧率驱动，
         // 这里只是我们自己的 Swift 回调，降频不影响画面流畅度。
         let now = frame.timestamp
-        let minInterval = gestureEnabledPlain ? 1.0 / 25 : 1.0 / 12
+        let minInterval = handActivePlain ? 1.0 / 25 : 1.0 / 12
         guard now - lastFrameDispatch >= minInterval else { return }
         lastFrameDispatch = now
 
         let cameraTransform = frame.camera.transform
         let trackingState = frame.camera.trackingState
 
-        // 手势放置：只在开关打开时跑（内部还有 15fps 节流和早退）。
-        if gestureEnabledPlain {
+        // 手势放置或直接触摸：任一开启才跑手部检测（内部还有 20fps/8fps 节流）。
+        if handActivePlain {
             self.pollHandGesture(
                 frame: frame,
                 viewSize: self.handViewSize,
@@ -3637,9 +3976,16 @@ extension ARStageController: ARSessionDelegate {
 
         Task { @MainActor [weak self] in
             guard let self else { return }
+            // 放置完成后自动让直接触摸生效；角色未放置时零 Vision 开销。
+            let wasDirectTouchActive = self.directTouchActivePlain
+            self.directTouchActivePlain = self.isDirectTouchEnabled && self.character.isPlaced
+            if !wasDirectTouchActive && self.directTouchActivePlain {
+                self.directTouchStatus = L10n.tr("directTouch.status.ready")
+            }
+            self.handActivePlain = self.gestureEnabledPlain || self.directTouchActivePlain
             // 旋转设备时 UIDevice.orientationDidChangeNotification 可能滞后或漏发，
-            // 手势开启期间随帧刷新朝向缓存，避免 Vision 逆旋转错向导致指尖系统性偏移。
-            if self.gestureEnabledPlain { self.refreshHandOrientation() }
+            // 手部检测开启期间随帧刷新朝向缓存，避免 Vision 逆旋转错向导致指尖系统性偏移。
+            if self.handActivePlain { self.refreshHandOrientation() }
             self.character.updateFacing(cameraTransform: cameraTransform)
 
             // Siri 对话气泡跟着角色嘴部与相机走，角色走动/旋转时不脱离嘴边。
@@ -3668,7 +4014,7 @@ extension ARStageController: ARSessionDelegate {
             switch trackingState {
             case .normal:
                 self.phase = .readyToPlace
-                self.hint = self.isImageTracking ? "把镜头对准那张图" : "点屏幕放置安娜丝塔夏"
+                self.hint = self.isImageTracking ? "把镜头对准那张图" : "点屏幕放置小月"
                 self.scheduleAutoPlace()
             case .limited(let reason):
                 self.hint = reason == .initializing ? "正在建立空间，请缓慢移动" : "跟踪受限，找有纹理的地面"
