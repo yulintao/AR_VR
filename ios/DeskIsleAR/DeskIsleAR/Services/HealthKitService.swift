@@ -55,7 +55,7 @@ final class HealthKitService: ObservableObject {
             HKQuantityType(.restingHeartRate),
             HKQuantityType(.heartRateVariabilitySDNN),
             HKCategoryType(.mindfulSession),
-            HKWorkoutType(),
+            HKObjectType.workoutType(),
         ]
     }
 
