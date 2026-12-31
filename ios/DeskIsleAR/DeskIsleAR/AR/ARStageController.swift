@@ -2315,7 +2315,11 @@ final class ARStageController: NSObject, ObservableObject {
         let faceOK = DirectTouchController.zone(at: CGPoint(x: 160, y: 175), in: z) == .face
         let torsoOK = DirectTouchController.zone(at: CGPoint(x: 160, y: 250), in: z) == .torso
         let handOK = DirectTouchController.zone(at: CGPoint(x: 110, y: 230), in: z) == .hand
-        let nearOK = DirectTouchController.zone(at: CGPoint(x: 60, y: 250), in: z) == .near
+        // 邻近区在角色包围盒外扩 22%/12%，取外扩区左侧内部一点验证；
+        // 之前写死的 (60,250) 已落在 near 之外，导致自检误报。
+        let nearOK = DirectTouchController.zone(
+            at: CGPoint(x: z.near.minX + 10, y: z.torso.midY), in: z
+        ) == .near
         let noneOK = DirectTouchController.zone(at: CGPoint(x: 5, y: 5), in: z) == .none
         let waveOK = DirectTouchController.isWave(trail: [120, 145, 118, 150, 122, 156])
         let gaze = DirectTouchController.gazeYawOffset(fingertipX: 220, centerX: 160, halfWidth: 60)
