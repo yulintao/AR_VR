@@ -34,7 +34,7 @@ targets:
     entitlements:
       com.apple.developer.healthkit: true
     info:
-      path: DeskIsleAR/Info.plist
+      path: Resources/Info.plist
       properties:
         CFBundleDisplayName: 初心小岛
         CFBundleName: 初心小岛
