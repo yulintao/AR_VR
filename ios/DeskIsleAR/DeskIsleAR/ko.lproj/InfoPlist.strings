@@ -3,7 +3,7 @@
 "CFBundleDisplayName" = "데스크 아일랜드";
 "NSCameraUsageDescription" = "카메라 화면에 3D 캐릭터와 손 추적을 겹쳐 표시합니다(화면은 기기 내에서만 처리). '사진으로 생성' 또는 '스크린샷 채팅'을 사용할 때만 촬영한 사진을 설정에서 지정한 서버로 보냅니다.";
 "NSPhotoLibraryUsageDescription" = "3D 캐릭터를 생성할 사진을 선택합니다. 선택한 사진은 설정에서 지정한 서버로 전송됩니다.";
-"NSLocationWhenInUseUsageDescription" = "대략적인 현재 위치 근처의 날씨 예보를 api.open-meteo.com에 조회하는 데만 사용합니다. 좌표는 해당 요청에만 사용되며 저장되거나 다른 용도로 쓰이지 않습니다.";
+"NSLocationWhenInUseUsageDescription" = "대략적인 현재 위치 근처의 날씨 예보를 api.open-meteo.com에 조회할 때와, 사용자가 기록을 시작할 때만 기기 내 걷기 지도용 경로를 그릴 때 사용합니다. 날씨 좌표는 해당 요청에만 사용하며, 걷기 경로는 기기 메모리에만 보관합니다. 모두 업로드하거나 저장하지 않습니다.";
 "NSMicrophoneUsageDescription" = "음성으로 AR 캐릭터를 제어하는 데 사용됩니다. 기기 내 인식을 지원하는 기기에서는 오디오가 기기 밖으로 나가지 않으며, 미지원 기기에서는 Apple 음성 인식이 처리할 수 있습니다. 앱은 오디오를 저장하지 않습니다.";
 "NSSpeechRecognitionUsageDescription" = "음성을 텍스트로 변환해 캐릭터 동작으로 해석합니다. 기기 내 인식을 우선 사용하며, 미지원 기기에서는 Apple 음성 인식 서비스가 처리할 수 있습니다. 앱은 오디오를 저장하지 않습니다.";
-"NSHealthShareUsageDescription" = "걸음 수, 활동 에너지, 수면, 서 있는 시간, 심박수를 읽어 데스크 캐릭터의 리듬을 하루에 맞추고 오래 앉아 있을 때 일어나도록 알려 줍니다. 데이터는 기기 내에서만 사용되며 업로드하거나 Health에 다시 기록하지 않습니다.";
+"NSHealthShareUsageDescription" = "걸음 수, 활동 에너지, 수면, 서 있는 시간, 심박수를 읽어 데스크 캐릭터의 리듬을 하루에 맞추고, 오래 앉아 있을 때 일어나도록 알리며, 지도에서 걸음 수에 따라 캐릭터가 사용자의 위치 경로를 따라 걷게 합니다. 데이터는 기기 내에서만 사용되며 업로드하거나 Health에 다시 기록하지 않습니다.";

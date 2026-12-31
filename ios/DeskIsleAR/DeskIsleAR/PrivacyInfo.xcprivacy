@@ -2,8 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   初心小岛 / DeskIsleAR 隐私清单。
-  与健康数据相关的承诺：只在本机内存中读取用于角色状态与久坐提醒，
+  与健康数据相关的承诺：只在本机内存中读取用于角色状态、久坐提醒与行走地图的步数驱动，
   不写回 HealthKit、不进 iCloud、不用于广告/追踪、不参与任何第三方分析。
+  行走地图的定位路线同样只保存在本机内存，不上传、不写入磁盘。
 -->
 <plist version="1.0">
 <dict>

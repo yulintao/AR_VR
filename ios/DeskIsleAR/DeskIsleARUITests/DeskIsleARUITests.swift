@@ -501,6 +501,29 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["directTouch.status"].exists,
                       "默认应开启直接触摸并展示状态提示")
         capture("11g-direct-touch", window)
+
+        // 行走地图：定位路线 + 步数 → 角色在地图上的行走路线。
+        app.buttons["test.walkingRoute"].tap()
+        Thread.sleep(forTimeInterval: 0.3)
+        let walkRouteDebug = app.staticTexts["test.debug"].label
+        XCTAssertTrue(walkRouteDebug.contains("行走路线自检通过"),
+                      "行走路线自检未通过：\(walkRouteDebug)")
+
+        app.buttons["test.walkingMap"].tap()
+        let walkSteps = app.staticTexts["walkmap.steps"]
+        XCTAssertTrue(walkSteps.waitForExistence(timeout: 12), "行走地图未打开")
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertEqual(walkSteps.label, "1200", "演示步数应驱动角色按 1200 步前进")
+        let walkMapDebug = app.staticTexts["walkmap.debug"].label
+        XCTAssertTrue(walkMapDebug.contains("steps=1200") && walkMapDebug.contains("lap=0")
+                      && walkMapDebug.contains("markers=1"),
+                      "行走路线未按定位路线与步数计算：\(walkMapDebug)")
+        XCTAssertTrue(app.staticTexts["walkmap.progress"].label.hasSuffix("%"),
+                      "缺少路线进度")
+        XCTAssertTrue(app.staticTexts["walkmap.status"].exists, "缺少行走状态说明")
+        capture("11h-walking-map", window)
+        app.buttons["walkmap.done"].tap()
+        Thread.sleep(forTimeInterval: 0.5)
     }
 
     /// 所有操作都收进主页面唯一的菜单里：先展开菜单，点条目，再确认菜单已收起。

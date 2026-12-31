@@ -27,10 +27,10 @@ INFOPLIST = {
         "ko": "3D 캐릭터를 생성할 사진을 선택합니다. 선택한 사진은 설정에서 지정한 서버로 전송됩니다.",
     },
     "NSLocationWhenInUseUsageDescription": {
-        "zh-Hans": "只用于向 api.open-meteo.com 查询大致位置附近的天气预报；坐标仅用于本次请求，不保存、不用于其他用途。",
-        "en": "Only used to query api.open-meteo.com for the weather forecast near your approximate location. Coordinates are used for that request only and are never stored or used elsewhere.",
-        "ja": "大まかな現在地付近の天気予報を api.open-meteo.com に照会する場合のみ使用します。座標はそのリクエストのみに使い、保存したり他の目的に使ったりしません。",
-        "ko": "대략적인 현재 위치 근처의 날씨 예보를 api.open-meteo.com에 조회하는 데만 사용합니다. 좌표는 해당 요청에만 사용되며 저장되거나 다른 용도로 쓰이지 않습니다.",
+        "zh-Hans": "用于向 api.open-meteo.com 查询大致位置附近的天气预报，以及在你主动开始记录时绘制本机行走地图的定位路线；天气坐标只用于本次请求，行走路线只保存在本机内存，均不上传、不保存。",
+        "en": "Used to query api.open-meteo.com for the weather forecast near your approximate location, and — only when you start tracking — to draw the route for the on-device Walking Map. Weather coordinates are used for that request only; the walking route stays in memory on this device. Neither is uploaded or stored.",
+        "ja": "大まかな現在地付近の天気予報を api.open-meteo.com に照会する場合と、あなたが記録を開始したときだけ本機の歩行マップ用ルートを描く場合に使用します。天気の座標はそのリクエストのみに使い、歩行ルートは端末内のメモリにのみ保持します。いずれもアップロードや保存は行いません。",
+        "ko": "대략적인 현재 위치 근처의 날씨 예보를 api.open-meteo.com에 조회할 때와, 사용자가 기록을 시작할 때만 기기 내 걷기 지도용 경로를 그릴 때 사용합니다. 날씨 좌표는 해당 요청에만 사용하며, 걷기 경로는 기기 메모리에만 보관합니다. 모두 업로드하거나 저장하지 않습니다.",
     },
     "NSMicrophoneUsageDescription": {
         "zh-Hans": "用语音操控 AR 人物。支持端侧识别的设备全程本机处理；不支持时系统语音识别可能处理你的语音，App 不保存音频。",
@@ -45,10 +45,10 @@ INFOPLIST = {
         "ko": "음성을 텍스트로 변환해 캐릭터 동작으로 해석합니다. 기기 내 인식을 우선 사용하며, 미지원 기기에서는 Apple 음성 인식 서비스가 처리할 수 있습니다. 앱은 오디오를 저장하지 않습니다.",
     },
     "NSHealthShareUsageDescription": {
-        "zh-Hans": "读取「步数、活动能量、睡眠、站立小时、心率」用于让桌面角色同步你的作息与活力，并提醒久坐起身；数据仅在本机使用，不上传、不写入健康库。",
-        "en": "Reads step count, active energy, sleep, stand hours and heart rate to sync the desk character's rhythm with your day and nudge you to stand up. Data stays on device, is never uploaded or written back to Health.",
-        "ja": "歩数・活動エネルギー・睡眠・立ち上がり時間・心拍数を読み取り、デスク上のキャラクターのリズムを一日に合わせて変え、長時間の座りっぱなしを知らせます。データは端末内のみで、アップロードもHealthへの書き込みも行いません。",
-        "ko": "걸음 수, 활동 에너지, 수면, 서 있는 시간, 심박수를 읽어 데스크 캐릭터의 리듬을 하루에 맞추고 오래 앉아 있을 때 일어나도록 알려 줍니다. 데이터는 기기 내에서만 사용되며 업로드하거나 Health에 다시 기록하지 않습니다.",
+        "zh-Hans": "读取「步数、活动能量、睡眠、站立小时、心率」用于让桌面角色同步你的作息与活力、提醒久坐起身，并在地图上按步数驱动角色沿你的定位路线行走；数据仅在本机使用，不上传、不写入健康库。",
+        "en": "Reads step count, active energy, sleep, stand hours and heart rate to sync the desk character's rhythm with your day, nudge you to stand up, and walk the character along your location route on the map by step count. Data stays on device, is never uploaded or written back to Health.",
+        "ja": "歩数・活動エネルギー・睡眠・立ち上がり時間・心拍数を読み取り、デスク上のキャラクターのリズムを一日に合わせ、長時間の座りっぱなしを知らせ、地図上で歩数に応じてキャラクターをあなたの位置ルートに沿って歩かせます。データは端末内のみで、アップロードもHealthへの書き込みも行いません。",
+        "ko": "걸음 수, 활동 에너지, 수면, 서 있는 시간, 심박수를 읽어 데스크 캐릭터의 리듬을 하루에 맞추고, 오래 앉아 있을 때 일어나도록 알리며, 지도에서 걸음 수에 따라 캐릭터가 사용자의 위치 경로를 따라 걷게 합니다. 데이터는 기기 내에서만 사용되며 업로드하거나 Health에 다시 기록하지 않습니다.",
     },
 }
 
@@ -652,6 +652,34 @@ L10N = {
     "reply.restReminder": {"zh-Hans": "该起来动一动了。", "en": "Time to get up and move.", "ja": "そろそろ立って動こう。", "ko": "일어나서 움직일 시간이에요."},
     "reply.celebrateWorkout": {"zh-Hans": "替你高兴，转一圈。", "en": "Well done — a spin for you.", "ja": "おめでとう、一回りするね。", "ko": "잘했어요. 한 바퀴 돌게요."},
     "reply.calmDown": {"zh-Hans": "好，陪你静一静。", "en": "Alright, let's be quiet together.", "ja": "うん、一緒に静かにしよう。", "ko": "좋아요, 같이 조용히 있어요."},
+
+    # --- 行走地图：定位路线 + 步数驱动角色在地图上的行走路线 ---
+    "section.walkMap": {"zh-Hans": "行走地图", "en": "Walking Map", "ja": "歩行マップ", "ko": "걷기 지도"},
+    "row.walkingMap": {"zh-Hans": "行走地图", "en": "Walking Map", "ja": "歩行マップ", "ko": "걷기 지도"},
+    "walkmap.title": {"zh-Hans": "行走地图", "en": "Walking Map", "ja": "歩行マップ", "ko": "걷기 지도"},
+    "walkmap.done": {"zh-Hans": "完成", "en": "Done", "ja": "完了", "ko": "완료"},
+    "walkmap.start": {"zh-Hans": "开始记录", "en": "Start Tracking", "ja": "記録開始", "ko": "기록 시작"},
+    "walkmap.stop": {"zh-Hans": "停止记录", "en": "Stop Tracking", "ja": "記録停止", "ko": "기록 중지"},
+    "walkmap.clear": {"zh-Hans": "清除", "en": "Clear", "ja": "消去", "ko": "지우기"},
+    "walkmap.refresh": {"zh-Hans": "刷新步数", "en": "Refresh Steps", "ja": "歩数を更新", "ko": "걸음 수 새로고침"},
+    "walkmap.empty": {"zh-Hans": "点击「开始记录」，用定位画出你的路线，再按步数决定小月在地图上的行走路线。", "en": "Tap Start Tracking to draw your route from location, and steps decide how Luna walks it on the map.", "ja": "「記録開始」を押すと現在地からルートを描き、歩数に応じてルナが地図上を歩きます。", "ko": "'기록 시작'을 누르면 위치로 경로를 그리고, 걸음 수에 따라 루나가 지도 위를 걸어요."},
+    "walkmap.metricSteps": {"zh-Hans": "今日步数", "en": "Steps Today", "ja": "今日の歩数", "ko": "오늘 걸음 수"},
+    "walkmap.metricWalked": {"zh-Hans": "角色已走", "en": "Walked", "ja": "キャラの歩行", "ko": "캐릭터 이동"},
+    "walkmap.metricRoute": {"zh-Hans": "路线全长", "en": "Route Length", "ja": "ルート全長", "ko": "경로 길이"},
+    "walkmap.metricProgress": {"zh-Hans": "路线进度", "en": "Progress", "ja": "進捗", "ko": "진행률"},
+    "walkmap.status.walking": {"zh-Hans": "沿定位路线前进中 · 再走 %d 步走完这一圈", "en": "Walking your location route · %d steps to finish this lap", "ja": "位置ルートに沿って前進中 · あと %d 歩で一周", "ko": "위치 경로를 따라 걷는 중 · %d걸음 남으면 한 바퀴"},
+    "walkmap.status.lap": {"zh-Hans": "已走完整条路线 · 第 %d 圈，再走 %d 步完成下一圈", "en": "Route completed · lap %d, %d steps to finish the next lap", "ja": "ルートを一周完了 · %d 周目、次の一周まであと %d 歩", "ko": "경로 한 바퀴 완주 · %d바퀴째, 다음 바퀴까지 %d걸음"},
+    "walkmap.status.waitingSteps": {"zh-Hans": "开启健康同步后，步数会驱动小月沿定位路线行走。", "en": "Turn on Health Sync and your steps will walk Luna along the location route.", "ja": "ヘルス同期をオンにすると、歩数に応じてルナが位置ルートを歩きます。", "ko": "건강 동기화를 켜면 걸음 수에 따라 루나가 위치 경로를 걸어요."},
+    "walkmap.status.idle": {"zh-Hans": "点击「开始记录」生成你的定位路线", "en": "Tap Start Tracking to record your route", "ja": "「記録開始」で位置ルートを記録", "ko": "'기록 시작'으로 위치 경로 기록"},
+    "walkmap.status.requesting": {"zh-Hans": "等待定位授权…", "en": "Waiting for location permission…", "ja": "位置情報の許可を待っています…", "ko": "위치 권한을 기다리는 중…"},
+    "walkmap.status.tracking": {"zh-Hans": "正在记录定位路线", "en": "Recording your location route", "ja": "位置ルートを記録中", "ko": "위치 경로 기록 중"},
+    "walkmap.status.paused": {"zh-Hans": "已停止记录，路线只保留在本机内存", "en": "Tracking paused; the route stays in memory on this device", "ja": "記録停止中。ルートは端末内のメモリにのみ保持", "ko": "기록 중지됨. 경로는 기기 메모리에만 보관"},
+    "walkmap.status.denied": {"zh-Hans": "未获得定位权限，无法记录路线（可在系统设置中开启）", "en": "Location permission is off, so the route cannot be recorded (enable it in Settings)", "ja": "位置情報が許可されていないためルートを記録できません（設定でオンにできます）", "ko": "위치 권한이 없어 경로를 기록할 수 없습니다(설정에서 켤 수 있어요)"},
+    "walkmap.markerSteps": {"zh-Hans": "%d 步", "en": "%d steps", "ja": "%d 歩", "ko": "%d걸음"},
+    "walkmap.startPoint": {"zh-Hans": "起点", "en": "Start", "ja": "スタート", "ko": "출발"},
+    "walkmap.endPoint": {"zh-Hans": "终点", "en": "End", "ja": "ゴール", "ko": "도착"},
+    "walkmap.privacy": {"zh-Hans": "路线只保存在本机内存中，不上传、不写入磁盘；步数来自 Apple Health。", "en": "The route stays in memory on this device — never uploaded or saved to disk. Steps come from Apple Health.", "ja": "ルートは端末内のメモリにのみ保持し、アップロードも保存もしません。歩数は Apple Health から取得します。", "ko": "경로는 기기 메모리에만 보관하며 업로드하거나 저장하지 않습니다. 걸음 수는 Apple Health에서 가져옵니다."},
+    "walkmap.demo": {"zh-Hans": "演示路线（截图测试模式，不读取真实定位）", "en": "Demo route (screenshot test mode; no real location is read)", "ja": "デモルート（スクリーンショットテスト用・実際の位置情報は読みません）", "ko": "데모 경로(스크린샷 테스트 모드, 실제 위치는 읽지 않음)"},
 }
 
 

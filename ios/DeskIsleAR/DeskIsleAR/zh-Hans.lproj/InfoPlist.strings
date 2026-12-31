@@ -3,7 +3,7 @@
 "CFBundleDisplayName" = "初心小岛";
 "NSCameraUsageDescription" = "用于在相机画面中叠加 3D 角色与手势识别（画面只在本机处理）；使用「拍照造角色」或「截图聊天」时，仅将拍摄的照片发送给你在设置中配置的服务地址。";
 "NSPhotoLibraryUsageDescription" = "选择一张照片生成 3D 角色；所选照片会发送给你在设置中配置的服务地址。";
-"NSLocationWhenInUseUsageDescription" = "只用于向 api.open-meteo.com 查询大致位置附近的天气预报；坐标仅用于本次请求，不保存、不用于其他用途。";
+"NSLocationWhenInUseUsageDescription" = "用于向 api.open-meteo.com 查询大致位置附近的天气预报，以及在你主动开始记录时绘制本机行走地图的定位路线；天气坐标只用于本次请求，行走路线只保存在本机内存，均不上传、不保存。";
 "NSMicrophoneUsageDescription" = "用语音操控 AR 人物。支持端侧识别的设备全程本机处理；不支持时系统语音识别可能处理你的语音，App 不保存音频。";
 "NSSpeechRecognitionUsageDescription" = "把你说的话转成文字，再解析成人物动作。优先本机识别；不支持本机识别时可能由 Apple 语音识别服务处理，App 不保存音频。";
-"NSHealthShareUsageDescription" = "读取「步数、活动能量、睡眠、站立小时、心率」用于让桌面角色同步你的作息与活力，并提醒久坐起身；数据仅在本机使用，不上传、不写入健康库。";
+"NSHealthShareUsageDescription" = "读取「步数、活动能量、睡眠、站立小时、心率」用于让桌面角色同步你的作息与活力、提醒久坐起身，并在地图上按步数驱动角色沿你的定位路线行走；数据仅在本机使用，不上传、不写入健康库。";

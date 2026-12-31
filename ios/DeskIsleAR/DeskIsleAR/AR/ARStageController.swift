@@ -3898,6 +3898,74 @@ final class ARStageController: NSObject, ObservableObject {
             : "截图测试 · 健康自检失败 active=\(activeOK) tired=\(tiredOK) event=\(allEventsOK) aura=\(auraOK && energyAuraOK && milestoneAuraOK)"
     }
 
+    // MARK: - 行走地图（定位路线 + 步数驱动）
+
+    /// UI 测试用：用确定性演示路线验证「定位路线 + 步数 → 角色行走路线」的纯逻辑。
+    func previewWalkingRouteSelfCheck() {
+        let route = WalkingRoutePlanner.demoRoute()
+        let length = WalkingRoutePlanner.polylineLength(route)
+        let simplified = WalkingRoutePlanner.simplify(route, tolerance: 2)
+        let stride = WalkingRoutePlanner.defaultStrideMeters
+
+        // 0 步：角色停在起点，整条路线都还没走。
+        let startPlan = WalkingRoutePlanner.plan(route: simplified, steps: 0, strideMeters: stride)
+        let startOK: Bool = {
+            guard let p = startPlan else { return false }
+            return p.traveledMeters == 0 && p.progress == 0 && !p.completedRoute
+                && p.lapCount == 0 && p.walkedPath.count == 1
+                && WalkingRoutePlanner.distanceMeters(from: p.coordinate, to: route[0]) < 0.5
+        }()
+
+        // 1200 步：走 864 m，停在路线约 88% 处，留下 1000 步里程碑。
+        let walkPlan = WalkingRoutePlanner.plan(route: simplified, steps: 1200, strideMeters: stride)
+        let walkOK: Bool = {
+            guard let p = walkPlan else { return false }
+            let expected = 1200 * stride
+            let lastWalked = p.walkedPath.last
+            let headMatches = lastWalked.map {
+                WalkingRoutePlanner.distanceMeters(from: $0, to: p.coordinate) < 0.5
+            } ?? false
+            return abs(p.traveledMeters - expected) < 0.001
+                && !p.completedRoute && p.lapCount == 0
+                && p.progress > 0.85 && p.progress < 0.92
+                && headMatches
+                && p.stepMarkers.count == 1 && p.stepMarkers[0].steps == 1000
+                && p.remainingSteps > 0
+        }()
+
+        // 5000 步：超过路线长度后环形绕圈，已走完 3 圈，进度按当前圈重算。
+        let loopPlan = WalkingRoutePlanner.plan(route: simplified, steps: 5000, strideMeters: stride)
+        let loopOK: Bool = {
+            guard let p = loopPlan else { return false }
+            let expectedLaps = Int(floor(5000 * stride / length))
+            return p.completedRoute && p.lapCount == expectedLaps && expectedLaps == 3
+                && p.progress > 0.6 && p.progress < 0.7
+                && p.walkedPath.count == simplified.count
+                && p.stepMarkers.count == 5
+                && p.remainingSteps > 0
+        }()
+
+        // 路线抽稀：间距 3 m 内的抖动点被清理，路线长度保持稳定。
+        let noisy = route.flatMap { p -> [RouteCoordinate] in
+            let jitter = RouteCoordinate(latitude: p.latitude + 0.00001,
+                                         longitude: p.longitude + 0.00001)
+            return [p, jitter]
+        }
+        let cleaned = WalkingRoutePlanner.cleaned(noisy, minimumSpacing: 3)
+        let cleanedOK = cleaned.count < noisy.count
+            && abs(WalkingRoutePlanner.polylineLength(cleaned) - length) < length * 0.02
+
+        // 步幅推算：有 距离/步数 时按真实步幅，数据不足时回退默认值。
+        let strideOK = abs(WalkingRoutePlanner.strideMeters(steps: 1000, distanceMeters: 780) - 0.78) < 0.001
+            && WalkingRoutePlanner.strideMeters(steps: 0, distanceMeters: 0) == WalkingRoutePlanner.defaultStrideMeters
+
+        let allOK = startOK && walkOK && loopOK && cleanedOK && strideOK
+        viewDebug = allOK
+            ? String(format: "截图测试 · 行走路线自检通过（route %.0f m，1200 步 %.0f m / %d%%，5000 步 %d 圈）",
+                     length, 1200 * stride, Int((walkPlan?.progress ?? 0) * 100), loopPlan?.lapCount ?? 0)
+            : "截图测试 · 行走路线自检失败 start=\(startOK) walk=\(walkOK) loop=\(loopOK) clean=\(cleanedOK) stride=\(strideOK)"
+    }
+
     // MARK: - 世界地图持久化（M0 的“关掉再开还在原位”）
 
     private var worldMapURL: URL {

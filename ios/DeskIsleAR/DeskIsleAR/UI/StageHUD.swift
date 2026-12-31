@@ -8,6 +8,7 @@ struct StageHUD: View {
     @State private var showsMarker = false
     @State private var showsPhoto = false
     @State private var showsMocap = false
+    @State private var showsWalkingMap = false
     @State private var showsMainMenu = false
     @State private var showsAICommand = false
     /// 语言切换后触发 SwiftUI 重绘，使菜单与面板文案立刻换成新语言。
@@ -179,6 +180,10 @@ struct StageHUD: View {
                     HStack(spacing: 6) {
                         Button("触自检") { stage.previewDirectTouchSelfCheck() }
                             .accessibilityIdentifier("test.directTouch")
+                        Button("行走自检") { stage.previewWalkingRouteSelfCheck() }
+                            .accessibilityIdentifier("test.walkingRoute")
+                        Button("行走地图") { showsWalkingMap = true }
+                            .accessibilityIdentifier("test.walkingMap")
                     }
                     HStack(spacing: 10) {
                         Button("正0") { stage.previewSetYaw(0) }
@@ -219,6 +224,9 @@ struct StageHUD: View {
             FaceMocapSheet { url in
                 stage.applyMocapModel(url)
             }
+        }
+        .sheet(isPresented: $showsWalkingMap) {
+            WalkingMapView(stage: stage)
         }
         .sheet(isPresented: $showsMarker) {
             MarkerScanView { image, width in
@@ -677,6 +685,14 @@ private extension StageHUD {
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 10)
                                 .padding(.bottom, 4)
+                        }
+                    }
+
+                    menuSection(L10n.tr("section.walkMap")) {
+                        menuRow(L10n.tr("row.walkingMap"),
+                                icon: "map.fill",
+                                id: "menu.walkingMap") {
+                            openMenuChild { showsWalkingMap = true }
                         }
                     }
 
