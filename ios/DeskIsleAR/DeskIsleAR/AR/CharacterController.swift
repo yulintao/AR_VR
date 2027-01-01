@@ -949,7 +949,7 @@ final class CharacterController {
     func rotate(by deltaYaw: Float) {
         guard root != nil else { return }
         manualYaw += deltaYaw
-        applyYaw((frontYaw ?? 0) + manualYaw)
+        refreshYawAfterInputChange()
     }
 
     /// 唯一的「世界偏航 → pivot 本地偏航」换算点。
@@ -1012,9 +1012,13 @@ final class CharacterController {
     /// 直接触摸：指尖靠近时让角色视线轻微转向指尖，不干扰相机朝向与偏航诊断。
     func setTouchGaze(yawOffset: Float, tilt: Float = 0) {
         guard root != nil else { return }
-        touchYawOffset = min(max(yawOffset, -0.42), 0.42)
-        touchTiltBase = min(max(tilt, -0.12), 0.12)
-        if frontYaw != nil { applyYaw((frontYaw ?? 0) + manualYaw) }
+        let yaw = min(max(yawOffset, -0.42), 0.42)
+        let lean = min(max(tilt, -0.12), 0.12)
+        // 手部采样 20fps 连续到达，数值没变就不重复写 pivot，免得空转弄脏场景图。
+        guard abs(yaw - touchYawOffset) >= 0.0005 || abs(lean - touchTiltBase) >= 0.0005 else { return }
+        touchYawOffset = yaw
+        touchTiltBase = lean
+        refreshYawAfterInputChange()
     }
 
     /// 摸头回应：轻轻低头点头，配合 3D 接触光点与嘴边气泡。
@@ -1035,11 +1039,37 @@ final class CharacterController {
 
     /// 手离开或重置场景时清除触摸姿态。
     func clearTouchPose() {
+        // 无手时手部检测仍在 8–20fps 回调；姿态本来就是干净的直接返回，
+        // 不再每个采样都去碰一次 yawPivot。
+        guard touchYawOffset != 0 || touchTiltBase != 0 || touchImpulseKind != nil else { return }
         touchYawOffset = 0
         touchTiltBase = 0
         touchImpulseKind = nil
         lastTouchTilt = 0
-        if frontYaw != nil { applyYaw((frontYaw ?? 0) + manualYaw) }
+        refreshYawAfterInputChange()
+    }
+
+    /// 体积模型待机朝向的唯一计算式：3/4 角 + 手动偏航 + 极慢左右摆 + 说话点头。
+    /// 每帧的 `updateFacing` 与直接触摸（改视线 / 清姿态 / 手指旋转）都必须走这里。
+    /// 以前触摸层写裸的 `frontYaw + manualYaw`、`updateFacing` 写带慢摆的偏航，
+    /// 两处以 20–25Hz 互相覆盖，肉眼就是人物一放置就高频抖动。
+    private func applyIdleVolumeYaw() {
+        let base = (frontYaw ?? 0) + manualYaw
+        let now = CACurrentMediaTime()
+        let t = Float(now - billboardStartedAt)
+        let nod = now < speakUntil ? sin(Float(now) * 6.0) * 0.010 : 0
+        applyYaw(base + sin(t * 0.35) * 0.12 + nod)
+    }
+
+    /// 触摸层或手动旋转改动偏航输入后立即刷新 pivot。
+    /// 体积待机时必须复用 `applyIdleVolumeYaw` 的慢摆公式，不能写裸的基准偏航。
+    private func refreshYawAfterInputChange() {
+        guard frontYaw != nil else { return }
+        if isVolume, !animator.isPatrolling, !isDancing {
+            applyIdleVolumeYaw()
+        } else {
+            applyYaw((frontYaw ?? 0) + manualYaw)
+        }
     }
 
     /// 双指拖动：在放置平面上平移角色。只改锚点，不碰骨骼动画和 yaw pivot。
@@ -1272,13 +1302,9 @@ final class CharacterController {
             // rotate() 直写 applyYaw，不受这里早退影响。
             guard !isDancing else { return }
 
-            var yaw = (frontYaw ?? facingYaw) + manualYaw
-            let now = CACurrentMediaTime()
-            let t = Float(now - billboardStartedAt)
-            let nod = now < speakUntil ? sin(Float(now) * 6.0) * 0.010 : 0
-            // 慢速左右摆幅加大到 ±7°，让赛璐璐贴图下的侧面厚度一眼可见。
-            yaw += sin(t * 0.35) * 0.12 + nod
-            applyYaw(yaw)
+            // 慢摆与说话点头统一在 applyIdleVolumeYaw 里算，触摸层也复用同一公式，
+            // 两处写入的偏航必须完全一致，否则会互相覆盖成高频抖动。
+            applyIdleVolumeYaw()
             return
         }
 
