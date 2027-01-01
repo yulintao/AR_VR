@@ -1,17 +1,17 @@
 import Foundation
 import SwiftUI
 
-/// 默认桌面角色「小月」的配置。
+/// 「银月」公主角色的配置。
 ///
-/// 角色几何、材质、骨骼与动画全部由 `tools/gen_compliant_character_usdz.py`
-/// 程序化原创生成，不含任何第三方 IP 素材，可随 App 自由分发。
-/// 文件名、骨骼动画、朝向都集中在这里，方便替换成用户自己生成的角色。
+/// 默认 3D 角色使用带 UsdSkel 骨架与 676 帧动画的 `yinyue_animated.usdz`：
+/// 1–83 帧走路、84–573 帧舞蹈、574–618 帧挥手、619–676 帧躺平，帧段与
+/// `CharacterController` 对齐。文件名、骨骼动画、朝向都集中在这里，方便替换。
 enum YinYueProfile {
 
     static var displayName: String { L10n.tr("profile.name") }
     static let modelName = "yinyue"
-    /// 原创程序化骨骼资产：带 UsdSkel 骨架与 676 帧动画的 USDZ，默认 3D 角色。
-    static let riggedModelName = "desk_companion"
+    /// 公主骨骼资产：带 UsdSkel 骨架与 676 帧动画的 USDZ，默认 3D 角色。
+    static let riggedModelName = "yinyue_animated"
     static let useRiggedAsset = true
 
     /// 体积模型：从正/侧/背三张立绘反推厚度生成的封闭网格。

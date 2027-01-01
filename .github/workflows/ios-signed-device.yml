@@ -72,12 +72,12 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Verify compliant character asset
+      - name: Verify character asset
         run: |
           set -euo pipefail
-          test -f ios/DeskIsleAR/DeskIsleAR/Content/desk_companion.usdz
-          ! test -f ios/DeskIsleAR/DeskIsleAR/Content/yinyue_animated.usdz || {
-            echo "仅限自用的第三方资产仍在包内，禁止上架"; exit 1;
+          test -f ios/DeskIsleAR/DeskIsleAR/Content/yinyue_animated.usdz
+          ! test -f ios/DeskIsleAR/DeskIsleAR/Content/desk_companion.usdz || {
+            echo "旧程序化占位角色仍在包内，请确认是否已切回公主角色"; exit 1;
           }
           python -m pip install --quiet usd-core
           python tools/gen_yinyue_usdz.py --out ios/DeskIsleAR/DeskIsleAR/Content/yinyue.usdz
@@ -218,8 +218,8 @@ jobs:
           TMP=$(mktemp -d)
           unzip -q "$IPA" -d "$TMP"
           APP=$(find "$TMP/Payload" -maxdepth 1 -name '*.app' | head -1)
-          test -f "$APP/desk_companion.usdz" || { echo "默认角色资产缺失"; exit 1; }
-          ! test -f "$APP/yinyue_animated.usdz" || { echo "禁止分发的第三方资产进入了 IPA"; exit 1; }
+          test -f "$APP/yinyue_animated.usdz" || { echo "默认角色资产 yinyue_animated.usdz 缺失"; exit 1; }
+          ! test -f "$APP/desk_companion.usdz" || { echo "旧程序化占位角色进入了 IPA"; exit 1; }
           test -f "$APP/PrivacyInfo.xcprivacy" || { echo "隐私清单缺失"; exit 1; }
           plutil -extract ITSAppUsesNonExemptEncryption bool -o - "$APP/Info.plist" | grep -q 'false' \
             || { echo "出口合规声明缺失"; exit 1; }

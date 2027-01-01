@@ -105,13 +105,13 @@ USDZ 里只要 bone 名带这些关键字就能被驱动，不用额外改模型
 
 ## 版权与默认角色资产
 
-默认角色 `Content/desk_companion.usdz`（约 0.18 MB）由 `tools/gen_compliant_character_usdz.py` 完全程序化原创生成：几何、材质、24 关节 UsdSkel 骨架与 676 帧动作（走路 / 舞蹈 / 挥手 / 躺平）均在脚本内生成，不含任何第三方模型、贴图或动作数据，可随 App 自由分发。帧段与 `CharacterController` 对齐，替换时同步改 `YinYueProfile.riggedModelName` 与 `.github/workflows/ios-build.yml` 的资产断言。
+默认 3D 角色是 `Content/yinyue_animated.usdz`（约 92.7 MB，15 个条目：`anastasia.usdc` + 13 张贴图）：带 UsdSkel 骨架与 676 帧动画，1–83 帧走路、84–573 帧舞蹈、574–618 帧挥手、619–676 帧躺平，帧段与 `CharacterController` 对齐。替换资产时同步改 `YinYueProfile.riggedModelName` 与 `.github/workflows/ios-build.yml` 的资产断言。
 
-此前仅限自用的 miHoYo 派生 USDZ 已从 App Bundle 移除，CI 也加入了禁止它进入 bundle 的断言。全部素材的逐条出处与授权结论见 `docs/素材授权清单.md`。
+> 授权提醒：该角色由 miHoYo 派生模型改造，原条款为「请勿二次配布、请勿商用」，仅适合自用与内部演示；对外分发或上架前需取得授权，或改回程序化占位资产（`tools/gen_compliant_character_usdz.py` 可重新生成）。逐条出处见 `docs/素材授权清单.md`。
 
 ## 角色呈现模式
 
-`CharacterController` 默认加载 `YinYueProfile.riggedModelName` 指向的 `desk_companion.usdz`（带 UsdSkel 骨骼与 676 帧动画的实体模型）；无骨骼资产时退回 `PlaceholderFigure` 程序化占位。
+`CharacterController` 默认加载 `YinYueProfile.riggedModelName` 指向的 `yinyue_animated.usdz`（带 UsdSkel 骨骼与 676 帧动画的实体模型）；无骨骼资产时退回 `PlaceholderFigure` 程序化占位。
 
 ## Apple Health 融合（只读、本机）
 
