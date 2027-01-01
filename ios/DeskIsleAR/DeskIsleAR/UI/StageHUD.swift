@@ -226,7 +226,7 @@ struct StageHUD: View {
             }
         }
         .sheet(isPresented: $showsWalkingMap) {
-            WalkingMapView(stage: stage)
+            WalkingMapView(stage: stage, tracker: stage.walkingTracker)
         }
         .sheet(isPresented: $showsMarker) {
             MarkerScanView { image, width in

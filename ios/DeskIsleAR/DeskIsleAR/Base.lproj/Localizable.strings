@@ -349,3 +349,4 @@
 "walkmap.endPoint" = "终点";
 "walkmap.privacy" = "路线只保存在本机内存中，不上传、不写入磁盘；步数来自 Apple Health。";
 "walkmap.demo" = "演示路线（截图测试模式，不读取真实定位）";
+"walkmap.recenter" = "回到路线";

@@ -9,8 +9,9 @@ import SwiftUI
 /// - 每 1000 步在地图上留下一个里程碑标记。
 struct WalkingMapView: View {
     @ObservedObject var stage: ARStageController
+    /// 路线记录器由舞台持有，关闭地图页后路线与记录状态不丢失。
+    @ObservedObject var tracker: WalkingRouteTracker
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var tracker = WalkingRouteTracker()
     @State private var camera: MapCameraPosition = .automatic
     @State private var didFitRoute = false
 
@@ -20,6 +21,7 @@ struct WalkingMapView: View {
                 mapLayer
                 panel
             }
+            .overlay(alignment: .topTrailing) { recenterButton }
             .navigationTitle(L10n.tr("walkmap.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -31,6 +33,7 @@ struct WalkingMapView: View {
         }
         .onAppear { handleAppear() }
         .onChange(of: tracker.route.count) { _, _ in fitCameraIfNeeded() }
+        .task { await runLiveStepRefresh() }
     }
 
     // MARK: - 数据
@@ -90,6 +93,26 @@ struct WalkingMapView: View {
         }
         .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
         .accessibilityIdentifier("walkmap.map")
+    }
+
+    private var recenterButton: some View {
+        Button {
+            fitCamera(force: true)
+        } label: {
+            Image(systemName: "scope")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 40, height: 40)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+        }
+        .buttonStyle(.plain)
+        .disabled(tracker.route.count < 2)
+        .opacity(tracker.route.count < 2 ? 0.4 : 1)
+        .accessibilityLabel(L10n.tr("walkmap.recenter"))
+        .accessibilityIdentifier("walkmap.recenter")
+        .padding(.trailing, 16)
+        .padding(.top, 12)
     }
 
     private func characterPin(heading: Double) -> some View {
@@ -280,12 +303,26 @@ struct WalkingMapView: View {
     // MARK: - 行为
 
     private func handleAppear() {
-        if isScreenshot {
+        if isScreenshot, tracker.route.isEmpty {
             tracker.startTracking()
         }
         fitCameraIfNeeded()
-        if !isScreenshot, stage.isHealthSyncEnabled {
-            Task { @MainActor in await stage.refreshHealthData(applyEvents: false) }
+    }
+
+    /// 地图页停留期间定时刷新健康步数，让角色随步数增加沿定位路线前进；
+    /// 离开地图页时 `.task` 自动取消。截图测试与未开启健康同步时不轮询。
+    @MainActor
+    private func runLiveStepRefresh() async {
+        guard !isScreenshot, stage.isHealthSyncEnabled else { return }
+        await stage.refreshHealthData(applyEvents: false)
+        while !Task.isCancelled {
+            do {
+                try await Task.sleep(for: .seconds(20))
+            } catch {
+                break
+            }
+            if Task.isCancelled { break }
+            await stage.refreshHealthData(applyEvents: false)
         }
     }
 
@@ -295,7 +332,13 @@ struct WalkingMapView: View {
     }
 
     private func fitCameraIfNeeded() {
-        guard !didFitRoute, tracker.route.count >= 2 else { return }
+        guard !didFitRoute else { return }
+        fitCamera(force: false)
+    }
+
+    private func fitCamera(force: Bool) {
+        guard tracker.route.count >= 2 else { return }
+        if !force, didFitRoute { return }
         didFitRoute = true
         let latitudes = tracker.route.map(\.latitude)
         let longitudes = tracker.route.map(\.longitude)
@@ -305,6 +348,8 @@ struct WalkingMapView: View {
                                             longitude: (minLon + maxLon) / 2)
         let span = MKCoordinateSpan(latitudeDelta: max((maxLat - minLat) * 1.6, 0.004),
                                     longitudeDelta: max((maxLon - minLon) * 1.6, 0.004))
-        camera = .region(MKCoordinateRegion(center: center, span: span))
+        withAnimation(.easeInOut(duration: 0.35)) {
+            camera = .region(MKCoordinateRegion(center: center, span: span))
+        }
     }
 }

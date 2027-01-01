@@ -680,6 +680,7 @@ L10N = {
     "walkmap.endPoint": {"zh-Hans": "终点", "en": "End", "ja": "ゴール", "ko": "도착"},
     "walkmap.privacy": {"zh-Hans": "路线只保存在本机内存中，不上传、不写入磁盘；步数来自 Apple Health。", "en": "The route stays in memory on this device — never uploaded or saved to disk. Steps come from Apple Health.", "ja": "ルートは端末内のメモリにのみ保持し、アップロードも保存もしません。歩数は Apple Health から取得します。", "ko": "경로는 기기 메모리에만 보관하며 업로드하거나 저장하지 않습니다. 걸음 수는 Apple Health에서 가져옵니다."},
     "walkmap.demo": {"zh-Hans": "演示路线（截图测试模式，不读取真实定位）", "en": "Demo route (screenshot test mode; no real location is read)", "ja": "デモルート（スクリーンショットテスト用・実際の位置情報は読みません）", "ko": "데모 경로(스크린샷 테스트 모드, 실제 위치는 읽지 않음)"},
+    "walkmap.recenter": {"zh-Hans": "回到路线", "en": "Show Route", "ja": "ルート全体を表示", "ko": "경로 전체 보기"},
 }
 
 

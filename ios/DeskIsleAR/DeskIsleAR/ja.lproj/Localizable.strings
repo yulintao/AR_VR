@@ -349,3 +349,4 @@
 "walkmap.endPoint" = "ゴール";
 "walkmap.privacy" = "ルートは端末内のメモリにのみ保持し、アップロードも保存もしません。歩数は Apple Health から取得します。";
 "walkmap.demo" = "デモルート（スクリーンショットテスト用・実際の位置情報は読みません）";
+"walkmap.recenter" = "ルート全体を表示";

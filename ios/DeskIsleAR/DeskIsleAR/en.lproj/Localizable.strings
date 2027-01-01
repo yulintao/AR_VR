@@ -349,3 +349,4 @@
 "walkmap.endPoint" = "End";
 "walkmap.privacy" = "The route stays in memory on this device — never uploaded or saved to disk. Steps come from Apple Health.";
 "walkmap.demo" = "Demo route (screenshot test mode; no real location is read)";
+"walkmap.recenter" = "Show Route";

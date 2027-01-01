@@ -195,6 +195,10 @@ final class ARStageController: NSObject, ObservableObject {
     private var stageFillLight: DirectionalLight?
     /// Apple Health 驱动的 3D 地面光环（呼吸引导 / 运动光晕 / 步数里程碑）。
     private let healthAura = HealthAuraEffect()
+    /// 行走地图的定位路线记录器。由舞台持有而不是地图页持有：
+    /// 关闭地图页后继续记录路线，再次打开仍能看到同一条路线与角色位置；
+    /// 路线只在本机内存，`resetScene` 不清理，只有用户点「清除」或退出 App 才释放。
+    let walkingTracker = WalkingRouteTracker()
     /// 最近一次应用的天气模式，供截图聊天上下文读取。
     private var currentWeatherMode: WeatherService.WeatherMode = .sunny
     /// 回调线程只做 60fps 上限的轻量节流，真正的 20fps/8fps 检测节流统一由
@@ -3959,11 +3963,32 @@ final class ARStageController: NSObject, ObservableObject {
         let strideOK = abs(WalkingRoutePlanner.strideMeters(steps: 1000, distanceMeters: 780) - 0.78) < 0.001
             && WalkingRoutePlanner.strideMeters(steps: 0, distanceMeters: 0) == WalkingRoutePlanner.defaultStrideMeters
 
-        let allOK = startOK && walkOK && loopOK && cleanedOK && strideOK
+        // 整圈边界：步数刚好凑满一圈时进入绕圈，进度回到起点附近，仍提示剩余步数。
+        let lapSteps = Int(ceil(length / stride))
+        let boundaryPlan = WalkingRoutePlanner.plan(route: simplified, steps: lapSteps, strideMeters: stride)
+        let boundaryOK: Bool = {
+            guard let p = boundaryPlan else { return false }
+            return p.completedRoute && p.lapCount == 1
+                && p.progress >= 0 && p.progress < 0.01
+                && p.remainingSteps > 0 && p.remainingSteps <= lapSteps
+                && p.walkedPath.count == simplified.count
+        }()
+
+        // 沿路线取点的边界钳制：负距离回到起点，超出全长停在终点。
+        let beforeStart = WalkingRoutePlanner.point(at: -50, along: simplified)
+        let afterEnd = WalkingRoutePlanner.point(at: length + 50, along: simplified)
+        let clampOK: Bool = {
+            guard let start = beforeStart, let end = afterEnd,
+                  let last = simplified.last else { return false }
+            return WalkingRoutePlanner.distanceMeters(from: start.coordinate, to: simplified[0]) < 0.5
+                && WalkingRoutePlanner.distanceMeters(from: end.coordinate, to: last) < 0.5
+        }()
+
+        let allOK = startOK && walkOK && loopOK && cleanedOK && strideOK && boundaryOK && clampOK
         viewDebug = allOK
             ? String(format: "截图测试 · 行走路线自检通过（route %.0f m，1200 步 %.0f m / %d%%，5000 步 %d 圈）",
                      length, 1200 * stride, Int((walkPlan?.progress ?? 0) * 100), loopPlan?.lapCount ?? 0)
-            : "截图测试 · 行走路线自检失败 start=\(startOK) walk=\(walkOK) loop=\(loopOK) clean=\(cleanedOK) stride=\(strideOK)"
+            : "截图测试 · 行走路线自检失败 start=\(startOK) walk=\(walkOK) loop=\(loopOK) clean=\(cleanedOK) stride=\(strideOK) boundary=\(boundaryOK) clamp=\(clampOK)"
     }
 
     // MARK: - 世界地图持久化（M0 的“关掉再开还在原位”）

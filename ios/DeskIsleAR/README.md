@@ -128,8 +128,8 @@ USDZ 里只要 bone 名带这些关键字就能被驱动，不用额外改模型
 主菜单「行走地图」：用真实定位路线与当日步数决定角色在地图上的行走路线。
 
 - `Services/WalkingRoutePlanner.swift`：纯逻辑。定位点清洗（3 m 漂移过滤）+ Douglas–Peucker 抽稀；角色前进距离 = 步数 × 步幅（步幅优先由健康数据的「距离 / 步数」推算，否则用 0.72 m 均值）；步数超过路线长度后按环形继续绕圈，并记录圈数与剩余步数；每 1000 步生成一个里程碑落点；`walkedPath` / `remainingPath` 分别供地图高亮已走与未走路段。
-- `Services/WalkingRouteTracker.swift`：`CLLocationManager` 只在前台、用户主动点「开始记录」时更新（`distanceFilter = 4 m`，过滤精度差于 35 m 的漂移点）；默认降低定位精度时用 `WalkingRoute` 用途键请求一次临时精确位置；路线只留在本机内存，不写磁盘、不上传。
-- `UI/WalkingMapView.swift`：MapKit 地图展示定位路线（白）、角色已走路线（银）、步数里程碑、起终点与角色位置/朝向；底部面板展示今日步数、角色已走距离、路线全长、当前圈进度与状态，并可开始 / 停止记录、清除路线、刷新步数。
-- 截图测试模式使用内置演示路线（约 987 m）与 1200 步演示步数，不触发定位授权；`previewWalkingRouteSelfCheck()` 验证 0 步 / 1200 步 / 5000 步（绕圈）与抽稀、步幅推算。
+- `Services/WalkingRouteTracker.swift`：`CLLocationManager` 只在前台、用户主动点「开始记录」时更新（`distanceFilter = 4 m`，过滤精度差于 35 m 的漂移点）；默认降低定位精度时用 `WalkingRoute` 用途键请求一次临时精确位置；路线只留在本机内存，不写磁盘、不上传。记录器由 `ARStageController` 持有，关闭地图页后继续记录、重新打开仍保留同一条路线，只有点「清除」或退出 App 才释放。
+- `UI/WalkingMapView.swift`：MapKit 地图展示定位路线（白）、角色已走路线（银）、步数里程碑、起终点与角色位置/朝向；底部面板展示今日步数、角色已走距离、路线全长、当前圈进度与状态，并可开始 / 停止记录、清除路线、刷新步数；右上角「回到路线」重新框选整条路线。地图页停留期间每 20 秒自动刷新一次健康步数，角色随步数增加沿定位路线前进。
+- 截图测试模式使用内置演示路线（约 987 m）与 1200 步演示步数，不触发定位授权；`previewWalkingRouteSelfCheck()` 验证 0 步 / 1200 步 / 5000 步（绕圈）与整圈边界、取点钳制、抽稀、步幅推算。
 - 隐私：定位路线仅在本机内存使用；步数沿用 HealthKit 只读快照，不写回、不上传。权限文案见 `NSLocationWhenInUseUsageDescription`、`NSLocationTemporaryUsageDescriptionDictionary` 与 `NSHealthShareUsageDescription`。
 

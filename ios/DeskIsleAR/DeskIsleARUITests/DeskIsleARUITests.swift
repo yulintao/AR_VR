@@ -521,7 +521,22 @@ final class DeskIsleARUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["walkmap.progress"].label.hasSuffix("%"),
                       "缺少路线进度")
         XCTAssertTrue(app.staticTexts["walkmap.status"].exists, "缺少行走状态说明")
+        XCTAssertTrue(app.buttons["walkmap.recenter"].exists, "缺少回到路线按钮")
         capture("11h-walking-map", window)
+        app.buttons["walkmap.done"].tap()
+        Thread.sleep(forTimeInterval: 0.5)
+
+        // 关闭地图页后路线与记录状态应保留（路线记录器由舞台持有，不随页面销毁）。
+        app.buttons["test.walkingMap"].tap()
+        let reopenedSteps = app.staticTexts["walkmap.steps"]
+        XCTAssertTrue(reopenedSteps.waitForExistence(timeout: 12), "行走地图重新打开失败")
+        Thread.sleep(forTimeInterval: 1.0)
+        XCTAssertEqual(reopenedSteps.label, "1200", "重新打开地图后步数应保持")
+        let reopenedDebug = app.staticTexts["walkmap.debug"].label
+        XCTAssertTrue(reopenedDebug.contains("steps=1200") && reopenedDebug.contains("markers=1")
+                      && !reopenedDebug.contains("plan=none"),
+                      "重新打开地图后路线应保留：\(reopenedDebug)")
+        XCTAssertFalse(app.staticTexts["walkmap.empty"].exists, "重新打开地图不应丢失定位路线")
         app.buttons["walkmap.done"].tap()
         Thread.sleep(forTimeInterval: 0.5)
     }
